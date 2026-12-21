@@ -14,25 +14,25 @@ import { createSession, derivationPayload, deriveKeys, fetchRelayerDetails } fro
 import { moveToVault, shield, withGasMargin } from "../src/core/flows.ts";
 import { factoryAbi, signCalls, transferCall, vaultAddress, vaultKey } from "../src/core/vault.ts";
 import { type Client, deployFactory, startAnvil } from "./support/anvil.ts";
-import { ForkServices, localCircuits, logProxy } from "./support/fork-pool.ts";
+import { ForkServices, localCircuits } from "./support/fork-pool.ts";
 
 const RPC = process.env.BSC_RPC_URL ?? "https://bsc-dataseed.bnbchain.org";
 const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
 let client: Client;
-let forkBlock: bigint;
+let fork: ForkServices;
 const stops: (() => void)[] = [];
 beforeAll(async () => {
   const a = await startAnvil(8643, ["--fork-url", RPC, "--no-rate-limit"]);
   client = a.client;
-  forkBlock = await client.getBlockNumber();
-  stops.push(a.stop, await logProxy(8644, 8643, forkBlock));
+  fork = await ForkServices.start(client, 8643, 8644);
+  stops.push(a.stop, () => fork.stop());
 }, 60_000);
 afterAll(() => stops.forEach((s) => s()));
 
 it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", async () => {
   const t0 = Date.now();
   const step = (m: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
-  const rpcUrl = "http://127.0.0.1:8644";
+  const { rpcUrl, services } = fork;
   const account = privateKeyToAccount(generatePrivateKey());
   const walletClient = createWalletClient({ account, chain: bsc, transport: http(rpcUrl) });
   const wait = (hash: Hex) => client.waitForTransactionReceipt({ hash, pollingInterval: 100 });
@@ -42,10 +42,9 @@ it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", a
   await client.impersonateAccount({ address: WHALE });
   await wait(await client.writeContract({ account: WHALE, address: USDT, abi: erc20Abi, functionName: "transfer", args: [account.address, parseEther("60")] }));
 
-  const details = await fetchRelayerDetails();
-  const services = new ForkServices(client, details, forkBlock);
+  const details = await fetchRelayerDetails(services);
   const keys = deriveKeys(account.address, await account.signTypedData(derivationPayload(account.address)));
-  const open = () => createSession({ address: account.address, keys, rpcUrl, details, wallet: { type: "viem", walletClient } as never, storage: { type: "memory" }, circuits: localCircuits, services: { asp: services.asp() as never, relayer: services.relayerInteractor() as never, forkBlock } });
+  const open = () => createSession({ address: account.address, keys, rpcUrl, details, wallet: { type: "viem", walletClient } as never, storage: { type: "memory" }, circuits: localCircuits, services });
   const { session, relayer } = await open();
   step("session");
 
@@ -66,7 +65,11 @@ it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", a
   expect(notes).toMatchObject([{ status: "PENDING", tokenId: PP_USDT }]);
   step("deposited 50 shares");
 
-  await services.approve(notes[0]!.label as Hex);
+  const early = (await open()).session;
+  expect((await early.exportAccount()).notes).toMatchObject([{ status: "PENDING", label: notes[0]!.label }]);
+  step("new device found the waiting deposit");
+
+  await fork.approve(notes[0]!.label as Hex);
   await session.discoverNotes();
   notes = (await session.exportAccount()).notes;
   expect(notes[0]!.status).toBe("ACTIVE");
@@ -88,7 +91,6 @@ it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", a
   step("LMS withdrawal");
 
   const fresh = (await open()).session;
-  await fresh.discoverNotes();
   const left = (await fresh.exportAccount()).notes.filter((n) => n.status === "ACTIVE");
   expect(left.map((n) => BigInt(n.value))).toEqual([parseEther("25")]);
   step("new device found the change note");

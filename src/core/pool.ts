@@ -50,8 +50,15 @@ export function deriveKeys(address: Address, signature: Hex): ProtocolKeys {
   return { ...keys, revocableKeyIndex: "0x0" };
 }
 
-export async function fetchRelayerDetails(): Promise<RelayerChainDetails> {
-  const res = await fetch(`${RELAYER_URL}/v1/details`, { signal: AbortSignal.timeout(15_000) });
+/** Where the two outside services live; the fork test points these at its own server. */
+export interface Services {
+  asp: string;
+  relayer: string;
+}
+export const LIVE: Services = { asp: ASP_URL, relayer: RELAYER_URL };
+
+export async function fetchRelayerDetails(services = LIVE): Promise<RelayerChainDetails> {
+  const res = await fetch(`${services.relayer}/v1/details`, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`The relayer did not answer (${res.status}).`);
   const { chains } = (await res.json()) as { chains: RelayerChainDetails[] };
   const bsc = chains.find((c) => c.id === CHAIN_ID);
@@ -70,14 +77,14 @@ interface LeafRow {
  * scanning the pool's whole history. Nothing here is trusted: a wrong leaf gives
  * a root the contract does not know and the proof is refused.
  */
-export async function fetchLeafSeeds(upTo?: bigint) {
-  const res = await fetch(`${ASP_URL}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`, { signal: AbortSignal.timeout(20_000) });
+export async function fetchLeafSeeds(services = LIVE) {
+  const res = await fetch(`${services.asp}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`The pool's public index did not answer (${res.status}).`);
   const snap = (await res.json()) as { snapshotBlockNumber: string; leaves: LeafRow[]; keystoreLeaves: LeafRow[] };
-  const toBlock = upTo ?? BigInt(snap.snapshotBlockNumber);
+  const toBlock = BigInt(snap.snapshotBlockNumber);
   const seed = (rows: LeafRow[]) => {
     const leaves: Hex[] = [];
-    for (const r of rows) if (BigInt(r.blockNumber) <= toBlock) leaves[Number(r.leafIndex)] = numberToHex(BigInt(r.leaf));
+    for (const r of rows) leaves[Number(r.leafIndex)] = numberToHex(BigInt(r.leaf));
     if (leaves.length !== Object.keys(leaves).length) throw new Error("The pool's public index is incomplete. Try again in a minute.");
     return { toBlock, leaves };
   };
@@ -92,23 +99,20 @@ export interface SessionOptions {
   wallet: NonNullable<PoolSessionBuilderConfig["walletInteractor"]>;
   storage: NonNullable<PoolSessionBuilderConfig["persistentStorage"]>;
   circuits: Parameters<PoolSessionBuilder["withCircuitArtifacts"]>[0];
-  /** Replaces the live ASP and relayer; the fork test uses it. */
-  services?: {
-    asp: Parameters<PoolSessionBuilder["withAspDataProvider"]>[0];
-    relayer: Parameters<PoolSessionBuilder["withRelayerInteractor"]>[0];
-    forkBlock: bigint;
-  };
+  services?: Services;
 }
 
 export async function createSession(o: SessionOptions) {
-  const relayer = relayerInfoFromDetails({ url: RELAYER_URL, name: "0xbow" }, o.details);
-  const seeds = await fetchLeafSeeds(o.services?.forkBlock);
+  const services = o.services ?? LIVE;
+  const relayer = relayerInfoFromDetails({ url: services.relayer, name: "0xbow" }, o.details);
+  const seeds = await fetchLeafSeeds(services);
   const builder = PoolSessionBuilder.fromConfig({
     chainId: CHAIN_ID,
     rpcUrl: o.rpcUrl,
     ownerAddress: o.address,
     protocolKeys: o.keys,
-    ...(o.services ? {} : { aspUrl: ASP_URL, relayers: [relayer] }),
+    aspUrl: services.asp,
+    relayers: [relayer],
     deployment: {
       poolAddress: POOL.poolVault,
       entrypointAddress: POOL.entrypoint,
@@ -124,6 +128,8 @@ export async function createSession(o: SessionOptions) {
   });
   const lifi = new LiFiSwapQuoteProvider({ integrator: "unlisted" });
   builder.withRelayerDetails(o.details).withCircuitArtifacts(o.circuits).withSwapQuoteProvider(lifi).withSwapAndDepositQuoteProvider(lifi);
-  if (o.services) builder.withAspDataProvider(o.services.asp).withRelayerInteractor(o.services.relayer);
-  return { session: (await builder.create()) as EvmPoolSession, relayer };
+  const session = (await builder.create()) as EvmPoolSession;
+  // The first scan starts at the pool's first block, not at the chain's.
+  await session.discoverNotes({ fromBlock: numberToHex(POOL_START_BLOCK) });
+  return { session, relayer };
 }
