@@ -7,10 +7,20 @@
   "engines": {
     "node": ">=22"
   },
+  "scripts": {
+    "circuits": "tsx scripts/fetch-circuits.ts",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test:contracts": "node node_modules/@foundry-rs/forge/bin.mjs test --root .",
+    "test": "vitest run --exclude 'test/fork-*'",
+    "test:fork": "vitest run test/fork-swap.test.ts test/fork-pool.test.ts"
+  },
   "dependencies": {
     "@0xbow/privacy-pools-v2-sdk": "^1.1.0",
     "@noble/hashes": "^2.0.1",
     "@openzeppelin/contracts": "^5.4.0",
+    "@zk-kit/lean-imt": "^2.2.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "viem": "^2.45.3"

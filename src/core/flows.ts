@@ -1,0 +1,93 @@
+import type { EvmPoolSession, Hex as SdkHex, RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
+import { type Address, type Hex, numberToHex, parseEther } from "viem";
+import { type Bucket, PP_USDT, SGOV } from "./config.ts";
+
+/** USDT the router may take above its quote, so the price can drift while the user confirms (0.01%). */
+const DEPOSIT_HEADROOM_PPM = 100n;
+const QUOTE_ATTEMPTS = 3;
+
+export interface TxRequest {
+  to: string;
+  data?: string;
+  value?: string | bigint;
+}
+
+/** Aave does more work once its clock has moved since the estimate, so an exact estimate can run out of gas. */
+export const withGasMargin = (estimate: bigint) => (estimate * 13n) / 10n;
+
+function yieldSessions(session: EvmPoolSession) {
+  const y = session.yieldFor(PP_USDT);
+  if (!y) throw new Error("The relayer no longer lists the USDT yield pool.");
+  return y;
+}
+
+/** What `shares` cost in USDT right now, including the headroom. */
+export async function shieldCost(session: EvmPoolSession, shares: Bucket): Promise<bigint> {
+  const { underlyingNeeded } = await yieldSessions(session).router.quote(parseEther(String(shares)));
+  return underlyingNeeded + (underlyingNeeded * DEPOSIT_HEADROOM_PPM) / 1_000_000n;
+}
+
+/**
+ * `send` submits one transaction and resolves once it has succeeded.
+ * Deposits an exact number of pool shares, so the amount does not reveal when you deposited.
+ */
+export async function shield(session: EvmPoolSession, shares: Bucket, send: (tx: TxRequest) => Promise<Hex>): Promise<Hex> {
+  const prepared = await yieldSessions(session).deposit.prepareYieldDeposit({
+    value: parseEther(String(shares)),
+    maxUnderlyingIn: await shieldCost(session, shares),
+  });
+  for (const tx of prepared.approvalTxs) await send(tx as TxRequest);
+  const txHash = await send(prepared.depositTx as TxRequest);
+  await session.addNotes([{ pendingNote: prepared.pendingNote, txHash }]);
+  return txHash;
+}
+
+export type MoveStage = "quote" | "prove" | "retry";
+
+/**
+ * Spends pool shares and delivers T-bill tokens to the vault in one relayed
+ * transaction. The proof commits to the quoted route, so an expired quote means
+ * a new quote and a new proof.
+ */
+export async function moveToVault(o: { session: EvmPoolSession; relayer: RelayerInfo; vault: Address; shares: number; onStage?: (s: MoveStage) => void }) {
+  const amount = numberToHex(parseEther(String(o.shares)));
+  for (let attempt = 1; ; attempt++) {
+    o.onStage?.("quote");
+    const quote = await o.session.prepareSwapQuote({ relayerInfo: o.relayer, amount, tokenId: PP_USDT, outputToken: SGOV, recipientAddress: o.vault, slippage: 0.005, extraGas: true });
+    const inputs = await pickNotes(o.session, parseEther(String(o.shares)));
+    o.onStage?.("prove");
+    try {
+      const receipt = await o.session.relayWithdrawAndSwap({
+        inputCommitments: inputs,
+        amount: quote.netAmount as SdkHex,
+        tokenId: PP_USDT,
+        recipientAddress: o.vault,
+        outputToken: SGOV,
+        minOutputAmount: quote.minOutputAmount,
+        swapCalldata: quote.swapCalldata,
+        selectedQuote: quote.selectedQuote,
+        swapTarget: quote.swapTarget,
+        approvalAddress: quote.approvalAddress,
+        dustRecipient: quote.dustRecipient,
+        extraGas: true,
+      });
+      if (!receipt.status) throw new Error("The swap reverted. Your money is still in the pool.");
+      return { txHash: receipt.txHash as Hex, minimum: BigInt(quote.minOutputAmount), estimated: BigInt(quote.estimatedOutput) };
+    } catch (e) {
+      if ((e as Error).name !== "FeeCommitmentExpired" || attempt >= QUOTE_ATTEMPTS) throw e;
+      o.onStage?.("retry");
+    }
+  }
+}
+
+/** One note that covers the amount if there is one (smallest first), else the two largest. */
+async function pickNotes(session: EvmPoolSession, needed: bigint) {
+  const active = (await session.exportAccount()).notes
+    .filter((n) => n.status === "ACTIVE" && n.tokenId.toLowerCase() === PP_USDT.toLowerCase())
+    .sort((a, b) => (BigInt(a.value) < BigInt(b.value) ? -1 : 1));
+  const one = active.find((n) => BigInt(n.value) >= needed);
+  if (one) return [one.commitment];
+  const two = active.slice(-2);
+  if (two.reduce((s, n) => s + BigInt(n.value), 0n) < needed) throw new Error("Not enough approved money in the pool for this amount.");
+  return two.map((n) => n.commitment);
+}
