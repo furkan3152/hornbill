@@ -1,0 +1,32 @@
+{
+  "name": "unlisted",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@0xbow/privacy-pools-v2-sdk": "^1.1.0",
+    "@noble/hashes": "^2.0.1",
+    "@openzeppelin/contracts": "^5.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "viem": "^2.45.3"
+  },
+  "devDependencies": {
+    "@foundry-rs/anvil": "^1.7.1",
+    "@foundry-rs/forge": "^1.7.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "solc": "^0.8.28",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-node-polyfills": "^0.28.0",
+    "vitest": "^5.1.2"
+  }
+}

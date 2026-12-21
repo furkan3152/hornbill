@@ -1,0 +1,11 @@
+node_modules
+dist
+contracts/out
+contracts/cache
+.env
+.env.*
+!.env.example
+.vercel
+public/circuits
+*.log
+test-results
