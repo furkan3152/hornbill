@@ -1,10 +1,12 @@
 # Hornbill
 
-Your wallet is public: anyone who knows your address can see your savings. Hornbill lets you hold US Treasury bills at an address no one can look up as yours.
+Save in US Treasury bills, out of sight.
 
-You put USDT into a private pool. One private transaction turns it into Treasury bills at a fresh address. Because savings sit for years, that address opens only with a signature type that quantum computers are not known to break.
+![The clearing, the mist and the hollow tree](docs/img/landing.png)
 
-![The front page: look up any wallet and see what anyone can see](docs/img/landing.png)
+Your wallet sits in a **clearing**. Birdwatchers stand there all day, and anyone can be one: they see what you have and where it goes. Put USDT into a shared private pool and you fly into the **mist**, among the other birds. Later one bird leaves the mist and settles in a hollow tree. The watchers see that it happened, not whose bird it was. That is your **nest**: it holds Treasury bills, and because savings sit for years, it opens only with a signature type that quantum computers are not known to break.
+
+A real hornbill walls itself into its nest and leaves a slit. The name also has a bill in it.
 
 **Status: not on mainnet yet.** Everything below runs against a fork of BNB Chain mainnet: real Privacy Pools contracts, real proofs, real relayer quotes and real swap routes, with no real money. Nothing has been audited. Built for the BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
@@ -13,13 +15,17 @@ You put USDT into a private pool. One private transaction turns it into Treasury
 | Step                | What happens                                                                                        | Privacy Pools v2 SDK                                                              |
 | ------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | **Put in**          | USDT goes into the pool as ppUSDT and earns Aave interest while it hides                            | key derivation, keystore registration, yield deposit, interest earned             |
-| **Hide**            | The pool screens the deposit (up to 7 days) while other people's deposits pile up around it         | note discovery, association-set status, ragequit ("Take back in public")          |
-| **Hold as T-bills** | One relayed transaction spends the pool money, buys [SGOVon] and delivers it to your vault          | relayed withdraw-and-swap with a signed fee quote, change note back into the pool |
+| **Wait in the mist** | The pool screens the deposit (up to 7 days) while other people's deposits pile up around it         | note discovery, association-set status, ragequit ("Take back in public")          |
+| **Nest**            | One relayed transaction spends the pool money, buys [SGOVon] and delivers it to your vault          | relayed withdraw-and-swap with a signed fee quote, change note back into the pool |
 | **Take out**        | The vault sells for USDT, or sends the token, to any address you name                               | none: this is Hornbill's own contract                                             |
 
 [SGOVon]: https://bscscan.com/token/0xc008c5F579ec1450F20099c39F587547e27c7523
 
 SGOVon is Ondo's token for the iShares 0-3 Month Treasury Bond ETF. It is not offered to US persons, and the app asks you to confirm you are not one.
+
+![The app after a private purchase: T-bills in the nest, the rest still in the mist](docs/img/nest.png)
+
+The picture is not decoration. The number of birds in the mist is the number of other wallets that have deposited, the mist is thick only when all three privacy checks pass, and the nest closes when T-bills arrive.
 
 ## What stays private, and what does not
 
@@ -84,14 +90,14 @@ The fork tests stand in for two things a fork cannot have: the pool's approval o
 
 | Criterion             | Where                                                                                                                                                       |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real-world usefulness | the front page's wallet lookup, then the three steps                                                                                                        |
+| Real-world usefulness | "Look up a wallet" and "Watch the story" on the front page                                                                                                        |
 | Use of v2 features    | [`pool.ts`](src/core/pool.ts), [`flows.ts`](src/core/flows.ts)                                                                                               |
-| User experience       | [`src/ui`](src/ui); one page, three steps, no gas needed after the deposit                                                                                  |
+| User experience       | [`src/ui`](src/ui), [`src/scene`](src/scene); three buttons, one of them lit: the next step. No gas needed after the deposit                                                                                  |
 | Privacy design        | [`checks.ts`](src/core/checks.ts), [THREAT_MODEL.md](THREAT_MODEL.md)                                                                                       |
 | Technical execution   | [`contracts`](contracts/src), [`fork-pool.test.ts`](test/fork-pool.test.ts), [`fork-browser.ts`](test/fork-browser.ts)                                      |
 
 ## Built on
 
-[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, LI.FI for routes, OpenZeppelin `Clones`, viem, noble. The LMS signer and its test vectors come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire); the Solidity verifier is new.
+[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, LI.FI for routes, OpenZeppelin `Clones`, viem, noble. The LMS signer, its test vectors and the digits of the pixel font come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire); the Solidity verifier, the scene and everything else is new. Letters are [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (SIL OFL 1.1).
 
 MIT licensed.
