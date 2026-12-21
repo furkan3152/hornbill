@@ -4,7 +4,7 @@
  */
 const READS = new Set(["eth_chainId", "eth_blockNumber", "eth_call", "eth_getLogs", "eth_getBalance", "eth_getCode", "eth_getBlockByNumber", "eth_getTransactionReceipt", "eth_getTransactionByHash", "eth_getTransactionCount", "eth_estimateGas", "eth_gasPrice", "eth_maxPriorityFeePerGas", "eth_feeHistory"]);
 const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
-/** The public endpoint above refuses log queries. */
+/** Without a key of our own: the endpoint above refuses log queries, and this one answers only some. */
 const PUBLIC_LOGS_RPC = "https://bsc.drpc.org";
 const MAX_BODY = 100_000;
 const MAX_BATCH = 50;

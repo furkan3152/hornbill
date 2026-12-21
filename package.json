@@ -8,14 +8,17 @@
     "node": ">=22"
   },
   "scripts": {
-    "circuits": "tsx scripts/fetch-circuits.ts",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:contracts": "node node_modules/@foundry-rs/forge/bin.mjs test --root .",
-    "test": "vitest run --exclude 'test/fork-*'",
-    "test:browser": "tsx test/fork-browser.ts",
-    "test:fork": "vitest run test/fork-swap.test.ts test/fork-pool.test.ts"
+    "circuits": "tsx scripts/fetch-circuits.ts",
+    "compile": "node node_modules/@foundry-rs/forge/bin.mjs build",
+    "test:contracts": "node node_modules/@foundry-rs/forge/bin.mjs test",
+    "test": "npm run -s compile && vitest run test/core.test.ts test/vault.test.ts",
+    "test:fork": "npm run -s compile && vitest run test/fork-swap.test.ts test/fork-pool.test.ts",
+    "test:browser": "npm run -s compile && tsx test/fork-browser.ts",
+    "deploy": "npm run -s compile && tsx scripts/deploy.ts"
   },
   "dependencies": {
     "@0xbow/privacy-pools-v2-sdk": "^1.1.0",
