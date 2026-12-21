@@ -12,7 +12,7 @@ import { LeanIMT } from "@zk-kit/lean-imt";
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, keccak256, numberToHex, parseAbi, parseEther, toHex } from "viem";
 import { ASP_URL, CHAIN_ID, POOL, RELAYER_URL } from "../../src/core/config.ts";
 import { fetchRelayerDetails } from "../../src/core/pool.ts";
-import type { Client } from "./anvil.ts";
+import { type Client, mined } from "./anvil.ts";
 
 const ACCESS_ROUTER: Address = "0x40a6bC296D87f71Ab31Ca3Bfb50513441fBD5160";
 const POSTMAN_ROLE: Hex = "0x67bf1f13d02b19255ab652c6b587de65b84296a60f6aee2d0db7817882a1270f";
@@ -104,7 +104,7 @@ export class ForkServices {
     await this.client.setBalance({ address: POSTMAN, value: parseEther("1") });
     await this.client.impersonateAccount({ address: POSTMAN });
     const tx = await this.client.writeContract({ account: POSTMAN, address: POOL.aspRegistry, abi: parseAbi(["function updateASPRoot(uint256,bytes)"]), functionName: "updateASPRoot", args: [root, `0x1220${"00".repeat(32)}`] });
-    const r = await this.client.waitForTransactionReceipt({ hash: tx, pollingInterval: 100 });
+    const r = await mined(this.client, tx);
     if (r.status !== "success") throw new Error("updateASPRoot reverted");
   }
 

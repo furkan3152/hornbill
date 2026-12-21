@@ -25,7 +25,7 @@ export const PP_USDT_ZAP: Address = "0xc0FBB5D5936a6f089C1B30Ff0Fd0BEAd27b9F766"
 export const SGOV: Address = "0xc008c5F579ec1450F20099c39F587547e27c7523";
 export const LIFI_DIAMOND: Address = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
 
-/** Every amount is one of these, in pool shares, so amounts say little about who you are. */
+/** Every deposit is one of these, in pool shares. It hides you only among others who used the same one. */
 export const BUCKETS = [25, 50, 100, 250] as const;
 export type Bucket = (typeof BUCKETS)[number];
 

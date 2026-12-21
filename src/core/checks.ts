@@ -10,6 +10,8 @@ export interface PublicDeposit {
   asset: string;
   shares: bigint;
   time: number;
+  /** The note this deposit made. A note of yours that no deposit made is change from a purchase. */
+  commitment?: string;
 }
 
 export interface Check {
@@ -18,10 +20,15 @@ export interface Check {
   text: string;
 }
 
+/** How many other wallets put in exactly this many shares. */
+export function sameAmount(deposits: PublicDeposit[], me: string, asset: string, shares: bigint) {
+  return new Set(deposits.filter((d) => d.shares === shares && d.asset.toLowerCase() === asset.toLowerCase() && d.from.toLowerCase() !== me.toLowerCase()).map((d) => d.from.toLowerCase())).size;
+}
+
 export const ENOUGH_OTHERS = 10;
 export const ENOUGH_SINCE = 3;
 
-export function moveChecks(o: { deposits: PublicDeposit[] | null; me: string; asset: string; shares: bigint }): Check[] {
+export function moveChecks(o: { deposits: PublicDeposit[] | null; me: string; asset: string; shares: bigint; usual: readonly bigint[] }): Check[] {
   if (!o.deposits)
     return (["crowd", "gap", "amount"] as const).map((id) => ({ id, verdict: "unknown", text: "The pool's public index did not answer, so this could not be checked." }));
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -34,6 +41,8 @@ export function moveChecks(o: { deposits: PublicDeposit[] | null; me: string; as
   const last = Math.max(...mine.map((d) => d.time));
   const since = people(others.filter((d) => d.time > last));
   const copiesMine = mine.some((d) => d.shares === o.shares);
+  /** Everyone else who could be a Hornbill user, going by the amount. */
+  const flock = people(others.filter((d) => d.shares >= o.shares && o.usual.includes(d.shares)));
   const twins = people(others.filter((d) => d.shares === o.shares));
   const wallets = (n: number) => (n === 1 ? "1 other wallet" : `${n} other wallets`);
   return [
@@ -53,6 +62,8 @@ export function moveChecks(o: { deposits: PublicDeposit[] | null; me: string; as
       ? { id: "amount", verdict: "unknown", text: "Without your deposit in the index, the amounts cannot be compared." }
       : copiesMine && twins < ENOUGH_SINCE
       ? { id: "amount", verdict: "weak", text: "This is exactly what you put in, and few others used this amount. Moving a smaller part is harder to match." }
+      : flock < ENOUGH_SINCE
+      ? { id: "amount", verdict: "weak", text: `Only ${wallets(flock)} put in one of Hornbill's fixed amounts of this size. A watcher who knows Hornbill would look at you first.` }
       : { id: "amount", verdict: "good", text: copiesMine ? `${wallets(twins)} put in this exact amount too.` : "This amount differs from what you put in." },
   ];
 }

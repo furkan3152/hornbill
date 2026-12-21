@@ -1,7 +1,8 @@
 /**
  * Clicks through the built app in Chromium on a BNB Chain mainnet fork: put in,
  * wait for approval, build a nest, buy T-bills, take them out through the
- * courier. `npm run test:browser -- [screenshot folder]`
+ * courier, then takes the rest back in public with one step cancelled halfway.
+ * `npm run test:browser -- [screenshot folder]`
  */
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
@@ -39,6 +40,7 @@ log("app is up");
 const wallet = createWalletClient({ account: user, chain: bsc, transport: http(fork.rpcUrl) });
 const browser = await chromium.launch();
 let failed = false;
+let refuseApproval = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
   page.on("console", (m) => m.type() === "error" && console.log("console:", m.text().slice(0, 400)));
@@ -49,6 +51,7 @@ try {
     if (method === "eth_signTypedData_v4") return user.signTypedData(JSON.parse(params[1]));
     if (method === "eth_sendTransaction") {
       const { to, data, value, gas } = params[0];
+      if (refuseApproval && data.startsWith("0x095ea7b3")) throw new Error("User rejected the request.");
       return wallet.sendTransaction({ to, data, value: BigInt(value ?? 0), ...(gas ? { gas: BigInt(gas) } : {}) });
     }
     return client.request({ method, params } as never);
@@ -89,7 +92,7 @@ try {
   await shot("4-clearing");
   log("account open");
   await press(/^Put in/);
-  await page.getByRole("radio", { name: /^50\.\d\d USDT$/ }).check();
+  await page.getByRole("radio", { name: /^50\.\d\d USDT/ }).check();
   await shot("5-put-in");
   await press(/^Put in 50/);
   await page.getByText("You are in the mist.").waitFor({ timeout: 40_000 });
@@ -134,25 +137,42 @@ try {
   const to = privateKeyToAccount(generatePrivateKey()).address;
   await page.getByRole("radio", { name: "The mist" }).check();
   await page.getByText("everyone can see it").waitFor();
+  await page.getByText("This is what was left after you bought T-bills.").waitFor();
+  if (await page.getByRole("button", { name: "Take back in public" }).isEnabled()) throw new Error("the link to the nest needs a yes first");
+  await shot("12-back-warning");
   await page.getByRole("radio", { name: "The nest" }).check();
   await page.getByLabel("Send to").fill(user.address);
   await page.getByText("This is the wallet you deposited from").waitFor();
   await page.getByLabel("Send to").fill(to);
   await page.getByRole("radio", { name: "T-bill token" }).check();
   await page.getByLabel("Nest passphrase").fill("four plain words here");
-  await shot("12-take-out");
+  await shot("13-take-out");
   await page.locator("form").getByRole("button", { name: "Take out" }).click();
   await page.getByText(/^Sent to/).waitFor({ timeout: 30_000 });
   const got = await client.readContract({ address: SGOV, abi: erc20Abi, functionName: "balanceOf", args: [to] });
   if (got < parseEther("0.2")) throw new Error(`only ${got} arrived`);
-  await shot("13-out");
+  await page.waitForTimeout(2500);
+  await shot("14-out");
   log(`took ${got} SGOVon wei out through the courier`);
+
+  await press(/^Take out/);
+  await page.getByText("I accept that my wallet and my nest will be linked for good.").click();
+  refuseApproval = true;
+  await press("Take back in public");
+  await page.getByText("One step is left.", { exact: true }).waitFor({ timeout: 60_000 });
+  await shot("15-one-step-left");
+  refuseApproval = false;
+  await press("Turn it into USDT");
+  await page.getByText("The USDT is back in your wallet").waitFor({ timeout: 40_000 });
+  const back = await client.readContract({ address: USDT, abi: erc20Abi, functionName: "balanceOf", args: [user.address] });
+  if (back < parseEther("54")) throw new Error(`only ${back} USDT is back in the wallet`);
+  log("took the rest back in public after a cancelled step");
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await phone.goto("http://127.0.0.1:8655/");
   const wide = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (wide > 390) throw new Error(`the page is ${wide}px wide on a phone`);
-  if (shots) await phone.screenshot({ path: `${shots}/14-phone.png`, fullPage: true });
+  if (shots) await phone.screenshot({ path: `${shots}/16-phone.png`, fullPage: true });
   log("passed");
 } catch (e) {
   failed = true;

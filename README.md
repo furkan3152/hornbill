@@ -25,7 +25,7 @@ SGOVon is Ondo's token for the iShares 0-3 Month Treasury Bond ETF. It is not of
 
 ![The app after a private purchase: T-bills in the nest, the rest still in the mist](docs/img/nest.png)
 
-The picture is not decoration. The number of birds in the mist is the number of other wallets that have deposited, the mist is thick only when all three privacy checks pass, and the nest closes when T-bills arrive.
+The picture is not decoration. There is one bird in the mist for every four wallets that have deposited, the mist is thick only when all three privacy checks pass, and the nest closes when T-bills arrive.
 
 ## What stays private, and what does not
 
@@ -38,9 +38,10 @@ The picture is not decoration. The number of birds in the mist is the number of 
 
 What can still leak, and what the design does about it:
 
-- **Timing and amounts.** The pool is small: 51 wallets had deposited ppUSDT by 21 Dec 2026. Before every purchase the app counts, from public data, how many others could be behind it, and says "Weak" or "Unknown" in plain words when that is so. Deposits come in four fixed share amounts.
+- **Timing and amounts.** The pool is small: 51 wallets had deposited ppUSDT by 21 Dec 2026. Before every purchase the app counts, from public data, how many others could be behind it, and says "Weak" or "Unknown" in plain words when that is so. Deposits come in four fixed share amounts. That helps only once several people use the same one: so far nobody else in the pool has, so an early Hornbill deposit stands out, and the app shows the count next to each amount.
+- **Taking back the change.** Buying T-bills leaves the rest as a new note in the pool. Taking that note back in public shows it came from that purchase, and so links your wallet to your nest. The app says so and asks before it does it.
 - **Your own wallet touching the vault.** That would undo everything, so vault withdrawals are sent by a small courier that cannot change what you signed. The app warns if you withdraw to the wallet you deposited from.
-- **The services in between.** The relayer, the swap API and our RPC proxy see your IP address and what you ask for. None of them sees keys or which deposit is yours. A VPN helps.
+- **The services in between.** None of them sees your keys. The relayer and the swap API see your IP address and the purchase you ask for, with the nest's address. Our RPC proxy and the BNB Chain node behind it answer for both your wallet and your nest, so they could link the two. Running the app yourself with your own node removes that; a VPN hides only the IP address.
 - **A future quantum computer.** Only the vault is built for that. The pool uses today's cryptography (BN254 proofs, X25519 encryption), so old links could be uncovered some day. The money in the vault would still be locked.
 
 More in [THREAT_MODEL.md](THREAT_MODEL.md).
@@ -49,7 +50,7 @@ More in [THREAT_MODEL.md](THREAT_MODEL.md).
 
 [`BondVault`](contracts/src/BondVault.sol) moves tokens only with an LMS signature ([RFC 8554](https://www.rfc-editor.org/rfc/rfc8554), SHA-256 only), checked on chain by [`LMS.sol`](contracts/src/LMS.sol). It has no owner, no admin, no upgrade and no ordinary-key path. Its address is computed from the key, so T-bills can arrive before the vault exists, and it is deployed on its first withdrawal. A first withdrawal used 1.1 million gas on the fork with a sale to USDT, and later ones about 0.34 million.
 
-LMS keys may sign only once per leaf. The contract refuses used leaves, and the app takes a leaf before it signs, so a failed transaction wastes one but never reuses one.
+LMS keys may sign only once per leaf. The contract refuses used leaves, and the app takes a leaf before it signs, so a failed transaction wastes one instead of reusing it. Each device keeps to its own eighth of the leaves, which gives a vault 128 signatures or more and keeps the first device and a restored one apart. Two restored copies can still land in the same eighth, so take money out from one device at a time.
 
 The key is random and unrelated to your wallet. It lives in a file you download, encrypted with your passphrase (scrypt, AES-256-GCM). Lose the file or the passphrase and the T-bills are gone.
 
@@ -90,7 +91,7 @@ The fork tests stand in for two things a fork cannot have: the pool's approval o
 
 | Criterion             | Where                                                                                                                                                       |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real-world usefulness | "Look up a wallet" and "Watch the story" on the front page                                                                                                        |
+| Real-world usefulness | "Look up a wallet" and "Watch the story" on the front page                                                                                                  |
 | Use of v2 features    | [`pool.ts`](src/core/pool.ts), [`flows.ts`](src/core/flows.ts)                                                                                               |
 | User experience       | [`src/ui`](src/ui), [`src/scene`](src/scene); three buttons, one of them lit: the next step. No gas needed after the deposit                                                                                  |
 | Privacy design        | [`checks.ts`](src/core/checks.ts), [THREAT_MODEL.md](THREAT_MODEL.md)                                                                                       |

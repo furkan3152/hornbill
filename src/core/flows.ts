@@ -15,6 +15,13 @@ export interface TxRequest {
 /** Aave does more work once its clock has moved since the estimate, so an exact estimate can run out of gas. */
 export const withGasMargin = (estimate: bigint) => (estimate * 13n) / 10n;
 
+/** The transaction went out, but nobody has seen it succeed or fail yet. */
+export class Unconfirmed extends Error {
+  constructor(readonly hash: Hex) {
+    super("It was sent, but BNB Chain has not confirmed it yet. Look at the transaction before you try again.");
+  }
+}
+
 function yieldSessions(session: EvmPoolSession) {
   const y = session.yieldFor(PP_USDT);
   if (!y) throw new Error("The relayer no longer lists the USDT yield pool.");
@@ -38,7 +45,8 @@ export async function shield(session: EvmPoolSession, shares: Bucket, send: (tx:
   });
   for (const tx of prepared.approvalTxs) await send(tx as TxRequest);
   const txHash = await send(prepared.depositTx as TxRequest);
-  await session.addNotes([{ pendingNote: prepared.pendingNote, txHash }]);
+  // The deposit is made by now. If this fails, the next scan finds the note on chain.
+  await session.addNotes([{ pendingNote: prepared.pendingNote, txHash }]).catch(console.error);
   return txHash;
 }
 
@@ -49,15 +57,32 @@ export async function poolNotes(session: EvmPoolSession) {
   return { ready: pick("ACTIVE"), waiting: pick("PENDING"), refused: pick("REJECTED") };
 }
 
+/** The two largest notes: a purchase can spend no more than these at once. */
+export function reach(ready: { shares: bigint }[]): bigint {
+  return ready
+    .map((n) => n.shares)
+    .sort((a, b) => (a < b ? 1 : -1))
+    .slice(0, 2)
+    .reduce((s, n) => s + n, 0n);
+}
+
+/** Turns pool shares that sit in the wallet into USDT: the last two steps of taking a deposit back. */
+export async function sharesToUsdt(shares: bigint, owner: Address, send: (tx: TxRequest) => Promise<Hex>): Promise<Hex> {
+  await send({ to: PP_USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PP_USDT_ZAP, shares] }) });
+  return send({ to: PP_USDT_ZAP, data: encodeFunctionData({ abi: parseAbi(["function redeemToUnderlying(uint256,address) returns (uint256)"]), functionName: "redeemToUnderlying", args: [shares, owner] }) });
+}
+
 /** Takes one note out in public, to the wallet that owns it, as USDT. Works without the ASP, the relayer or this app's server. */
 export async function takeOutInPublic(session: EvmPoolSession, commitment: Hex, owner: Address, send: (tx: TxRequest) => Promise<Hex>): Promise<Hex> {
   const note = (await session.exportAccount()).notes.find((n) => n.commitment === commitment);
   if (!note) throw new Error("This deposit is no longer in the pool.");
   const receipt = await session.rageQuit({ commitment: note.commitment });
   if (!receipt.status) throw new Error("The withdrawal reverted. Your money is still in the pool.");
-  const shares = BigInt(note.value);
-  await send({ to: PP_USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PP_USDT_ZAP, shares] }) });
-  return send({ to: PP_USDT_ZAP, data: encodeFunctionData({ abi: parseAbi(["function redeemToUnderlying(uint256,address) returns (uint256)"]), functionName: "redeemToUnderlying", args: [shares, owner] }) });
+  try {
+    return await sharesToUsdt(BigInt(note.value), owner, send);
+  } catch (e) {
+    throw new Error("Your money has left the pool and is in your wallet as ppUSDT. One step is left: turn it into USDT.", { cause: e });
+  }
 }
 
 export type MoveStage = "quote" | "prove" | "retry";

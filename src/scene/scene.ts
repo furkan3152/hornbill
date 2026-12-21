@@ -2,12 +2,12 @@
  * The forest: a clearing that everyone watches, a misty pool full of other
  * birds, and an old tree with a hollow. One canvas on a coarse grid, scaled by
  * a whole number of device pixels. It draws what it is told and nothing else:
- * the number of birds in the mist is the number of other depositors.
+ * one bird in the mist for every few wallets that have deposited.
  */
 import { BIRD, FAR_BIRD, FEET, FLYING, GHOST, HOLLOW, type Ctx, type Nest, P, PEOPLE, PERCHED, R, SEEN, WATCHER, WING_MID, WING_UP, canopy, dz, foliage, frond, hash, hollow, layer, oldTree, perch, platform, sprite } from "./art.ts";
 
 export interface SceneState {
-  /** Other people in the pool, or null while that is being read. */
+  /** Wallets that have deposited into the pool, or null while that is being read. */
   flock: number | null;
   /** Your deposits in the pool. Only your own screen marks them. */
   mine: number;
@@ -26,6 +26,8 @@ interface Trip { kind: Flight; t0: number; from: Pt; to: Pt; lift: number; ms: n
 const LAND_ROWS = 135;
 const PORT_COLS = 128;
 const FPS = 24;
+/** Wallets that one bird in the mist stands for. */
+const PER_BIRD = 4;
 
 export class Scene {
   private c: Ctx;
@@ -43,6 +45,8 @@ export class Scene {
   private deck: Pt = { x: 0, y: 0 };
   private hole: Pt = { x: 0, y: 0 };
   private trip: Trip | null = null;
+  /** The flight that just ended. Its outcome stays in the picture until the app sends the new state. */
+  private landed: Flight | null = null;
   private seenAt = -1e9;
   private raf = 0;
   private last = 0;
@@ -64,6 +68,7 @@ export class Scene {
   }
   set(s: SceneState) {
     this.state = s;
+    this.landed = null;
   }
   /** Resolves when the bird has landed. */
   fly(kind: Flight): Promise<void> {
@@ -89,11 +94,11 @@ export class Scene {
     root.setProperty("--u", `${u}px`);
     root.setProperty("--ground", `${Math.round(H * (tall ? 0.735 : 0.77)) * u}px`);
     root.setProperty("--t", `${u / Math.max(1, Math.round(u / 1.5))}px`);
+    this.el.style.width = `${W * u}px`;
+    this.el.style.height = `${H * u}px`;
     if (W === this.W && H === this.H) return;
     this.W = this.el.width = W;
     this.H = this.el.height = H;
-    this.el.style.width = `${W * u}px`;
-    this.el.style.height = `${H * u}px`;
 
     const g = (this.g = Math.round(H * (tall ? 0.735 : 0.77)));
     const hz = (this.hz = g - 9);
@@ -261,12 +266,13 @@ export class Scene {
 
   private draw(now: number) {
     if (!this.back) return;
-    const { c, W, state } = this;
+    const { c, W, landed } = this;
+    const state: SceneState = landed === "in" ? { ...this.state, home: false, mine: Math.max(1, this.state.mine) } : landed === "nest" ? { ...this.state, nest: "full" } : landed === "back" ? { ...this.state, home: true } : this.state;
     const t = this.still.matches ? 0 : now / 1000;
     c.drawImage(this.back, 0, 0);
     this.drift(c, 0, this.hz - (W < 160 ? 66 : 46), t * 2, state.mist);
 
-    const others = Math.min(state.flock ?? 0, this.seats.length - 3);
+    const others = Math.min(Math.ceil((state.flock ?? 0) / PER_BIRD), this.seats.length - 3);
     this.shown = this.still.matches ? others : Math.min(others, this.shown + 0.6);
     const ghost = GHOST(P.dark, P.near);
     const mine = GHOST(P.dark, P.bill);
@@ -293,7 +299,10 @@ export class Scene {
     let bird: Pt | null = null;
     if (trip) {
       const k = (now - trip.t0) / trip.ms;
-      if (k >= 1) this.trip = null;
+      if (k >= 1) {
+        this.trip = null;
+        this.landed = trip.kind;
+      }
       else bird = this.flight(c, trip, k, now);
     }
     if (state.home && trip?.kind !== "in" && trip?.kind !== "back") this.sitting(c, t);

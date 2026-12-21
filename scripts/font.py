@@ -1,6 +1,6 @@
 """Builds the small face that covers what Pixelify Sans draws unclearly: the
-digits 0-9, and the capitals B and T (its B reads as G, its T as an arrow), so
-money and "BNB" and "USDT" cannot be misread. Everything else on the page is
+digits 0-9, and the capitals B, C, G and T (its B and C read as G, its G as 6,
+its T as an arrow), so money and "BNB Chain" and "USDT" cannot be misread. Everything else on the page is
 Pixelify Sans. Same pixel grid and metrics (1000 units and 11 pixels per em).
 First made for my earlier project Bondfire; the letters are new here.
 
@@ -24,9 +24,11 @@ GLYPHS = {
     "8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
     "9": [".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."],
     "B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+    "C": [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
+    "G": [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."],
     "T": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
 }
-NAMES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "B", "T"]
+NAMES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "B", "C", "G", "T"]
 
 # Per weight, as in Pixelify Sans: the digit box (left, bottom, top), the
 # stroke width of a vertical and of a horizontal pixel, and the advance of a

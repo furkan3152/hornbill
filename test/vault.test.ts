@@ -2,7 +2,7 @@ import { type Address, type Hex, parseEther } from "viem";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LmsKey } from "../src/core/lms.ts";
 import { type Call, factoryAbi, signCalls, vaultAbi, vaultAddress, vaultDigest, vaultKey } from "../src/core/vault.ts";
-import { type Client, deployFactory, startAnvil } from "./support/anvil.ts";
+import { type Client, deployFactory, mined, startAnvil } from "./support/anvil.ts";
 
 const key = LmsKey.fromSeed(new Uint8Array(16).fill(7), new Uint8Array(32).fill(9));
 const other = LmsKey.fromSeed(new Uint8Array(16).fill(8), new Uint8Array(32).fill(9));
@@ -20,7 +20,7 @@ let snapshot: Hex;
 const run = (calls: Call[], sig: Hex, deadline = LATER) =>
   client.simulateContract({ address: factory, abi: factoryAbi, functionName: "deployAndExecute", args: [k.id, k.root, calls, deadline, sig] })
     .then(({ request }) => client.writeContract(request))
-    .then((hash) => client.waitForTransactionReceipt({ hash, pollingInterval: 50 }));
+    .then((hash) => mined(client, hash));
 
 beforeAll(async () => {
   ({ client, stop } = await startAnvil(8641));

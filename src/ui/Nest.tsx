@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { type Hex, parseEther } from "viem";
 import { type VaultFile, MIN_PASSPHRASE, parseVaultFile, sealSeed } from "../core/backup.ts";
-import { type Check, moveChecks } from "../core/checks.ts";
-import { BUCKETS, PP_USDT, factory } from "../core/config.ts";
-import { moveToVault } from "../core/flows.ts";
+import type { Check } from "../core/checks.ts";
+import { BUCKETS, factory } from "../core/config.ts";
+import { moveToVault, reach } from "../core/flows.ts";
 import { LmsKey } from "../core/lms.ts";
 import { vaultAddress, vaultKey } from "../core/vault.ts";
 import { leaves, saveVault } from "../store.ts";
-import { type SheetProps, sum, worth } from "./Account.tsx";
+import { type SheetProps, checksFor, sum, worth } from "./Account.tsx";
 import { AddressLink, Choices, Sheet, TxLink, amount, useAction } from "./bits.tsx";
 
 /** Lets the screen show the message before a second of hashing blocks it. */
@@ -24,7 +24,7 @@ export function download(file: VaultFile) {
 export function Nest(p: SheetProps) {
   const { busy, run, status } = useAction();
   const body = !factory() ? (
-    <p>The nest contract is not on BNB Chain yet, so this step is closed. Your deposit keeps earning interest in the pool.</p>
+    <p>The nest contract is not on BNB Chain yet, so this step is closed. Your deposit keeps earning interest in the pool, and you can take it back in public.</p>
   ) : !p.vault ? (
     <Build setVault={p.setVault} busy={busy} run={run} />
   ) : (
@@ -87,6 +87,7 @@ function Build({ setVault, busy, run }: Act & { setVault: (v: VaultFile) => void
       <label className="plain filepick">I have a nest file
         <input type="file" accept="application/json,.json" disabled={busy} onChange={(e) => void restore(e.target.files?.[0])} />
       </label>
+      <p className="hint">Take money out of a nest from one device at a time. Each signature may be used only once, and two devices cannot tell each other which ones are spent.</p>
     </>
   );
 }
@@ -94,20 +95,20 @@ function Build({ setVault, busy, run }: Act & { setVault: (v: VaultFile) => void
 const MARK: Record<Check["verdict"], string> = { good: "Good", weak: "Weak", unknown: "Unknown" };
 
 function Buy({ address, pool, held, vault, finish, busy, run }: SheetProps & Act & { vault: VaultFile }) {
-  const ready = sum(held.notes.ready);
-  const options = BUCKETS.filter((b) => parseEther(String(b)) <= ready);
+  const most = reach(held.notes.ready);
+  const options = BUCKETS.filter((b) => parseEther(String(b)) <= most);
   const [shares, setShares] = useState<number>(BUCKETS[0]);
   const [anyway, setAnyway] = useState(false);
   const file = <p className="hint">Your nest: <AddressLink address={vault.vault} />. <button className="link" onClick={() => download(vault)}>Save its file again</button></p>;
   if (options.length === 0)
     return (
       <>
-        <p>{held.notes.waiting.length > 0 ? "Your nest is built. When the pool has checked your deposit, you can buy T-bills here." : "Your nest is built. Put in USDT first, then buy T-bills here."}</p>
+        <p>{held.notes.waiting.length > 0 ? "Your nest is built. When the pool has checked your deposit, you can buy T-bills here." : held.notes.ready.length > 0 ? `Your nest is built. What is left in the pool is less than the smallest purchase, ${amount(worth(parseEther(String(BUCKETS[0])), held.rate))} USDT.` : "Your nest is built. Put in USDT first, then buy T-bills here."}</p>
         {file}
       </>
     );
 
-  const checks = moveChecks({ deposits: held.deposits, me: address, asset: PP_USDT, shares: parseEther(String(shares)) });
+  const checks = checksFor(held, address, parseEther(String(shares)));
   const careful = checks.some((c) => c.verdict !== "good");
   const buy = () =>
     run("Asking for a price", async (say) => {
@@ -122,6 +123,7 @@ function Buy({ address, pool, held, vault, finish, busy, run }: SheetProps & Act
   return (
     <>
       <Choices legend="Turn into T-bills" name="buy" options={options.map((b) => ({ value: b as number, label: `${amount(worth(parseEther(String(b)), held.rate))} USDT` }))} value={shares} onChange={(b) => { setShares(b); setAnyway(false); }} disabled={busy} />
+      {sum(held.notes.ready) > most && <p className="hint">One purchase can use two deposits. For the rest, buy again.</p>}
       <h3>How thick is the mist? Could a birdwatcher guess it was you?</h3>
       <ul className="checks">
         {checks.map((c) => (

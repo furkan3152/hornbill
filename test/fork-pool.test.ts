@@ -13,7 +13,7 @@ import { LmsKey } from "../src/core/lms.ts";
 import { createSession, derivationPayload, deriveKeys, fetchRelayerDetails } from "../src/core/pool.ts";
 import { type TxRequest, moveToVault, shield, takeOutInPublic, withGasMargin } from "../src/core/flows.ts";
 import { factoryAbi, signCalls, transferCall, vaultAddress, vaultKey } from "../src/core/vault.ts";
-import { type Client, deployFactory, startAnvil } from "./support/anvil.ts";
+import { type Client, deployFactory, mined, startAnvil } from "./support/anvil.ts";
 import { upstream } from "./support/upstream.ts";
 import { ForkServices, localCircuits } from "./support/fork-pool.ts";
 
@@ -36,7 +36,7 @@ it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", a
   const { rpcUrl, services } = fork;
   const account = privateKeyToAccount(generatePrivateKey());
   const walletClient = createWalletClient({ account, chain: bsc, transport: http(rpcUrl) });
-  const wait = (hash: Hex) => client.waitForTransactionReceipt({ hash, pollingInterval: 100 });
+  const wait = (hash: Hex) => mined(client, hash);
   const balance = (token: Address, a: Address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [a] });
   await client.setBalance({ address: account.address, value: parseEther("1") });
   await client.setBalance({ address: WHALE, value: parseEther("1") });

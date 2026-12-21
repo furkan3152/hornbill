@@ -27,7 +27,7 @@ export async function fetchPublicRecord(services = LIVE) {
     snapshotBlockNumber: string;
     leaves: LeafRow[];
     keystoreLeaves: LeafRow[];
-    deposits: { depositAddress: string; asset: string; depositedValue: string; blockTimestamp: string }[];
+    deposits: { depositAddress: string; outputCommitment: string; asset: string; depositedValue: string; blockTimestamp: string }[];
   };
   const seed = (rows: LeafRow[]) => {
     const leaves: Hex[] = [];
@@ -38,6 +38,6 @@ export async function fetchPublicRecord(services = LIVE) {
   return {
     stateLeaves: seed(snap.leaves),
     keystoreLeaves: seed(snap.keystoreLeaves),
-    deposits: snap.deposits.map((d): PublicDeposit => ({ from: d.depositAddress, asset: d.asset, shares: BigInt(d.depositedValue), time: Date.parse(d.blockTimestamp) / 1000 })),
+    deposits: snap.deposits.map((d): PublicDeposit => ({ from: d.depositAddress, asset: d.asset, shares: BigInt(d.depositedValue), time: Date.parse(d.blockTimestamp) / 1000, commitment: d.outputCommitment })),
   };
 }

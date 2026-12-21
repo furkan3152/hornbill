@@ -1,6 +1,7 @@
 /**
  * The vault key's life on this device: created at random, kept only encrypted
- * with the user's passphrase, and never used twice for the same leaf.
+ * with the user's passphrase, and never used twice for the same leaf
+ * on it. Two devices that hold the same file are kept apart by lanes, below.
  */
 import { gcm } from "@noble/ciphers/aes.js";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
@@ -11,6 +12,12 @@ import { LEAVES } from "./lms.ts";
 export const MIN_PASSPHRASE = 10;
 /** Leaves skipped after a restore: the backup file cannot know what was signed after it was saved. */
 export const RESTORE_SKIP = 16;
+/**
+ * A device signs only with leaves of its own lane: 0 where the vault was made,
+ * a random other one after a restore. Two restored copies can still draw the
+ * same lane (1 in 7), so one device at a time stays the rule.
+ */
+export const LANES = 8;
 const SCRYPT = { N: 2 ** 17, r: 8, p: 1, dkLen: 32 };
 
 export interface VaultFile {
@@ -66,11 +73,14 @@ export interface LeafStore {
 
 /**
  * Takes a leaf before it is used, so a crash or a failed transaction can only
- * waste a leaf, never sign with it twice.
+ * waste a leaf on this device, never sign with it twice.
  */
-export function takeLeaf(store: LeafStore, vault: Address, onChain: number): number {
-  const leaf = Math.max(store.get(vault) ?? onChain + RESTORE_SKIP, onChain);
-  if (leaf >= LEAVES) throw new Error("This vault has used all its signatures..");
-  store.set(vault, leaf + 1);
+export function takeLeaf(store: LeafStore, vault: Address, onChain: number, lane = 1 + (crypto.getRandomValues(new Uint32Array(1))[0]! % (LANES - 1))): number {
+  const kept = store.get(vault);
+  const from = kept === null ? onChain + RESTORE_SKIP : Math.max(kept, onChain);
+  const mine = (kept ?? lane) % LANES;
+  const leaf = from + ((mine - (from % LANES) + LANES) % LANES);
+  if (leaf >= LEAVES) throw new Error("This vault has used all its signatures.");
+  store.set(vault, leaf + LANES);
   return leaf;
 }

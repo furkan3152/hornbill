@@ -13,7 +13,7 @@ import { LIFI_DIAMOND, POOL, SGOV, USDT } from "../src/core/config.ts";
 import { type Exit, sellBonds, sendBonds, sendByCourier } from "../src/core/exit.ts";
 import { LmsKey } from "../src/core/lms.ts";
 import { signCalls, vaultAddress, vaultKey } from "../src/core/vault.ts";
-import { type Client, deployFactory, startAnvil } from "./support/anvil.ts";
+import { type Client, deployFactory, mined, startAnvil } from "./support/anvil.ts";
 import { upstream } from "./support/upstream.ts";
 
 const RPC = (await upstream(8691)).url;
@@ -34,7 +34,7 @@ it("RelaySwaps -> SGOVon -> undeployed vault -> LMS withdrawal", async () => {
   const k = vaultKey(key);
   const vault = vaultAddress(factory, k);
   const balance = (a: Address) => client.readContract({ address: SGOV, abi: erc20Abi, functionName: "balanceOf", args: [a] });
-  const done = async (hash: Hex) => expect((await client.waitForTransactionReceipt({ hash, pollingInterval: 200 })).status).toBe("success");
+  const done = async (hash: Hex) => expect((await mined(client, hash)).status).toBe("success");
 
   for (const address of [WHALE, POOL.relaySwaps]) {
     await client.impersonateAccount({ address });
