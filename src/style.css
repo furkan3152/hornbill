@@ -1,0 +1,142 @@
+:root {
+  --yellow: #ffd91a;
+  --ink: #10213a;
+  --soft: #4a5870;
+  --paper: #ffffff;
+  --tint: #f1f4f9;
+  --blue: #1d4fd8;
+  --good: #0b6b3a;
+  --weak: #a33a00;
+  font-family: "Archivo Variable", Arial, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3, p, ol, ul, dl, dd, fieldset { margin: 0; padding: 0; }
+h1, h2, h3 { font-stretch: 112%; line-height: 1.1; text-wrap: balance; }
+h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 1.6rem; font-weight: 750; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+p { max-width: 62ch; }
+a { color: var(--blue); }
+.wrap { width: min(68rem, 100% - 2.5rem); margin-inline: auto; }
+
+.top { background: var(--yellow); }
+.top .wrap { display: flex; justify-content: space-between; align-items: center; min-height: 4rem; }
+.name { font-size: 1.35rem; font-weight: 850; font-stretch: 125%; color: var(--ink); text-decoration: none; }
+.who { font-stretch: 75%; font-weight: 600; }
+
+button { font: inherit; font-weight: 650; color: var(--ink); background: none; border: 2px solid var(--ink); border-radius: 4px; padding: 0.5rem 1rem; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+button.primary { background: var(--ink); color: var(--paper); padding: 0.75rem 1.4rem; }
+button.primary:hover:not(:disabled) { background: var(--blue); border-color: var(--blue); }
+button.quiet { border-color: transparent; padding: 0.25rem 0.4rem; color: var(--blue); text-decoration: underline; font-weight: 500; }
+button.quiet:hover:not(:disabled) { background: var(--tint); color: var(--blue); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+input:not([type="radio"], [type="checkbox"], [type="file"]) { font: inherit; width: 100%; padding: 0.6rem 0.7rem; border: 2px solid var(--ink); border-radius: 4px; background: var(--paper); color: var(--ink); }
+input::placeholder { color: var(--soft); }
+
+.page-yellow { background: var(--yellow); }
+.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 3.5rem; align-items: start; padding-block: 3.5rem 4.5rem; }
+.lead { font-size: 1.2rem; margin-block: 1.4rem 1.8rem; max-width: 44ch; }
+
+.lookup { background: var(--paper); padding: 1.5rem; border-radius: 4px; }
+.lookup label { font-weight: 700; }
+.field { display: flex; gap: 0.5rem; margin-top: 0.4rem; }
+.field input { min-width: 0; }
+.field button { flex: none; }
+.lookup .listing { margin-top: 1.4rem; }
+
+/* The directory: name, dots, what it says. A hidden entry is the hole in the page. */
+.listing { font-stretch: 78%; font-size: 1.15rem; }
+.entry { display: flex; align-items: baseline; padding: 0.3rem 0.1rem; }
+.entry dt { font-weight: 650; }
+.entry::before { content: ""; order: 1; flex: 1; min-width: 1.5rem; margin-inline: 0.5rem; border-bottom: 2px dotted currentColor; }
+.entry dd { order: 2; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.entry-hidden { border: 2px dashed var(--ink); padding: 0.3rem 0.5rem; margin: 0.35rem -0.55rem; }
+.entry-hidden::before { border-color: transparent; }
+.aside { font-stretch: 100%; font-size: 0.95rem; color: var(--soft); margin-block: 0.4rem 0.9rem; }
+
+main > .wrap > section { margin-block: 4rem; }
+.hero > .lookup { margin-block: 0.4rem 0; }
+.how ol { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.2rem; margin-top: 1.4rem; counter-reset: s; }
+.how li { counter-increment: s; border-top: 4px solid var(--ink); padding-top: 0.9rem; }
+.how h3::before { content: counter(s) ". "; }
+.how li p { margin-top: 0.4rem; }
+.lock { border-left: 0.9rem solid var(--yellow); padding-left: 1.5rem; }
+.lock p { margin-top: 0.7rem; }
+table { border-collapse: collapse; width: 100%; margin-block: 1.2rem 2.2rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.7rem 1rem 0.7rem 0; border-bottom: 1px solid #c9d0dc; }
+thead th { border-bottom: 2px solid var(--ink); }
+tbody th { white-space: nowrap; }
+td:last-child { font-weight: 600; }
+.limits { padding-left: 1.2rem; margin-top: 0.7rem; }
+.limits li { max-width: 68ch; margin-block: 0.5rem; }
+
+.chooser { background: var(--ink); color: var(--paper); padding-block: 1.2rem; }
+.chooser .wrap { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; }
+.chooser button { border-color: var(--paper); color: var(--paper); display: inline-flex; align-items: center; gap: 0.5rem; }
+.chooser button:hover:not(:disabled) { background: var(--paper); color: var(--ink); }
+.chooser .quiet { border-color: transparent; }
+.chooser .error { color: #ffc6a8; }
+
+.narrow { max-width: 42rem; padding-block: 3.5rem; }
+.narrow h1 { font-size: 2.2rem; }
+.narrow > * + * { margin-top: 1.2rem; }
+.account { max-width: 46rem; }
+.directory { background: var(--tint); padding: 1.3rem 1.5rem 0.6rem; border-radius: 4px; margin-block: 2.2rem !important; }
+.directory .listing { font-size: 1.35rem; }
+.wrap > .step { margin-block: 0; padding-block: 2rem; border-top: 2px solid var(--ink); }
+.step > h3 { padding-top: 0.6rem; }
+.step > * + *, .stack > * + * { margin-top: 1rem; }
+fieldset { border: 0; min-width: 0; }
+legend { padding: 0; font-weight: 650; margin-bottom: 0.4rem; }
+.amounts { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.amounts label { cursor: pointer; }
+.amounts input { position: absolute; opacity: 0; }
+.amounts span { display: block; padding: 0.55rem 0.9rem; border: 2px solid #b9c2d1; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.amounts input:checked + span { border-color: var(--ink); background: var(--yellow); font-weight: 700; }
+.amounts input:focus-visible + span { outline: 3px solid var(--blue); outline-offset: 2px; }
+.stack label { display: block; font-weight: 650; max-width: 32rem; }
+.stack label input { margin-top: 0.3rem; font-weight: 400; }
+.takeout { border-top: 1px solid #c9d0dc; padding-top: 1.4rem; margin-top: 1.8rem !important; }
+.agree { display: flex; gap: 0.7rem; align-items: flex-start; max-width: 60ch; }
+.agree input { width: 1.2rem; height: 1.2rem; flex: none; margin: 0.15rem 0 0; accent-color: var(--ink); }
+.row { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; }
+.filepick { display: block; font-size: 0.95rem; color: var(--soft); }
+.filepick input { display: block; margin-top: 0.3rem; font: inherit; }
+.notes { list-style: none; }
+.notes li { display: grid; grid-template-columns: 9rem 1fr auto; align-items: baseline; padding-block: 0.6rem; border-bottom: 1px solid #c9d0dc; font-variant-numeric: tabular-nums; }
+.confirm { grid-column: 1 / -1; padding-block: 0.7rem; }
+.confirm button { margin-top: 0.6rem; }
+.ready { color: var(--good); font-weight: 700; }
+.checks { list-style: none; }
+.checks li { display: grid; grid-template-columns: 5.2rem 1fr; padding-block: 0.35rem; max-width: 60ch; }
+.good strong { color: var(--good); }
+.weak strong { color: var(--weak); }
+.unknown strong { color: var(--soft); }
+.hint { color: var(--soft); font-size: 0.97rem; }
+.error { color: var(--weak); font-weight: 600; }
+.busy { font-weight: 600; }
+.busy::after { content: ""; display: inline-block; width: 1.4em; text-align: left; animation: dots 1.2s steps(1) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+footer { padding-block: 2rem 3rem; color: var(--soft); font-size: 0.95rem; }
+
+@media (max-width: 52rem) {
+  .hero { grid-template-columns: 1fr; gap: 2.2rem; padding-block: 2.2rem 3rem; }
+  .how ol { grid-template-columns: 1fr; }
+  thead { display: none; }
+  tr { display: block; padding-block: 0.8rem; border-bottom: 1px solid #c9d0dc; }
+  tbody th, td { display: block; border: 0; padding: 0.1rem 0; }
+  tbody th { font-size: 1.1rem; }
+  td::before { content: attr(data-col) ": "; color: var(--soft); font-weight: 400; }
+  .lookup, .directory { padding-inline: 1.1rem; }
+  .notes li { grid-template-columns: 1fr 1fr; }
+  .notes li > button { justify-self: end; grid-column: 2; }
+  .notes li { row-gap: 0.2rem; }
+}
+@media (prefers-reduced-motion: reduce) { .busy::after { animation: none; content: "..."; } }

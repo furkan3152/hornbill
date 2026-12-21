@@ -6,16 +6,19 @@ import {
   APP_IDENTIFIER,
   CryptoService,
   type EvmPoolSession,
+  HTTPClient,
+  HttpASPDataProvider,
   LiFiSwapQuoteProvider,
   PoolSessionBuilder,
   type PoolSessionBuilderConfig,
   type ProtocolKeys,
   type RelayerChainDetails,
   relayerInfoFromDetails,
+  yieldEarnedEventsFromSnapshot,
 } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, keccak256, numberToHex, toBytes } from "viem";
-import type { PublicDeposit } from "./checks.ts";
-import { CHAIN_ID, POOL, POOL_START_BLOCK, SERVICE_URLS } from "./config.ts";
+import { CHAIN_ID, POOL, POOL_START_BLOCK, PP_USDT } from "./config.ts";
+import { LIVE, type Services, fetchPublicRecord } from "./record.ts";
 
 /** The payload the SDK docs prescribe, so the same wallet yields the same account in any Privacy Pools app. */
 export function derivationPayload(address: Address) {
@@ -51,13 +54,6 @@ export function deriveKeys(address: Address, signature: Hex): ProtocolKeys {
   return { ...keys, revocableKeyIndex: "0x0" };
 }
 
-/** Where the two outside services live; the fork test points these at its own server. */
-export interface Services {
-  asp: string;
-  relayer: string;
-}
-export const LIVE: Services = SERVICE_URLS;
-
 export async function fetchRelayerDetails(services = LIVE): Promise<RelayerChainDetails> {
   const res = await fetch(`${services.relayer}/v1/details`, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`The relayer did not answer (${res.status}).`);
@@ -67,37 +63,16 @@ export async function fetchRelayerDetails(services = LIVE): Promise<RelayerChain
   return bsc;
 }
 
-interface LeafRow {
-  leaf: string;
-  leafIndex: string;
-}
-
-/**
- * The pool's public record: both Merkle trees, so a session starts without
- * scanning the pool's whole history, and every deposit, for the privacy checks.
- * The trees are not trusted: a wrong leaf gives a root the contract does not
- * know and the proof is refused.
- */
-export async function fetchPublicRecord(services = LIVE) {
-  const res = await fetch(`${services.asp}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`, { signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`The pool's public index did not answer (${res.status}).`);
-  const snap = (await res.json()) as {
-    snapshotBlockNumber: string;
-    leaves: LeafRow[];
-    keystoreLeaves: LeafRow[];
-    deposits: { depositAddress: string; asset: string; depositedValue: string; blockTimestamp: string }[];
-  };
-  const seed = (rows: LeafRow[]) => {
-    const leaves: Hex[] = [];
-    for (const r of rows) leaves[Number(r.leafIndex)] = numberToHex(BigInt(r.leaf));
-    if (leaves.length !== Object.keys(leaves).length) throw new Error("The pool's public index is incomplete. Try again in a minute.");
-    return { toBlock: BigInt(snap.snapshotBlockNumber), leaves };
-  };
-  return {
-    stateLeaves: seed(snap.leaves),
-    keystoreLeaves: seed(snap.keystoreLeaves),
-    deposits: snap.deposits.map((d): PublicDeposit => ({ from: d.depositAddress, asset: d.asset, shares: BigInt(d.depositedValue), time: Date.parse(d.blockTimestamp) / 1000 })),
-  };
+/** Aave interest on this account's own pool shares so far, or null when the public record cannot settle it. */
+export async function interestEarned(session: EvmPoolSession, services = LIVE): Promise<bigint | null> {
+  try {
+    const feed = new HttpASPDataProvider({ aspUrl: services.asp, chainId: CHAIN_ID, entrypointAddress: POOL.entrypoint, httpClient: new HTTPClient() });
+    const [depositFacts, rateSeries, snapshot] = await Promise.all([feed.getYieldDepositFacts(PP_USDT), feed.getYieldRateSeries(PP_USDT), feed.getEventSnapshot()]);
+    const e = await session.yieldFor(PP_USDT)!.earned!.compute({ depositFacts, rateSeries, events: yieldEarnedEventsFromSnapshot(snapshot) });
+    return e.status === "ok" && e.maxUnderstatement < 10n ** 14n && e.valueIn > 0n ? e.earnedTotal : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface SessionOptions {

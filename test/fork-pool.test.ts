@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { PP_USDT, SGOV, USDT } from "../src/core/config.ts";
 import { LmsKey } from "../src/core/lms.ts";
 import { createSession, derivationPayload, deriveKeys, fetchRelayerDetails } from "../src/core/pool.ts";
-import { moveToVault, shield, withGasMargin } from "../src/core/flows.ts";
+import { type TxRequest, moveToVault, shield, takeOutInPublic, withGasMargin } from "../src/core/flows.ts";
 import { factoryAbi, signCalls, transferCall, vaultAddress, vaultKey } from "../src/core/vault.ts";
 import { type Client, deployFactory, startAnvil } from "./support/anvil.ts";
 import { ForkServices, localCircuits } from "./support/fork-pool.ts";
@@ -53,14 +53,15 @@ it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", a
   expect(await session.isKeystoreRegistered()).toBe(true);
   step("registered");
 
-  await shield(session, 50, async (tx) => {
+  const send = async (tx: TxRequest) => {
     const call = { to: tx.to as Address, data: tx.data as Hex, value: BigInt(tx.value ?? 0) };
     const gas = withGasMargin(await client.estimateGas({ account: account.address, ...call }));
     const hash = await walletClient.sendTransaction({ ...call, gas });
     const r = await wait(hash);
     expect(r.status).toBe("success");
     return hash;
-  });
+  };
+  await shield(session, 50, send);
   let notes = (await session.exportAccount()).notes;
   expect(notes).toMatchObject([{ status: "PENDING", tokenId: PP_USDT }]);
   step("deposited 50 shares");
@@ -95,7 +96,8 @@ it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", a
   expect(left.map((n) => BigInt(n.value))).toEqual([parseEther("25")]);
   step("new device found the change note");
 
-  await fresh.rageQuit({ commitment: left[0]!.commitment });
-  expect(await balance(PP_USDT, account.address)).toBe(parseEther("25"));
-  step("ragequit paid the rest back");
+  const before = await balance(USDT, account.address);
+  await takeOutInPublic(fresh, left[0]!.commitment as Hex, account.address, send);
+  expect((await balance(USDT, account.address)) - before).toBeGreaterThan(parseEther("25"));
+  step("ragequit paid the rest back in USDT");
 }, 170_000);

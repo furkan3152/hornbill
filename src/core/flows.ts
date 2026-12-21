@@ -1,6 +1,6 @@
 import type { EvmPoolSession, Hex as SdkHex, RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
-import { type Address, type Hex, numberToHex, parseEther } from "viem";
-import { type Bucket, PP_USDT, SGOV } from "./config.ts";
+import { type Address, type Hex, encodeFunctionData, erc20Abi, numberToHex, parseAbi, parseEther } from "viem";
+import { type Bucket, PP_USDT, PP_USDT_ZAP, SGOV } from "./config.ts";
 
 /** USDT the router may take above its quote, so the price can drift while the user confirms (0.01%). */
 const DEPOSIT_HEADROOM_PPM = 100n;
@@ -40,6 +40,24 @@ export async function shield(session: EvmPoolSession, shares: Bucket, send: (tx:
   const txHash = await send(prepared.depositTx as TxRequest);
   await session.addNotes([{ pendingNote: prepared.pendingNote, txHash }]);
   return txHash;
+}
+
+/** Ready notes and waiting notes, in pool shares. */
+export async function poolNotes(session: EvmPoolSession) {
+  const mine = (await session.exportAccount()).notes.filter((n) => n.tokenId.toLowerCase() === PP_USDT.toLowerCase());
+  const pick = (status: string) => mine.filter((n) => n.status === status).map((n) => ({ commitment: n.commitment as Hex, label: n.label as Hex, shares: BigInt(n.value) }));
+  return { ready: pick("ACTIVE"), waiting: pick("PENDING"), refused: pick("REJECTED") };
+}
+
+/** Takes one note out in public, to the wallet that owns it, as USDT. Works without the ASP, the relayer or this app's server. */
+export async function takeOutInPublic(session: EvmPoolSession, commitment: Hex, owner: Address, send: (tx: TxRequest) => Promise<Hex>): Promise<Hex> {
+  const note = (await session.exportAccount()).notes.find((n) => n.commitment === commitment);
+  if (!note) throw new Error("This deposit is no longer in the pool.");
+  const receipt = await session.rageQuit({ commitment: note.commitment });
+  if (!receipt.status) throw new Error("The withdrawal reverted. Your money is still in the pool.");
+  const shares = BigInt(note.value);
+  await send({ to: PP_USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PP_USDT_ZAP, shares] }) });
+  return send({ to: PP_USDT_ZAP, data: encodeFunctionData({ abi: parseAbi(["function redeemToUnderlying(uint256,address) returns (uint256)"]), functionName: "redeemToUnderlying", args: [shares, owner] }) });
 }
 
 export type MoveStage = "quote" | "prove" | "retry";

@@ -51,7 +51,7 @@ describe("privacy checks", () => {
   it("passes a small part of a deposit in a busy pool", () => expect(run([...crowd, dep(me, 50, 100)])).toEqual({ crowd: "good", gap: "good", amount: "good" }));
   it("counts wallets, not deposits", () => expect(run([...Array.from({ length: 50 }, () => dep("0x1", 50, 200)), dep(me, 50, 100)])).toMatchObject({ crowd: "weak", gap: "weak" }));
   it("flags moving out exactly what came in", () => expect(run([...crowd.map((d) => ({ ...d, shares: 60n })), dep(me, 50, 100)], 50).amount).toBe("weak"));
-  it("does not vouch for a deposit it cannot see", () => expect(run(crowd).gap).toBe("unknown"));
+  it("does not vouch for a deposit it cannot see", () => expect(run(crowd)).toMatchObject({ gap: "unknown", amount: "unknown" }));
 });
 
 describe("server endpoints", () => {

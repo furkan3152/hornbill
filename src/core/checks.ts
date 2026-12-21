@@ -40,7 +40,7 @@ export function moveChecks(o: { deposits: PublicDeposit[] | null; me: string; as
     {
       id: "crowd",
       verdict: crowd >= ENOUGH_OTHERS ? "good" : "weak",
-      text: `${wallets(crowd)} put in at least this much, so any of them could be behind this move.`,
+      text: `${wallets(crowd)} put in at least this much. At best, a watcher has to choose between you and them.`,
     },
     mine.length === 0
       ? { id: "gap", verdict: "unknown", text: "Your deposit is not in the public index yet." }
@@ -49,7 +49,9 @@ export function moveChecks(o: { deposits: PublicDeposit[] | null; me: string; as
           verdict: since >= ENOUGH_SINCE ? "good" : "weak",
           text: since >= ENOUGH_SINCE ? `${wallets(since)} deposited after you.` : `Only ${wallets(since)} deposited after you. Waiting makes the timing harder to match.`,
         },
-    copiesMine && twins < ENOUGH_SINCE
+    mine.length === 0
+      ? { id: "amount", verdict: "unknown", text: "Without your deposit in the index, the amounts cannot be compared." }
+      : copiesMine && twins < ENOUGH_SINCE
       ? { id: "amount", verdict: "weak", text: "This is exactly what you put in, and few others used this amount. Moving a smaller part is harder to match." }
       : { id: "amount", verdict: "good", text: copiesMine ? `${wallets(twins)} put in this exact amount too.` : "This amount differs from what you put in." },
   ];

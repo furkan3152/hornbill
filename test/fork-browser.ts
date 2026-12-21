@@ -1,0 +1,134 @@
+/**
+ * Clicks through the built app in Chromium on a BNB Chain mainnet fork: put in,
+ * wait for approval, make a vault, buy T-bills, take them out through the
+ * courier. `npm run test:browser -- [screenshot folder]`
+ */
+import { mkdirSync } from "node:fs";
+import { chromium } from "playwright";
+import { type Address, type Hex, createWalletClient, erc20Abi, http, parseEther } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { bsc } from "viem/chains";
+import { build, preview } from "vite";
+import { SGOV, USDT } from "../src/core/config.ts";
+import { createSession, derivationPayload, deriveKeys, fetchRelayerDetails } from "../src/core/pool.ts";
+import { deployFactory, startAnvil } from "./support/anvil.ts";
+import { ForkServices, localCircuits } from "./support/fork-pool.ts";
+
+const shots = process.argv[2];
+if (shots) mkdirSync(shots, { recursive: true });
+const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
+const t0 = Date.now();
+const log = (m: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
+
+const a = await startAnvil(8653, ["--fork-url", process.env.BSC_RPC_URL ?? "https://bsc-dataseed.bnbchain.org", "--no-rate-limit"]);
+const client = a.client;
+const fork = await ForkServices.start(client, 8653, 8654);
+const courierKey = generatePrivateKey();
+const user = privateKeyToAccount(generatePrivateKey());
+await client.setBalance({ address: privateKeyToAccount(courierKey).address, value: parseEther("0.01") });
+await client.setBalance({ address: user.address, value: parseEther("0.05") });
+await client.setBalance({ address: WHALE, value: parseEther("1") });
+await client.impersonateAccount({ address: WHALE });
+await client.writeContract({ account: WHALE, address: USDT, abi: erc20Abi, functionName: "transfer", args: [user.address, parseEther("80")] });
+Object.assign(process.env, { VITE_VAULT_FACTORY: await deployFactory(client), VITE_ASP_URL: fork.services.asp, VITE_RELAYER_URL: fork.services.relayer, BSC_RPC_URL: fork.rpcUrl, COURIER_KEY: courierKey });
+await build({ logLevel: "error", build: { outDir: "test-results/app", emptyOutDir: true } });
+const server = await preview({ logLevel: "error", build: { outDir: "test-results/app" }, preview: { port: 8655, strictPort: true } });
+log("app is up");
+
+const wallet = createWalletClient({ account: user, chain: bsc, transport: http(fork.rpcUrl) });
+const browser = await chromium.launch();
+let failed = false;
+try {
+  const page = await browser.newPage({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
+  page.on("console", (m) => m.type() === "error" && console.log("console:", m.text().slice(0, 400)));
+  page.on("pageerror", (e) => console.log("pageerror:", e.message.slice(0, 400)));
+  await page.exposeFunction("walletRequest", async ({ method, params }: { method: string; params: any[] }) => {
+    if (method === "eth_requestAccounts" || method === "eth_accounts") return [user.address];
+    if (method === "eth_chainId") return "0x38";
+    if (method === "eth_signTypedData_v4") return user.signTypedData(JSON.parse(params[1]));
+    if (method === "eth_sendTransaction") {
+      const { to, data, value, gas } = params[0];
+      return wallet.sendTransaction({ to, data, value: BigInt(value ?? 0), ...(gas ? { gas: BigInt(gas) } : {}) });
+    }
+    return client.request({ method, params } as never);
+  });
+  page.setDefaultTimeout(12_000);
+  await page.addInitScript(`{
+    const provider = { request: (r) => window.walletRequest(JSON.parse(JSON.stringify(r))), on() {}, removeListener() {} };
+    const say = () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "test", name: "Test wallet", icon: "" }, provider } }));
+    window.addEventListener("eip6963:requestProvider", say);
+  }`);
+  const shot = (name: string) => (shots ? page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }) : null);
+  const press = (name: string | RegExp) => page.getByRole("button", { name }).click();
+
+  await page.goto("http://127.0.0.1:8655/");
+  await page.getByLabel("Look up any wallet", { exact: true }).last().fill(user.address);
+  await press("Look up");
+  await page.getByText("80.0000").waitFor();
+  await shot("1-landing");
+  await press("Open Unlisted");
+  await press("Test wallet");
+  await page.getByRole("checkbox").check();
+  await shot("2-open");
+  await press("Sign and open");
+  await page.getByRole("heading", { name: "1. Put in" }).waitFor();
+  log("account open");
+  await page.getByText(/^50\.\d\d USDT$/).click();
+  await press(/^Put in 50/);
+  await page.getByText("Being checked").waitFor({ timeout: 40_000 });
+  await shot("3-waiting");
+  log("deposited");
+
+  // The ASP's own part: it learns the label from the encrypted opening; here a second session of the same wallet tells it.
+  const keys = deriveKeys(user.address, await user.signTypedData(derivationPayload(user.address)));
+  const { session } = await createSession({ address: user.address, keys, rpcUrl: fork.rpcUrl, details: await fetchRelayerDetails(fork.services), wallet: { type: "viem", walletClient: wallet } as never, storage: { type: "memory" }, circuits: localCircuits, services: fork.services });
+  await fork.approve((await session.exportAccount()).notes[0]!.label as Hex);
+  await page.reload();
+  await press("Connect wallet");
+  await press("Test wallet");
+  await page.getByRole("checkbox").check();
+  await press("Sign and open");
+  await page.getByText("Ready", { exact: true }).waitFor({ timeout: 30_000 });
+  log("approved, account reopened");
+
+  await page.getByLabel("Choose a passphrase").fill("four plain words here");
+  await page.getByLabel("Type it again").fill("four plain words here");
+  const file = page.waitForEvent("download");
+  await press("Make my vault");
+  log(`vault file ${(await file).suggestedFilename()}`);
+  await press("I saved the file");
+  await page.getByText(/^25\.\d\d USDT$/).last().click();
+  await page.getByText("I read this and want to go on now.").click();
+  await shot("4-buy");
+  await press("Buy T-bills privately");
+  await page.getByRole("heading", { name: /^Take out 0\./ }).waitFor({ timeout: 60_000 });
+  await shot("5-held");
+  log("T-bills are in the vault");
+
+  const to = privateKeyToAccount(generatePrivateKey()).address;
+  await page.getByLabel("Send to").fill(to);
+  await page.getByText("The T-bill token", { exact: true }).click();
+  await page.getByLabel("Vault passphrase").fill("four plain words here");
+  await press("Take out");
+  await page.getByText("Sent.").waitFor({ timeout: 30_000 });
+  const got = await client.readContract({ address: SGOV, abi: erc20Abi, functionName: "balanceOf", args: [to] });
+  if (got < parseEther("0.2")) throw new Error(`only ${got} arrived`);
+  await shot("6-out");
+  log(`took ${got} SGOVon wei out through the courier`);
+
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await phone.goto("http://127.0.0.1:8655/");
+  const wide = await phone.evaluate(() => document.documentElement.scrollWidth);
+  if (wide > 390) throw new Error(`the page is ${wide}px wide on a phone`);
+  if (shots) await phone.screenshot({ path: `${shots}/7-phone.png`, fullPage: true });
+  log("passed");
+} catch (e) {
+  failed = true;
+  console.error(e);
+  if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: `${shots}/failed.png`, fullPage: true });
+}
+await browser.close();
+await server.close();
+fork.stop();
+a.stop();
+process.exit(failed ? 1 : 0);
