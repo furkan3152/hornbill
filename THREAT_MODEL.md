@@ -1,6 +1,6 @@
 # Threat model
 
-What Unlisted protects, from whom, and where that ends.
+What Hornbill protects, from whom, and where that ends.
 
 ## Goal
 
@@ -14,7 +14,7 @@ Someone who knows your everyday wallet should not learn that you hold Treasury b
 | The pool's screener (ASP)     | the opening of each deposit it screens                                                           | see spends, balances or vaults by deposit                             | can refuse a deposit; ragequit then returns the money in public                                                        |
 | The relayer                   | the purchase it sends, your IP address                                                           | change the vault, the amount or the token: the proof commits to them  | can refuse service; can log                                                                                            |
 | LI.FI (swap routes and price) | the vault's address when you sell, your IP address                                               | move anything: the vault signs exact calls                            | can log                                                                                                                |
-| Unlisted's server             | your IP address, public data you read (including your wallet's and your vault's balances), signed vault instructions | sign, change an instruction, or read keys and notes | **could link your wallet and your vault by IP address and reading pattern.** Run the app locally to remove this |
+| Hornbill's server             | your IP address, public data you read (including your wallet's and your vault's balances), signed vault instructions | sign, change an instruction, or read keys and notes | **could link your wallet and your vault by IP address and reading pattern.** Run the app locally to remove this |
 | Someone holding your device   | the encrypted vault file and vault address in local storage                                      | open the vault without the passphrase                                 | can guess a weak passphrase; sees that you have a vault                                                                |
 | A future quantum computer     | everything above, recorded for good                                                              | open the vault, as far as is known today                              | could break the pool's proofs and note encryption and so uncover old links, and could forge ordinary wallet signatures |
 
@@ -34,7 +34,7 @@ Someone who knows your everyday wallet should not learn that you hold Treasury b
 | The relayer is down                 | purchases wait; money stays in the pool; taking back in public still works                                      |
 | The courier is down or out of BNB   | the signed instruction can be sent from any wallet; the app has no button for that yet                          |
 | No route for the T-bill token       | selling waits for US market hours; sending the token itself still works                                         |
-| Ondo pauses or blocks the token     | the vault cannot move it; Unlisted has no power over the token                                                  |
+| Ondo pauses or blocks the token     | the vault cannot move it; Hornbill has no power over the token                                                  |
 | The vault file or passphrase is lost | the T-bills are gone; there is no reset                                                                        |
 | An old copy of the file is restored | the app skips 16 leaves past the last one seen on chain, so signatures that never landed are not repeated       |
 

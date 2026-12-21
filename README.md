@@ -1,6 +1,6 @@
-# Unlisted
+# Hornbill
 
-Your wallet is public: anyone who knows your address can see your savings. Unlisted lets you hold US Treasury bills at an address no one can look up as yours.
+Your wallet is public: anyone who knows your address can see your savings. Hornbill lets you hold US Treasury bills at an address no one can look up as yours.
 
 You put USDT into a private pool. One private transaction turns it into Treasury bills at a fresh address. Because savings sit for years, that address opens only with a signature type that quantum computers are not known to break.
 
@@ -15,7 +15,7 @@ You put USDT into a private pool. One private transaction turns it into Treasury
 | **Put in**          | USDT goes into the pool as ppUSDT and earns Aave interest while it hides                            | key derivation, keystore registration, yield deposit, interest earned             |
 | **Hide**            | The pool screens the deposit (up to 7 days) while other people's deposits pile up around it         | note discovery, association-set status, ragequit ("Take back in public")          |
 | **Hold as T-bills** | One relayed transaction spends the pool money, buys [SGOVon] and delivers it to your vault          | relayed withdraw-and-swap with a signed fee quote, change note back into the pool |
-| **Take out**        | The vault sells for USDT, or sends the token, to any address you name                               | none: this is Unlisted's own contract                                             |
+| **Take out**        | The vault sells for USDT, or sends the token, to any address you name                               | none: this is Hornbill's own contract                                             |
 
 [SGOVon]: https://bscscan.com/token/0xc008c5F579ec1450F20099c39F587547e27c7523
 
@@ -27,7 +27,7 @@ SGOVon is Ondo's token for the iShares 0-3 Month Treasury Bond ETF. It is not of
 | --------------- | --------------------------------------------------------------------------------- | ------------------------------------------ |
 | **Put in**      | your wallet, the amount, the time                                                 | what you do with it next                   |
 | **Buy T-bills** | that someone in the pool bought them, how many, the vault's address               | that it was you                            |
-| **Hold**        | that the address is an Unlisted vault, once it is first used, and what it holds   | whose it is                                |
+| **Hold**        | that the address is a Hornbill vault, once it is first used, and what it holds   | whose it is                                |
 | **Take out**    | the vault, the amount, the destination                                            | your first wallet, unless you send it there |
 
 What can still leak, and what the design does about it:

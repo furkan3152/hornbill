@@ -14,8 +14,9 @@ import { type Exit, sellBonds, sendBonds, sendByCourier } from "../src/core/exit
 import { LmsKey } from "../src/core/lms.ts";
 import { signCalls, vaultAddress, vaultKey } from "../src/core/vault.ts";
 import { type Client, deployFactory, startAnvil } from "./support/anvil.ts";
+import { upstream } from "./support/upstream.ts";
 
-const RPC = process.env.BSC_RPC_URL ?? "https://bsc-dataseed.bnbchain.org";
+const RPC = (await upstream(8691)).url;
 /** A large USDT holder (Binance hot wallet), impersonated on the fork only. */
 const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
 const amount = parseEther("20");

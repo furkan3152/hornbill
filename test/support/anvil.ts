@@ -8,7 +8,10 @@ import { bsc } from "viem/chains";
 export const deployer = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 
 export async function startAnvil(port: number, extra: string[] = []) {
-  const proc: ChildProcess = spawn(process.execPath, ["node_modules/@foundry-rs/anvil/bin.mjs", "--port", String(port), "--chain-id", "56", "--silent", ...extra], { stdio: "ignore" });
+  const proc: ChildProcess = spawn(process.execPath, ["node_modules/@foundry-rs/anvil/bin.mjs", "--port", String(port), "--chain-id", "56", "--silent", ...extra], { stdio: ["ignore", "ignore", "pipe"] });
+  let last = "";
+  proc.stderr!.on("data", (d) => (last = (last + d).slice(0, 1500)));
+  proc.on("exit", (code, signal) => signal !== "SIGTERM" && console.error(`anvil stopped by itself (${code ?? signal}): ${last}`));
   const client = createTestClient({ mode: "anvil", chain: bsc, transport: http(`http://127.0.0.1:${port}`, { timeout: 60_000 }), account: deployer })
     .extend(publicActions)
     .extend(walletActions);

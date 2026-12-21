@@ -1,6 +1,6 @@
 /**
  * Clicks through the built app in Chromium on a BNB Chain mainnet fork: put in,
- * wait for approval, make a vault, buy T-bills, take them out through the
+ * wait for approval, build a nest, buy T-bills, take them out through the
  * courier. `npm run test:browser -- [screenshot folder]`
  */
 import { mkdirSync } from "node:fs";
@@ -12,6 +12,7 @@ import { build, preview } from "vite";
 import { SGOV, USDT } from "../src/core/config.ts";
 import { createSession, derivationPayload, deriveKeys, fetchRelayerDetails } from "../src/core/pool.ts";
 import { deployFactory, startAnvil } from "./support/anvil.ts";
+import { upstream } from "./support/upstream.ts";
 import { ForkServices, localCircuits } from "./support/fork-pool.ts";
 
 const shots = process.argv[2];
@@ -20,7 +21,7 @@ const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
 const t0 = Date.now();
 const log = (m: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
 
-const a = await startAnvil(8653, ["--fork-url", process.env.BSC_RPC_URL ?? "https://bsc-dataseed.bnbchain.org", "--no-rate-limit"]);
+const a = await startAnvil(8653, ["--fork-url", (await upstream(8692)).url, "--no-rate-limit"]);
 const client = a.client;
 const fork = await ForkServices.start(client, 8653, 8654);
 const courierKey = generatePrivateKey();
@@ -39,7 +40,7 @@ const wallet = createWalletClient({ account: user, chain: bsc, transport: http(f
 const browser = await chromium.launch();
 let failed = false;
 try {
-  const page = await browser.newPage({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
   page.on("console", (m) => m.type() === "error" && console.log("console:", m.text().slice(0, 400)));
   page.on("pageerror", (e) => console.log("pageerror:", e.message.slice(0, 400)));
   await page.exposeFunction("walletRequest", async ({ method, params }: { method: string; params: any[] }) => {
@@ -58,25 +59,45 @@ try {
     const say = () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "test", name: "Test wallet", icon: "" }, provider } }));
     window.addEventListener("eip6963:requestProvider", say);
   }`);
-  const shot = (name: string) => (shots ? page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }) : null);
+  const shot = (name: string) => (shots ? page.screenshot({ path: `${shots}/${name}.png`, }) : null);
   const press = (name: string | RegExp) => page.getByRole("button", { name }).click();
 
+  const open = async () => {
+    await press("Start saving");
+    await press("Test wallet");
+    await page.getByRole("checkbox").check();
+  };
+
   await page.goto("http://127.0.0.1:8655/");
-  await page.getByLabel("Look up any wallet", { exact: true }).last().fill(user.address);
-  await press("Look up");
-  await page.getByText("80.0000").waitFor();
+  await page.waitForTimeout(1500);
   await shot("1-landing");
-  await press("Open Unlisted");
+  await press("Look up a wallet");
+  await page.getByLabel("Wallet address").fill(user.address);
+  await page.getByRole("button", { name: "Look", exact: true }).click();
+  await page.getByText("80.0000").waitFor();
+  await shot("2-lookup");
+  await press("Close");
+  await press("Watch the story");
+  for (let i = 0; i < 4; i++) await press("Next");
+  await page.getByRole("heading", { name: "The nest" }).waitFor();
+  await press("Start saving");
   await press("Test wallet");
   await page.getByRole("checkbox").check();
-  await shot("2-open");
+  await shot("3-open");
   await press("Sign and open");
-  await page.getByRole("heading", { name: "1. Put in" }).waitFor();
+  await page.getByText("where anyone can count it").waitFor();
+  await shot("4-clearing");
   log("account open");
-  await page.getByText(/^50\.\d\d USDT$/).click();
+  await press(/^Put in/);
+  await page.getByRole("radio", { name: /^50\.\d\d USDT$/ }).check();
+  await shot("5-put-in");
   await press(/^Put in 50/);
-  await page.getByText("Being checked").waitFor({ timeout: 40_000 });
-  await shot("3-waiting");
+  await page.getByText("You are in the mist.").waitFor({ timeout: 40_000 });
+  await shot("6-flying-in");
+  await page.waitForTimeout(3000);
+  await press("OK");
+  await page.getByText("The pool is checking your deposit.").waitFor();
+  await shot("7-mist");
   log("deposited");
 
   // The ASP's own part: it learns the label from the encrypted opening; here a second session of the same wallet tells it.
@@ -84,43 +105,54 @@ try {
   const { session } = await createSession({ address: user.address, keys, rpcUrl: fork.rpcUrl, details: await fetchRelayerDetails(fork.services), wallet: { type: "viem", walletClient: wallet } as never, storage: { type: "memory" }, circuits: localCircuits, services: fork.services });
   await fork.approve((await session.exportAccount()).notes[0]!.label as Hex);
   await page.reload();
-  await press("Connect wallet");
-  await press("Test wallet");
-  await page.getByRole("checkbox").check();
+  await open();
   await press("Sign and open");
-  await page.getByText("Ready", { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText("The pool has cleared your deposit.").waitFor({ timeout: 30_000 });
   log("approved, account reopened");
 
-  await page.getByLabel("Choose a passphrase").fill("four plain words here");
+  await press(/^Nest/);
+  await page.getByLabel(/^Passphrase/).fill("four plain words here");
   await page.getByLabel("Type it again").fill("four plain words here");
+  await shot("8-build-nest");
   const file = page.waitForEvent("download");
-  await press("Make my vault");
-  log(`vault file ${(await file).suggestedFilename()}`);
+  await press("Build my nest");
+  log(`nest file ${(await file).suggestedFilename()}`);
   await press("I saved the file");
-  await page.getByText(/^25\.\d\d USDT$/).last().click();
+  await page.getByRole("radio", { name: /^25\.\d\d USDT$/ }).check();
   await page.getByText("I read this and want to go on now.").click();
-  await shot("4-buy");
+  await shot("9-buy");
   await press("Buy T-bills privately");
-  await page.getByRole("heading", { name: /^Take out 0\./ }).waitFor({ timeout: 60_000 });
-  await shot("5-held");
-  log("T-bills are in the vault");
+  await page.getByText("Your T-bills are in the nest.").waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(900);
+  await shot("10-flying-to-nest");
+  await page.waitForTimeout(3000);
+  await press("OK");
+  await shot("11-nest");
+  log("T-bills are in the nest");
 
+  await press(/^Take out/);
   const to = privateKeyToAccount(generatePrivateKey()).address;
+  await page.getByRole("radio", { name: "The mist" }).check();
+  await page.getByText("everyone can see it").waitFor();
+  await page.getByRole("radio", { name: "The nest" }).check();
+  await page.getByLabel("Send to").fill(user.address);
+  await page.getByText("This is the wallet you deposited from").waitFor();
   await page.getByLabel("Send to").fill(to);
-  await page.getByText("The T-bill token", { exact: true }).click();
-  await page.getByLabel("Vault passphrase").fill("four plain words here");
-  await press("Take out");
-  await page.getByText("Sent.").waitFor({ timeout: 30_000 });
+  await page.getByRole("radio", { name: "T-bill token" }).check();
+  await page.getByLabel("Nest passphrase").fill("four plain words here");
+  await shot("12-take-out");
+  await page.locator("form").getByRole("button", { name: "Take out" }).click();
+  await page.getByText(/^Sent to/).waitFor({ timeout: 30_000 });
   const got = await client.readContract({ address: SGOV, abi: erc20Abi, functionName: "balanceOf", args: [to] });
   if (got < parseEther("0.2")) throw new Error(`only ${got} arrived`);
-  await shot("6-out");
+  await shot("13-out");
   log(`took ${got} SGOVon wei out through the courier`);
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await phone.goto("http://127.0.0.1:8655/");
   const wide = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (wide > 390) throw new Error(`the page is ${wide}px wide on a phone`);
-  if (shots) await phone.screenshot({ path: `${shots}/7-phone.png`, fullPage: true });
+  if (shots) await phone.screenshot({ path: `${shots}/14-phone.png`, fullPage: true });
   log("passed");
 } catch (e) {
   failed = true;

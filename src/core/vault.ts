@@ -35,7 +35,7 @@ export interface VaultKey {
   root: Hex;
 }
 
-const DOMAIN = keccak256(toBytes("Unlisted.BondVault.v1"));
+const DOMAIN = keccak256(toBytes("Hornbill.BondVault.v1"));
 
 export function vaultKey(key: LmsKey): VaultKey {
   const pk = key.publicKey();

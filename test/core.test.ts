@@ -23,7 +23,7 @@ describe("vault file", () => {
   });
   it("refuses short passphrases and foreign files", async () => {
     await expect(sealSeed(seed, "short", pub)).rejects.toThrow("at least");
-    for (const t of ["", "{}", '{"app":"unlisted","version":1}']) expect(() => parseVaultFile(t)).toThrow("not an Unlisted vault file");
+    for (const t of ["", "{}", '{"app":"hornbill","version":1}']) expect(() => parseVaultFile(t)).toThrow("not a Hornbill vault file");
   });
 });
 

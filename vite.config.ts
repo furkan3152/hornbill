@@ -29,5 +29,5 @@ export default defineConfig({
   // The SDK's file storage is for Node only; the bundler still wants the module to exist.
   resolve: { alias: { "fs/promises": `${import.meta.dirname}/src/no-fs.ts` } },
   plugins: [react(), nodePolyfills({ globals: { Buffer: true, global: true, process: true } }), api()],
-  build: { target: "es2022", chunkSizeWarningLimit: 6000 },
+  build: { assetsInlineLimit: 0, target: "es2022", chunkSizeWarningLimit: 6000 },
 });

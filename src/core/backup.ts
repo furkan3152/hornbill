@@ -14,7 +14,7 @@ export const RESTORE_SKIP = 16;
 const SCRYPT = { N: 2 ** 17, r: 8, p: 1, dkLen: 32 };
 
 export interface VaultFile {
-  app: "unlisted";
+  app: "hornbill";
   version: 1;
   vault: Address;
   id: Hex;
@@ -26,14 +26,14 @@ export interface VaultFile {
 
 const cipherKey = (passphrase: string, salt: Uint8Array) => scryptAsync(new TextEncoder().encode(passphrase.normalize("NFKC")), salt, SCRYPT);
 /** Binds the readable fields, so a changed address does not decrypt. */
-const aad = (f: Pick<VaultFile, "vault" | "id" | "root">) => new TextEncoder().encode(`unlisted:1:${f.vault.toLowerCase()}:${f.id}:${f.root}`);
+const aad = (f: Pick<VaultFile, "vault" | "id" | "root">) => new TextEncoder().encode(`hornbill:1:${f.vault.toLowerCase()}:${f.id}:${f.root}`);
 
 export async function sealSeed(seed: Uint8Array, passphrase: string, pub: { vault: Address; id: Hex; root: Hex }): Promise<VaultFile> {
   if (passphrase.length < MIN_PASSPHRASE) throw new Error(`Use at least ${MIN_PASSPHRASE} characters.`);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = gcm(await cipherKey(passphrase, salt), iv, aad(pub)).encrypt(seed);
-  return { app: "unlisted", version: 1, ...pub, salt: bytesToHex(salt), iv: bytesToHex(iv), sealed: bytesToHex(sealed) };
+  return { app: "hornbill", version: 1, ...pub, salt: bytesToHex(salt), iv: bytesToHex(iv), sealed: bytesToHex(sealed) };
 }
 
 export async function openSeed(file: VaultFile, passphrase: string): Promise<Uint8Array> {
@@ -53,8 +53,8 @@ export function parseVaultFile(text: string): VaultFile {
     /* reported below */
   }
   const hex = (v: unknown, bytes: number) => typeof v === "string" && new RegExp(`^0x[0-9a-fA-F]{${bytes * 2}}$`).test(v);
-  if (f.app !== "unlisted" || f.version !== 1 || !hex(f.vault, 20) || !hex(f.id, 16) || !hex(f.root, 32) || !hex(f.salt, 16) || !hex(f.iv, 12) || !hex(f.sealed, 48))
-    throw new Error("This is not an Unlisted vault file.");
+  if (f.app !== "hornbill" || f.version !== 1 || !hex(f.vault, 20) || !hex(f.id, 16) || !hex(f.root, 32) || !hex(f.salt, 16) || !hex(f.iv, 12) || !hex(f.sealed, 48))
+    throw new Error("This is not a Hornbill vault file.");
   return f as VaultFile;
 }
 

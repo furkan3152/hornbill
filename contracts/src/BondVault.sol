@@ -17,7 +17,7 @@ contract BondVault {
         bytes data;
     }
 
-    bytes32 private constant DOMAIN = keccak256("Unlisted.BondVault.v1");
+    bytes32 private constant DOMAIN = keccak256("Hornbill.BondVault.v1");
 
     /// @notice Lowest leaf the vault still accepts. Each signature uses up its leaf and all below it.
     uint32 public nextLeaf;

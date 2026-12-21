@@ -29,7 +29,7 @@ export const LIFI_DIAMOND: Address = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE
 export const BUCKETS = [25, 50, 100, 250] as const;
 export type Bucket = (typeof BUCKETS)[number];
 
-/** Unlisted's own contract. Not on mainnet yet; the fork test sets it. */
+/** Hornbill's own contract. Not on mainnet yet; the fork test sets it. */
 const FACTORY: Address | null = null;
 const env = (import.meta as { env?: Record<string, string | undefined> }).env;
 export function factory(): Address | null {

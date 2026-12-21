@@ -1,16 +1,20 @@
 import type { EvmPoolSession, RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
-import { useCallback, useEffect, useState } from "react";
-import { type Address, formatEther, parseEther } from "viem";
-import type { PublicDeposit } from "../core/checks.ts";
-import { BUCKETS, type Bucket, PP_USDT, SGOV, USDT } from "../core/config.ts";
-import { poolNotes, shield, shieldCost, takeOutInPublic } from "../core/flows.ts";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { formatEther, parseEther } from "viem";
+import type { VaultFile } from "../core/backup.ts";
+import { type PublicDeposit, moveChecks } from "../core/checks.ts";
+import { BUCKETS, PP_USDT, SGOV, USDT } from "../core/config.ts";
+import { poolNotes } from "../core/flows.ts";
 import { createSession, derivationPayload, deriveKeys, fetchRelayerDetails, interestEarned } from "../core/pool.ts";
 import { fetchPublicRecord } from "../core/record.ts";
-import type { VaultFile } from "../core/backup.ts";
+import type { Flight, Scene, SceneState } from "../scene/scene.ts";
 import { savedVault } from "../store.ts";
-import { type Provider, chain, sender, signTyped, tokenBalance } from "../wallet.ts";
-import { Hold } from "./Hold.tsx";
-import { Entry, amount, money, useAction } from "./bits.tsx";
+import { sender, signTyped, tokenBalance } from "../wallet.ts";
+import type { Who } from "./App.tsx";
+import { Nest } from "./Nest.tsx";
+import { PutIn } from "./PutIn.tsx";
+import { TakeOut } from "./TakeOut.tsx";
+import { Name, Sheet, amount, money, short, useAction } from "./bits.tsx";
 
 const circuit = (file: string) => async (name: string) => {
   const res = await fetch(`/circuits/${name}/${file}`);
@@ -34,10 +38,23 @@ export interface Holdings {
   bonds: bigint;
   /** Dollars per T-bill token, or null when the price service is silent. */
   bondPrice: number | null;
+  /** USDT earned in the pool so far, or null when it could not be read. */
+  earned: bigint | null;
+}
+export interface SheetProps extends Who {
+  pool: Pool;
+  held: Holdings;
+  vault: VaultFile | null;
+  setVault: (v: VaultFile) => void;
+  send: ReturnType<typeof sender>;
+  onClose: () => void;
+  /** Closes the sheet, lets the bird fly, and shows the new balances with a line about what happened. */
+  finish: (flight: Flight, note: ReactNode) => Promise<void>;
 }
 
 export const sum = (l: { shares: bigint }[]) => l.reduce((s, n) => s + n.shares, 0n);
-const usd = (shares: bigint, rate: bigint) => Number(formatEther((shares * rate) / 10n ** 18n));
+export const worth = (shares: bigint, rate: bigint) => (shares * rate) / 10n ** 18n;
+export const smallest = (rate: bigint) => worth(parseEther(String(BUCKETS[0])), rate);
 
 async function bondPrice() {
   try {
@@ -49,18 +66,37 @@ async function bondPrice() {
   }
 }
 
-export function Account({ address, provider }: { address: Address; provider: Provider }) {
-  const [agreed, setAgreed] = useState(false);
+/** The mist on screen is the outcome of the privacy checks: 1 thin, 3 thick. An unread check counts as thin. */
+export function mistFor(h: Holdings, me: string): 1 | 2 | 3 {
+  const good = moveChecks({ deposits: h.deposits, me, asset: PP_USDT, shares: parseEther(String(BUCKETS[0])) }).filter((c) => c.verdict === "good").length;
+  return good === 3 ? 3 : good === 2 ? 2 : 1;
+}
+const MIST = { 1: "thin today", 2: "getting thicker", 3: "thick" };
+
+/** What to do next, in one sentence, and which button does it. */
+function nextStep({ notes, bonds, usdt, rate }: Holdings): [string, "in" | "nest" | "out" | null] {
+  if (notes.ready.length > 0) return ["The pool has cleared your deposit. You can nest it now.", "nest"];
+  if (notes.waiting.length > 0) return ["The pool is checking your deposit. Often hours, 7 days at most. Come back later: nothing is lost if you close this.", null];
+  if (notes.refused.length > 0) return ["The pool did not accept a deposit. You can take it back.", "out"];
+  if (bonds > 0n) return ["Your T-bills are in the nest.", null];
+  if (usdt >= smallest(rate)) return ["Your USDT sits in the clearing, where anyone can count it.", "in"];
+  return [`Send at least ${amount(smallest(rate))} USDT on BNB Chain to your wallet, plus a little BNB for fees.`, null];
+}
+
+export function Account({ address, provider, scene, setOwn, onLeave }: Who & { scene: RefObject<Scene | null>; setOwn: (s: Omit<SceneState, "flock">) => void; onLeave: () => void }) {
   const [pool, setPool] = useState<Pool | null>(null);
   const [held, setHeld] = useState<Holdings | null>(null);
   const [vault, setVault] = useState<VaultFile | null>(savedVault);
-  const { busy, run, status } = useAction();
+  const [sheet, setSheet] = useState<"in" | "nest" | "out" | null>(null);
+  const [note, setNote] = useState<ReactNode>(null);
+  const [trouble, setTrouble] = useState(false);
+  const moving = useRef(false);
   const send = sender(provider, address);
 
-  const refresh = useCallback(
-    async (p: Pool) => {
+  const read = useCallback(
+    async (p: Pool): Promise<Holdings> => {
       await p.session.discoverNotes();
-      const [usdt, bonds, rate, notes, registered, deposits, price] = await Promise.all([
+      const [usdt, bonds, rate, notes, registered, deposits, price, earned] = await Promise.all([
         tokenBalance(USDT, address),
         vault ? tokenBalance(SGOV, vault.vault) : 0n,
         p.session.yieldFor(PP_USDT)!.router.quote(10n ** 18n).then((q) => q.underlyingNeeded),
@@ -68,159 +104,115 @@ export function Account({ address, provider }: { address: Address; provider: Pro
         p.session.isKeystoreRegistered(),
         fetchPublicRecord().then((r) => r.deposits, () => null),
         bondPrice(),
+        interestEarned(p.session).catch(() => null),
       ]);
-      setHeld({ usdt, bonds, rate, notes, registered, deposits, bondPrice: price });
+      return { usdt, bonds, rate, notes, registered, deposits, bondPrice: price, earned };
     },
     [address, vault],
   );
+  const refresh = useCallback(async () => {
+    if (!pool || moving.current) return;
+    try {
+      const h = await read(pool);
+      if (!moving.current) setHeld(h);
+      setTrouble(false);
+    } catch (e) {
+      console.error(e);
+      setTrouble(true);
+    }
+  }, [pool, read]);
   useEffect(() => {
-    if (!pool) return;
-    refresh(pool).catch(console.error);
-    const t = setInterval(() => document.visibilityState === "visible" && refresh(pool).catch(console.error), 60_000);
+    void refresh();
+    const t = setInterval(() => document.visibilityState === "visible" && void refresh(), 60_000);
     return () => clearInterval(t);
-  }, [pool, refresh]);
+  }, [refresh]);
 
+  useEffect(() => {
+    if (!held) return;
+    const mine = held.notes.ready.length + held.notes.waiting.length + held.notes.refused.length;
+    setOwn({ mine, home: held.usdt >= smallest(held.rate) || (mine === 0 && held.bonds === 0n), nest: held.bonds > 0n ? "full" : vault ? "open" : "bare", mist: mine > 0 ? mistFor(held, address) : 3 });
+  }, [held, vault, setOwn, address]);
+
+  const finish = async (flight: Flight, line: ReactNode) => {
+    moving.current = true;
+    setSheet(null);
+    setNote(line);
+    try {
+      const [h] = await Promise.all([read(pool!), scene.current?.fly(flight)]);
+      setHeld(h);
+    } catch (e) {
+      console.error(e);
+      setTrouble(true);
+    } finally {
+      moving.current = false;
+    }
+  };
+
+  if (!pool) return <Open address={address} provider={provider} onOpen={setPool} onClose={onLeave} />;
+  if (!held)
+    return trouble ? (
+      <p className="hud-note" role="alert">The pool could not be read. <button className="link" onClick={() => void refresh()}>Try again</button></p>
+    ) : (
+      <p className="busy hud-note" role="status">Looking for your birds</p>
+    );
+
+  const { notes, rate } = held;
+  const inPool = worth(sum(notes.ready) + sum(notes.waiting) + sum(notes.refused), rate);
+  const nestUsd = held.bondPrice === null ? null : Number(formatEther(held.bonds)) * held.bondPrice;
+  const [line, next] = nextStep(held);
+  const props: SheetProps = { address, provider, pool, held, vault, setVault, send, onClose: () => setSheet(null), finish };
+  const nestLine = notes.ready.length > 0 ? `${amount(worth(sum(notes.ready), rate))} USDT ready` : notes.waiting.length > 0 ? "being checked" : "buy T-bills";
+  return (
+    <>
+      <header className="bar">
+        <span className="wordmark"><Name /></span>
+        <span className="chip">{short(address)}</span>
+      </header>
+      <section className="hud" aria-label="Your savings">
+        <p className="total"><strong>{nestUsd === null ? `${amount(held.bonds, 4)} SGOVon + ${amount(inPool)} USDT` : money(nestUsd + Number(formatEther(inPool)))}</strong> <span>out of sight</span></p>
+        <dl className="places">
+          <div><dt>Clearing</dt><dd>{amount(held.usdt)} <small>USDT</small></dd><dd className="who-sees">anyone can see</dd></div>
+          <div><dt>Mist</dt><dd>{amount(inPool)} <small>USDT</small></dd><dd className="who-sees">{inPool > 0n ? MIST[mistFor(held, address)] : "in the pool"}</dd></div>
+          <div><dt>Nest</dt><dd>{nestUsd === null ? amount(held.bonds, 4) : money(nestUsd)}</dd><dd className="who-sees">in T-bills</dd></div>
+        </dl>
+        {held.earned !== null && held.earned > 0n && <p className="earned">{amount(held.earned, 4)} USDT earned in the mist</p>}
+        <p className="line" role="status">{note ?? line}{note && <button className="link" onClick={() => setNote(null)}>OK</button>}</p>
+        {trouble && <p className="line" role="alert">The last update failed, so these numbers may be old. <button className="link" onClick={() => void refresh()}>Try again</button></p>}
+      </section>
+      <div className="spots" aria-hidden="true">
+        <button tabIndex={-1} title="Put in" onClick={() => setSheet("in")} />
+        <button tabIndex={-1} title="Nest" onClick={() => setSheet("nest")} />
+      </div>
+      <nav className="plank" aria-label="Actions">
+        <button className={next === "in" ? "next" : ""} onClick={() => setSheet("in")}>Put in<small>into the mist</small></button>
+        <button className={next === "nest" ? "next" : ""} onClick={() => setSheet("nest")}>Nest<small>{nestLine}</small></button>
+        <button className={next === "out" ? "next" : ""} onClick={() => setSheet("out")}>Take out<small>any time</small></button>
+      </nav>
+      {sheet === "in" && <PutIn {...props} />}
+      {sheet === "nest" && <Nest {...props} />}
+      {sheet === "out" && <TakeOut {...props} />}
+    </>
+  );
+}
+
+function Open({ address, provider, onOpen, onClose }: Who & { onOpen: (p: Pool) => void; onClose: () => void }) {
+  const [agreed, setAgreed] = useState(false);
+  const { busy, run, status } = useAction();
   const open = () =>
     run("Sign in your wallet. It is free and moves nothing.", async (say) => {
       const keys = deriveKeys(address, await signTyped(provider, address, derivationPayload(address)));
       say("Opening your private account");
-      setPool(await createSession({ address, keys, rpcUrl: `${location.origin}/api/rpc`, details: await fetchRelayerDetails(), wallet: { type: "EIP1193", provider: provider as never }, storage: { type: "memory" }, circuits }));
-    });
-
-  const [earned, setEarned] = useState<bigint | null>(null);
-  useEffect(() => void (pool && interestEarned(pool.session).then(setEarned)), [pool]);
-
-  if (!pool)
-    return (
-      <main className="wrap narrow">
-        <h1>Open your private account</h1>
-        <p>Your wallet signs a message, and this page turns it into the keys of your account in the pool. The keys stay in this tab. Signing again on any device brings the account back.</p>
-        <label className="agree">
-          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-          <span>I am not a US person, tokenized US funds may be offered to me where I live, and I understand that this is new, unaudited software that could lose my money.</span>
-        </label>
-        <button className="primary" disabled={!agreed || busy} onClick={() => void open()}>Sign and open</button>
-        {status}
-      </main>
-    );
-  if (!held)
-    return (
-      <main className="wrap narrow">
-        <p className="busy">Reading the pool</p>
-      </main>
-    );
-
-  const { notes, rate } = held;
-  const inPool = sum(notes.ready) + sum(notes.waiting) + sum(notes.refused);
-  return (
-    <main className="wrap account">
-      <section className="directory" aria-label="What is listed about you">
-        <dl className="listing">
-          <Entry name="In your wallet">{amount(held.usdt)} USDT</Entry>
-          <Entry name="In the private pool" hidden>{money(usd(inPool, rate))}</Entry>
-          {earned !== null && <Entry name="Interest earned in the pool" hidden>{amount(earned, 4)} USDT</Entry>}
-          <Entry name="In Treasury bills" hidden>{held.bondPrice === null ? `${amount(held.bonds, 4)} SGOVon` : money(Number(formatEther(held.bonds)) * held.bondPrice)}</Entry>
-        </dl>
-        <p className="aside">Looking up your wallet shows the first line, and that you put money into the pool. It does not lead to the dashed ones.</p>
-      </section>
-
-      <PutIn address={address} pool={pool} held={held} send={send} done={() => refresh(pool)} />
-      <Hide address={address} pool={pool} held={held} send={send} done={() => refresh(pool)} />
-      <Hold address={address} pool={pool} held={held} vault={vault} setVault={setVault} send={send} done={() => refresh(pool)} />
-    </main>
-  );
-}
-
-interface StepProps {
-  address: Address;
-  pool: Pool;
-  held: Holdings;
-  send: ReturnType<typeof sender>;
-  done: () => Promise<void>;
-}
-
-function PutIn({ pool, held, send, done }: StepProps) {
-  const [shares, setShares] = useState<Bucket>(25);
-  const { busy, run, status } = useAction();
-  const cost = (b: Bucket) => (parseEther(String(b)) * held.rate) / 10n ** 18n;
-  const enough = held.usdt >= cost(shares);
-  const deposit = () =>
-    run("Preparing", async (say) => {
-      if (!held.registered) {
-        say("Confirm in your wallet: register your private account (once)");
-        await pool.session.registerKeystore();
-      }
-      if ((await shieldCost(pool.session, shares)) > (await tokenBalance(USDT, (await pool.session.exportAccount()).owner as Address))) throw new Error("Your wallet has too little USDT for this amount.");
-      say("Making a proof in this browser");
-      let n = 0;
-      await shield(pool.session, shares, (tx) => {
-        n += 1;
-        say(`Confirm in your wallet: ${tx.data?.startsWith("0x095ea7b3") ? "allow the pool to take this USDT" : "deposit"}`);
-        return send(tx);
-      });
-      say("Done. Updating");
-      await done();
+      onOpen(await createSession({ address, keys, rpcUrl: `${location.origin}/api/rpc`, details: await fetchRelayerDetails(), wallet: { type: "EIP1193", provider: provider as never }, storage: { type: "memory" }, circuits }));
     });
   return (
-    <section className="step">
-      <h2>1. Put in</h2>
-      <p>Unlisted offers everyone the same few amounts, so an amount says less about who put it in.</p>
-      <fieldset disabled={busy}>
-        <legend>Amount</legend>
-        <div className="amounts">
-          {BUCKETS.map((b) => (
-            <label key={b}>
-              <input type="radio" name="put" checked={shares === b} onChange={() => setShares(b)} />
-              <span>{amount(cost(b))} USDT</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <button className="primary" disabled={busy || !enough} onClick={() => void deposit()}>Put in {amount(cost(shares))} USDT</button>
-      {!enough && <p className="hint">Your wallet has {amount(held.usdt)} USDT. Add USDT on BNB Chain, plus a little BNB for fees.</p>}
+    <Sheet title="Open your account" onClose={onClose} busy={busy}>
+      <p>Your wallet signs one message, and this page turns it into your private keys for the pool. They stay in this tab. Sign again on any device and your account comes back.</p>
+      <label className="agree">
+        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={busy} />
+        <span>I am not a US person, tokenized US funds may be offered to me where I live, and I understand that this is new, unaudited software that could lose my money.</span>
+      </label>
+      <button className="go" disabled={!agreed || busy} onClick={() => void open()}>Sign and open</button>
       {status}
-    </section>
-  );
-}
-
-function Hide({ address, pool, held, send, done }: StepProps) {
-  const [leaving, setLeaving] = useState<string | null>(null);
-  const { busy, run, status } = useAction();
-  const { ready, waiting, refused } = held.notes;
-  const rows = [...ready.map((n) => ({ ...n, state: "Ready" })), ...waiting.map((n) => ({ ...n, state: "Being checked" })), ...refused.map((n) => ({ ...n, state: "Not accepted by the pool" }))];
-  const takeOut = (commitment: `0x${string}`) =>
-    run("Making a proof, then confirm three steps in your wallet", async (say) => {
-      await takeOutInPublic(pool.session, commitment, address, send);
-      say("Done. Updating");
-      setLeaving(null);
-      await done();
-    });
-  return (
-    <section className="step">
-      <h2>2. Hide</h2>
-      {rows.length === 0 ? (
-        <p>Your deposits show up here while they wait among the others.</p>
-      ) : (
-        <>
-          <ul className="notes">
-            {rows.map((n) => (
-              <li key={n.commitment}>
-                <span>{amount((n.shares * held.rate) / 10n ** 18n)} USDT</span>
-                <span className={n.state === "Ready" ? "state ready" : "state"}>{n.state}</span>
-                <button className="quiet" disabled={busy} onClick={() => setLeaving(leaving === n.commitment ? null : n.commitment)}>Take back</button>
-                {leaving === n.commitment && (
-                  <div className="confirm">
-                    <p>This sends the USDT straight back to the wallet you are using now. It works at any time, but everyone can see it.</p>
-                    <button disabled={busy} onClick={() => void takeOut(n.commitment)}>Take back in public</button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {waiting.length > 0 && <p className="hint">The pool screens each deposit for stolen money. It often takes hours and can take up to 7 days. You earn interest while you wait.</p>}
-        </>
-      )}
-      {status}
-    </section>
+    </Sheet>
   );
 }

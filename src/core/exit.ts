@@ -14,7 +14,7 @@ export function sendBonds(to: Address, amount: bigint): Exit {
 }
 
 export async function sellBonds(vault: Address, to: Address, amount: bigint): Promise<Exit> {
-  const q = new URLSearchParams({ fromChain: String(CHAIN_ID), toChain: String(CHAIN_ID), fromToken: SGOV, toToken: USDT, fromAmount: String(amount), fromAddress: vault, toAddress: to, slippage: "0.005", integrator: "unlisted" });
+  const q = new URLSearchParams({ fromChain: String(CHAIN_ID), toChain: String(CHAIN_ID), fromToken: SGOV, toToken: USDT, fromAmount: String(amount), fromAddress: vault, toAddress: to, slippage: "0.005", integrator: "hornbill" });
   const res = await fetch(`https://li.quest/v1/quote?${q}`, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error("No one is buying the T-bill token right now. It trades around US market hours. Try later, or send the token itself.");
   const { transactionRequest: tx, estimate } = (await res.json()) as { transactionRequest: { to: Address; data: Hex }; estimate: { approvalAddress: Address; toAmountMin: string } };

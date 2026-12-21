@@ -110,7 +110,7 @@ export async function createSession(o: SessionOptions) {
     walletInteractor: o.wallet,
     persistentStorage: o.storage,
   });
-  const lifi = new LiFiSwapQuoteProvider({ integrator: "unlisted" });
+  const lifi = new LiFiSwapQuoteProvider({ integrator: "hornbill" });
   builder.withRelayerDetails(o.details).withCircuitArtifacts(o.circuits).withSwapQuoteProvider(lifi).withSwapAndDepositQuoteProvider(lifi);
   const session = (await builder.create()) as EvmPoolSession;
   // The first scan starts at the pool's first block, not at the chain's.

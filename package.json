@@ -1,5 +1,5 @@
 {
-  "name": "unlisted",
+  "name": "hornbill",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -22,7 +22,6 @@
   },
   "dependencies": {
     "@0xbow/privacy-pools-v2-sdk": "^1.1.0",
-    "@fontsource-variable/archivo": "^5.3.1",
     "@noble/ciphers": "^2.5.0",
     "@noble/hashes": "^2.0.1",
     "@openzeppelin/contracts": "^5.4.0",
