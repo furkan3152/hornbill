@@ -25,8 +25,7 @@ const run = (calls: Call[], sig: Hex, deadline = LATER) =>
 beforeAll(async () => {
   ({ client, stop } = await startAnvil(8641));
   factory = await deployFactory(client);
-  const implementation = await client.readContract({ address: factory, abi: factoryAbi, functionName: "implementation" });
-  vault = vaultAddress(factory, implementation, k);
+  vault = vaultAddress(factory, k);
   await client.setBalance({ address: vault, value: parseEther("1") });
 }, 30_000);
 afterAll(() => stop());

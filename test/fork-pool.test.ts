@@ -78,7 +78,7 @@ it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", a
   const factory = await deployFactory(client);
   const key = LmsKey.fromSeed(crypto.getRandomValues(new Uint8Array(16)), crypto.getRandomValues(new Uint8Array(32)));
   const k = vaultKey(key);
-  const vault = vaultAddress(factory, await client.readContract({ address: factory, abi: factoryAbi, functionName: "implementation" }), k);
+  const vault = vaultAddress(factory, k);
   const moved = await moveToVault({ session, relayer, vault, shares: 25, onStage: (s) => step(s) });
   const bonds = await balance(SGOV, vault);
   expect(bonds).toBeGreaterThanOrEqual(moved.minimum);

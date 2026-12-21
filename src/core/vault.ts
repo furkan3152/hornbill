@@ -43,7 +43,9 @@ export function vaultKey(key: LmsKey): VaultKey {
 }
 
 /** Computes the vault address offline, exactly as VaultFactory.vaultOf does (OpenZeppelin clone with immutable args). */
-export function vaultAddress(factory: Address, implementation: Address, { id, root }: VaultKey): Address {
+export function vaultAddress(factory: Address, { id, root }: VaultKey): Address {
+  // The factory creates its implementation in the constructor, as its first contract.
+  const implementation = getContractAddress({ from: factory, nonce: 1n });
   const args = encodeAbiParameters([{ type: "bytes16" }, { type: "bytes32" }], [id, root]).slice(2);
   const length = (45 + args.length / 2).toString(16).padStart(4, "0");
   const bytecode: Hex = `0x61${length}3d81600a3d39f3363d3d373d3d3d363d73${implementation.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3${args}`;

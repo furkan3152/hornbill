@@ -26,3 +26,12 @@ export const LIFI_DIAMOND: Address = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE
 /** Every amount is one of these, in pool shares, so amounts say little about who you are. */
 export const BUCKETS = [25, 50, 100, 250] as const;
 export type Bucket = (typeof BUCKETS)[number];
+
+/** Unlisted's own contract. Not on mainnet yet; the fork test sets it. */
+const FACTORY: Address | null = null;
+const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+export function factory(): Address | null {
+  return ((env?.VITE_VAULT_FACTORY ?? globalThis.process?.env?.VITE_VAULT_FACTORY) as Address | undefined) ?? FACTORY;
+}
+/** Only the fork test sets these. */
+export const SERVICE_URLS = { asp: env?.VITE_ASP_URL ?? ASP_URL, relayer: env?.VITE_RELAYER_URL ?? RELAYER_URL };

@@ -14,7 +14,8 @@ import {
   relayerInfoFromDetails,
 } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, keccak256, numberToHex, toBytes } from "viem";
-import { ASP_URL, CHAIN_ID, POOL, POOL_START_BLOCK, RELAYER_URL } from "./config.ts";
+import type { PublicDeposit } from "./checks.ts";
+import { CHAIN_ID, POOL, POOL_START_BLOCK, SERVICE_URLS } from "./config.ts";
 
 /** The payload the SDK docs prescribe, so the same wallet yields the same account in any Privacy Pools app. */
 export function derivationPayload(address: Address) {
@@ -55,7 +56,7 @@ export interface Services {
   asp: string;
   relayer: string;
 }
-export const LIVE: Services = { asp: ASP_URL, relayer: RELAYER_URL };
+export const LIVE: Services = SERVICE_URLS;
 
 export async function fetchRelayerDetails(services = LIVE): Promise<RelayerChainDetails> {
   const res = await fetch(`${services.relayer}/v1/details`, { signal: AbortSignal.timeout(15_000) });
@@ -69,26 +70,34 @@ export async function fetchRelayerDetails(services = LIVE): Promise<RelayerChain
 interface LeafRow {
   leaf: string;
   leafIndex: string;
-  blockNumber: string;
 }
 
 /**
- * Both Merkle trees, from the ASP's public snapshot, so a session starts without
- * scanning the pool's whole history. Nothing here is trusted: a wrong leaf gives
- * a root the contract does not know and the proof is refused.
+ * The pool's public record: both Merkle trees, so a session starts without
+ * scanning the pool's whole history, and every deposit, for the privacy checks.
+ * The trees are not trusted: a wrong leaf gives a root the contract does not
+ * know and the proof is refused.
  */
-export async function fetchLeafSeeds(services = LIVE) {
+export async function fetchPublicRecord(services = LIVE) {
   const res = await fetch(`${services.asp}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`The pool's public index did not answer (${res.status}).`);
-  const snap = (await res.json()) as { snapshotBlockNumber: string; leaves: LeafRow[]; keystoreLeaves: LeafRow[] };
-  const toBlock = BigInt(snap.snapshotBlockNumber);
+  const snap = (await res.json()) as {
+    snapshotBlockNumber: string;
+    leaves: LeafRow[];
+    keystoreLeaves: LeafRow[];
+    deposits: { depositAddress: string; asset: string; depositedValue: string; blockTimestamp: string }[];
+  };
   const seed = (rows: LeafRow[]) => {
     const leaves: Hex[] = [];
     for (const r of rows) leaves[Number(r.leafIndex)] = numberToHex(BigInt(r.leaf));
     if (leaves.length !== Object.keys(leaves).length) throw new Error("The pool's public index is incomplete. Try again in a minute.");
-    return { toBlock, leaves };
+    return { toBlock: BigInt(snap.snapshotBlockNumber), leaves };
   };
-  return { state: seed(snap.leaves), keystore: seed(snap.keystoreLeaves) };
+  return {
+    stateLeaves: seed(snap.leaves),
+    keystoreLeaves: seed(snap.keystoreLeaves),
+    deposits: snap.deposits.map((d): PublicDeposit => ({ from: d.depositAddress, asset: d.asset, shares: BigInt(d.depositedValue), time: Date.parse(d.blockTimestamp) / 1000 })),
+  };
 }
 
 export interface SessionOptions {
@@ -105,7 +114,7 @@ export interface SessionOptions {
 export async function createSession(o: SessionOptions) {
   const services = o.services ?? LIVE;
   const relayer = relayerInfoFromDetails({ url: services.relayer, name: "0xbow" }, o.details);
-  const seeds = await fetchLeafSeeds(services);
+  const record = await fetchPublicRecord(services);
   const builder = PoolSessionBuilder.fromConfig({
     chainId: CHAIN_ID,
     rpcUrl: o.rpcUrl,
@@ -121,8 +130,8 @@ export async function createSession(o: SessionOptions) {
       relaySwapsAddress: POOL.relaySwaps,
     },
     deploymentBlock: numberToHex(POOL_START_BLOCK),
-    stateLeafCacheSeed: seeds.state as never,
-    keystoreLeafCacheSeed: seeds.keystore as never,
+    stateLeafCacheSeed: record.stateLeaves as never,
+    keystoreLeafCacheSeed: record.keystoreLeaves as never,
     walletInteractor: o.wallet,
     persistentStorage: o.storage,
   });
@@ -131,5 +140,5 @@ export async function createSession(o: SessionOptions) {
   const session = (await builder.create()) as EvmPoolSession;
   // The first scan starts at the pool's first block, not at the chain's.
   await session.discoverNotes({ fromBlock: numberToHex(POOL_START_BLOCK) });
-  return { session, relayer };
+  return { session, relayer, deposits: record.deposits };
 }
