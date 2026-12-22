@@ -254,9 +254,13 @@ describe("the courier without a purse", () => {
     const of = (text: string) => (vi.stubEnv("COURIER_KEY", text), purseAddress());
     const key = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
     expect([of(`0x${key}`), of(key), of(` ${key}\n`)]).toEqual(Array(3).fill("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"));
-    const made = "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=";
+    const made = "Cgl25Os8mUYcSXDYBV03aiWnOXCj5hc2NY3Uk7i82iU=";
     expect(of(made)).toBe(privateKeyToAccount(keccak256(stringToBytes(made))).address);
-    for (const bad of [`0x${key.slice(1)}`, "password", "a".repeat(64) + "!"]) expect(of(bad)).toContain("none:");
+    for (let i = 0; i < 2000; i++) {
+      const random = crypto.getRandomValues(new Uint8Array(32));
+      expect(of(Buffer.from(random).toString("base64"))).toMatch(/^0x/);
+    }
+    for (const bad of [`0x${key.slice(1)}`, "password", "a".repeat(64) + "!", "12345678901234567890123456789012", "abcdefghijklmnopqrstuvwxyz0123456789", "correct1horse2".repeat(3)]) expect(of(bad)).toContain("none:");
   });
 });
 

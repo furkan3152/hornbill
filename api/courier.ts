@@ -89,6 +89,11 @@ function secretKey(text: string): Hex {
   if (text.startsWith("0x")) throw new Error(`starts with 0x but has ${text.length - 2} characters after it and not 64 hex digits`);
   if (text.length < 32) throw new Error(`has only ${text.length} characters`);
   if (new Set(text).size < 10) throw new Error("repeats too few characters");
+  if (!/[a-z]/i.test(text) || !/\d/.test(text)) throw new Error("has only digits or only letters, so it does not look random");
+  // Typed by hand: runs such as 1234 or aaaa, or the same piece again. By chance these are rare.
+  const steps = [...text].slice(1).filter((c, i) => Math.abs(c.charCodeAt(0) - text.charCodeAt(i)) <= 1).length;
+  const pieces = new Set([...text].slice(3).map((_, i) => text.slice(i, i + 4))).size;
+  if (steps > text.length * 0.45 || pieces < (text.length - 3) * 0.9) throw new Error("has runs or repeats, so it does not look random");
   return keccak256(stringToBytes(text));
 }
 function purse(): PrivateKeyAccount | null {
