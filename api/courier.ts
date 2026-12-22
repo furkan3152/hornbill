@@ -4,7 +4,7 @@
  * nest checks the signature. If the courier is down, anyone can send the same
  * order from any wallet. It logs no orders and no signatures.
  */
-import { type Address, type Hex, BaseError, ContractFunctionRevertedError, HttpRequestError, TimeoutError, createPublicClient, encodeFunctionData, erc20Abi, formatEther, hexToBytes, http, isAddress, keccak256, parseEther, parseUnits } from "viem";
+import { type Address, type Hex, BaseError, ContractFunctionRevertedError, HttpRequestError, TimeoutError, createPublicClient, encodeFunctionData, erc20Abi, formatEther, hexToBytes, http, isAddress, keccak256, parseEther, parseUnits, stringToBytes } from "viem";
 import { type PrivateKeyAccount, privateKeyToAccount } from "viem/accounts";
 import { bsc } from "viem/chains";
 import { ASSETS, CHAIN_ID, LIFI_DIAMOND, USDT, factory, knownFactory } from "../src/core/config.ts";
@@ -82,15 +82,23 @@ class No extends Error {
   }
 }
 
+/** A private key, or a long random secret such as a host's "Generate" button makes; its hash is the key then. */
+function secretKey(text: string): Hex {
+  if (/^(0x)?[0-9a-fA-F]{64}$/.test(text)) return `0x${text.replace(/^0x/, "")}`;
+  // One that starts like a key and is not one was copied badly. Something short could be guessed.
+  if (text.startsWith("0x") || text.length < 32 || new Set(text).size < 12) throw new Error("not a key");
+  return keccak256(stringToBytes(text));
+}
 function purse(): PrivateKeyAccount | null {
   try {
-    return process.env.COURIER_KEY ? privateKeyToAccount(process.env.COURIER_KEY as Hex) : null;
+    const text = process.env.COURIER_KEY?.trim();
+    return text ? privateKeyToAccount(secretKey(text)) : null;
   } catch {
     return null;
   }
 }
 /** The courier's address, or why there is none. Never the key. */
-export const purseAddress = () => purse()?.address ?? (process.env.COURIER_KEY ? "none: COURIER_KEY is not a private key" : null);
+export const purseAddress = () => purse()?.address ?? (process.env.COURIER_KEY ? "none: COURIER_KEY is neither a private key nor a long random secret" : null);
 
 const connect = () => createPublicClient({ chain: bsc, transport: http(process.env.BSC_RPC_URL || undefined, { timeout: 10_000, retryCount: 1, batch: true }), cacheTime: 0 });
 

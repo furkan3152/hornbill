@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { keccak256, stringToBytes } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { Limiter, visitor } from "../api/limit.ts";
 import { HEADERS } from "../headers.ts";
 import { POOL, SGOV } from "../src/core/config.ts";
@@ -245,6 +247,16 @@ describe("the courier without a purse", () => {
     expect(purseAddress()).not.toContain("private-");
     expect(purseAddress()).not.toContain("not-a-key");
     expect((await post(POST, {})).status).toBe(503);
+  });
+
+  it("takes a private key, or a long random secret from the host, and no guessable one", async () => {
+    const { purseAddress } = await import("../api/courier.ts");
+    const of = (text: string) => (vi.stubEnv("COURIER_KEY", text), purseAddress());
+    const key = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+    expect([of(`0x${key}`), of(key), of(` ${key}\n`)]).toEqual(Array(3).fill("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"));
+    const made = "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=";
+    expect(of(made)).toBe(privateKeyToAccount(keccak256(stringToBytes(made))).address);
+    for (const bad of [`0x${key.slice(1)}`, "password", "a".repeat(64) + "!"]) expect(of(bad)).toContain("none:");
   });
 });
 
