@@ -86,7 +86,9 @@ class No extends Error {
 function secretKey(text: string): Hex {
   if (/^(0x)?[0-9a-fA-F]{64}$/.test(text)) return `0x${text.replace(/^0x/, "")}`;
   // One that starts like a key and is not one was copied badly. Something short could be guessed.
-  if (text.startsWith("0x") || text.length < 32 || new Set(text).size < 12) throw new Error("not a key");
+  if (text.startsWith("0x")) throw new Error(`starts with 0x but has ${text.length - 2} characters after it and not 64 hex digits`);
+  if (text.length < 32) throw new Error(`has only ${text.length} characters`);
+  if (new Set(text).size < 10) throw new Error("repeats too few characters");
   return keccak256(stringToBytes(text));
 }
 function purse(): PrivateKeyAccount | null {
@@ -98,7 +100,16 @@ function purse(): PrivateKeyAccount | null {
   }
 }
 /** The courier's address, or why there is none. Never the key. */
-export const purseAddress = () => purse()?.address ?? (process.env.COURIER_KEY ? "none: COURIER_KEY is neither a private key nor a long random secret" : null);
+export function purseAddress(): string | null {
+  const text = process.env.COURIER_KEY?.trim();
+  if (!text) return process.env.COURIER_KEY ? "none: COURIER_KEY is blank" : null;
+  try {
+    secretKey(text);
+  } catch (e) {
+    return `none: COURIER_KEY is neither a private key nor a long random secret. It ${(e as Error).message}.`;
+  }
+  return purse()?.address ?? "none: COURIER_KEY is not a usable private key";
+}
 
 const connect = () => createPublicClient({ chain: bsc, transport: http(process.env.BSC_RPC_URL || undefined, { timeout: 10_000, retryCount: 1, batch: true }), cacheTime: 0 });
 
