@@ -32,6 +32,19 @@ const shapes = GHOST(P.near, P.mid);
 const PLATES: ((c: Ctx, t: number) => void)[] = [
   (c, t) => {
     ground(c);
+    oldTree(c, 90, 0, GROUND, 11);
+    // Above, a straight flight leaves a trail anyone can follow. Below, the trail ends in the mist.
+    const at = 6 + ((t * 13) % 84);
+    for (let x = 6; x < Math.min(at, 78); x += 5) {
+      R(c, P.red, x, 19, 3, 1);
+      if (x < 34) R(c, P.billD, x, 47, 3, 1);
+    }
+    if (at < 78) for (const y of [16, 44]) coin(c, at, y);
+    mist(c, 28, 76, 32, 60, 15, t);
+    for (const [i, x] of [40, 52, 64].entries()) sprite(c, FAR_BIRD, shapes, x, 42 + (Math.sin(t * 2 + i * 2) > 0.5 ? -1 : 0), i === 1);
+  },
+  (c, t) => {
+    ground(c);
     platform(c, 5, 36, GROUND, 24);
     sprite(c, WATCHER, PEOPLE[0]!, 11, 20);
     mist(c, 62, 102, 14, 60, 12, t);
@@ -89,25 +102,34 @@ const PLATES: ((c: Ctx, t: number) => void)[] = [
 ];
 
 const LEAVES = [
-  { tab: "Put in", title: "Put in", text: "USDT goes from your wallet into Privacy Pools, a pool shared with other people. It earns interest on Aave while it is there.", see: "Your wallet, the amount, the time", not: "What you do with it next" },
-  { tab: "Nest", title: "Nest", text: "When the pool has checked your deposit, one private transaction buys Treasury bills and delivers them to a new address: your nest.", see: "That someone in the pool bought T-bills, how many, and what the nest holds", not: "That it was you" },
-  { tab: "Take out", title: "Take out", text: "Sell for USDT or send the T-bills themselves, to any address. You sign, a courier delivers, and it cannot change what you signed.", see: "The nest’s address, how much leaves it, and where it goes", not: "Your first wallet, unless you send it there" },
+  {
+    tab: "Why",
+    title: "Why fly through a pool?",
+    points: [
+      "A fresh wallet has to be filled from somewhere, and that payment points back to you.",
+      "A mixer hides you among stolen money. An exchange knows your name and every amount.",
+      "Privacy Pools screens what comes in, breaks the trail, and leaves the keys with you.",
+    ],
+  },
+  { tab: "Put in", title: "Put in", text: "USDT goes from your wallet into Privacy Pools and earns interest on Aave while it is screened. The pool keeps 20% of that interest.", see: "Your wallet, the amount, the time", not: "What you do with it next" },
+  { tab: "Nest", title: "Nest", text: "One private transaction buys what you save in and delivers it to a new address: your nest. A relayer sends it, so your wallet does not appear.", see: "That someone in the pool bought, how much, and what the nest holds", not: "Who it was. They can guess when few use the pool" },
+  { tab: "Take out", title: "Take out", text: "Sell for USDT or send the token itself, to any address. You sign, a courier delivers, and if too little would arrive, nothing moves.", see: "The nest’s address, how much leaves it, and where it goes", not: "Your first wallet, unless you send it there" },
   {
     tab: "Thin mist",
     title: "Where the mist is thin",
     points: [
       "The pool is young and small. Timing and amounts can give you away, so the app checks both before you nest.",
-      "Taking back what is left in the pool after buying T-bills links your wallet to your nest. The app warns you first.",
-      "Our server and the BNB Chain node behind it answer for both your wallet and your nest, so they could link the two.",
+      "Everything in one nest belongs to one person, and anyone can see that.",
+      "Our server and the node behind it answer for your wallet and your nest. 0xbow screens the deposit and relays the purchase. Each could link the two by IP address.",
     ],
   },
   {
     tab: "Risks",
     title: "Before you build a nest",
     points: [
-      "The nest contract is new and has not been audited. Start small. Hornbill is not a bank or investment advice.",
-      "Only the nest has the quantum-resistant lock. A future quantum computer might uncover old links in the pool.",
-      "The T-bill token is SGOVon, by Ondo. It is not for US persons, trades around US market hours, and can lose value.",
+      "The nest contract is new and unaudited. Lose its file or passphrase and the money is gone.",
+      "In the pool you also trust Aave and BN254, a proof system now considered weak: a break could let someone take pooled money. A nest does not use it.",
+      "SGOVon follows a T-bill fund. It is a claim on Ondo, not on the bills, and many countries are shut out. Gold and Bitcoin can fall hard.",
     ],
   },
 ] as const;

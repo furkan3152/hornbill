@@ -12,10 +12,10 @@ export const storyScene = (page: number, flock: number | null): SceneState => ({
 
 const pages = (others: string) => [
   ["The clearing", "This is your wallet. Birdwatchers stand here all day, and anyone can be one. They see what you have and where it goes."],
-  ["The mist", `You put USDT into a shared pool and fly into the mist. ${others} They saw you go in. From here on they see only shapes.`],
-  ["The wait", "The pool checks that the money is not stolen, which can take up to 7 days. You earn interest meanwhile. When more birds arrive, the mist thickens and yours gets harder to pick."],
-  ["The hollow tree", "One bird leaves the mist and settles in a hollow tree. Watchers see that it happened. They do not see whose bird it was."],
-  ["The nest", "Hornbills wall up their nest and leave only a slit. Yours holds US Treasury bills and opens with a kind of signature that quantum computers are not known to break."],
+  ["The mist", `Privacy Pools is a pool that many people share. You put in USDT and fly into the mist. ${others} The watchers saw you go in. From here on the chain shows them only shapes.`],
+  ["The wait", "0xbow, who run the pool, screen every deposit against sanctions and blocklists. It can take up to 7 days, and you earn interest meanwhile. Each new bird makes the mist thicker. A bird that is turned away can always fly home, in the open."],
+  ["The hollow tree", "One bird leaves the mist and settles in a hollow tree. Watchers see that it happened. The chain does not say whose bird it was. With few birds about, someone could still guess."],
+  ["The nest", "Hornbills wall up their nest and leave only a slit. Yours holds what you save: a token that follows US Treasury bills, gold or Bitcoin. Nothing opens it but its own key, which your wallet has never met."],
 ] as const;
 
 export function Story({ flock, scene, onPage, onStart, onClose }: { flock: number | null; scene: RefObject<Scene | null>; onPage: (n: number) => void; onStart: () => void; onClose: () => void }) {

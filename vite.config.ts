@@ -9,11 +9,13 @@ function api(): Plugin {
     Object.assign(process.env, loadEnv("", import.meta.dirname, ""), { ...process.env });
     use.use("/api", async (req, res) => {
       const name = /^\/(rpc|courier)$/.exec(req.url ?? "")?.[1];
-      if (!name || req.method !== "POST") return void res.writeHead(404).end();
+      if (!name) return void res.writeHead(404).end();
       let body = "";
       for await (const c of req) body += c;
-      const { POST } = (await import(`${import.meta.dirname}/api/${name}.ts`)) as { POST: (r: Request) => Promise<Response> };
-      const r = await POST(new Request("http://localhost/", { method: "POST", body }));
+      const handlers = (await import(`${import.meta.dirname}/api/${name}.ts`)) as Record<string, (r: Request) => Promise<Response>>;
+      const run = handlers[req.method ?? ""];
+      if (!run) return void res.writeHead(405).end();
+      const r = await run(new Request("http://localhost/", req.method === "POST" ? { method: "POST", body } : {}));
       res.writeHead(r.status, { "content-type": "application/json" }).end(await r.text());
     });
   };
@@ -29,5 +31,5 @@ export default defineConfig({
   // The SDK's file storage is for Node only; the bundler still wants the module to exist.
   resolve: { alias: { "fs/promises": `${import.meta.dirname}/src/no-fs.ts` } },
   plugins: [react(), nodePolyfills({ globals: { Buffer: true, global: true, process: true } }), api()],
-  build: { assetsInlineLimit: 0, target: "es2022", chunkSizeWarningLimit: 6000 },
+  build: { assetsInlineLimit: 0, target: "es2022", chunkSizeWarningLimit: 6000, rollupOptions: { input: ["index.html", "factory.html"] } },
 });

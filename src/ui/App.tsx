@@ -1,9 +1,9 @@
-import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ReactNode, type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
 import { PP_USDT, factory } from "../core/config.ts";
 import { fetchPublicRecord } from "../core/record.ts";
 import type { Scene, SceneState } from "../scene/scene.ts";
-import { type Provider, type Wallet, connect, findWallets } from "../wallet.ts";
+import { type Provider, type Wallet, connect, findWallets, nothingWaits } from "../wallet.ts";
 import { Guide } from "./Guide.tsx";
 import { Lookup } from "./Lookup.tsx";
 import { Stage } from "./Stage.tsx";
@@ -13,6 +13,7 @@ import { Name, Sheet, useAction } from "./bits.tsx";
 /** Brings the proving code, which the front page does not need. */
 const loadAccount = () => import("./Account.tsx");
 const Account = lazy(() => loadAccount().then((m) => ({ default: m.Account })));
+const Rescue = lazy(() => import("./Rescue.tsx").then((m) => ({ default: m.Rescue })));
 
 export interface Who {
   address: Address;
@@ -21,7 +22,7 @@ export interface Who {
 
 export function App() {
   const scene = useRef<Scene | null>(null);
-  const [open, setOpen] = useState<"wallets" | "lookup" | "story" | "guide" | null>(null);
+  const [open, setOpen] = useState<"wallets" | "lookup" | "story" | "guide" | "nest" | null>(null);
   const [page, setPage] = useState(0);
   const [who, setWho] = useState<Who | null>(null);
   const [own, setOwn] = useState<Omit<SceneState, "flock"> | null>(null);
@@ -41,17 +42,21 @@ export function App() {
     setOpen("wallets");
     void loadAccount();
   };
+  const rescue = open === "nest" && <Suspense fallback={null}><Rescue address={who?.address} onClose={() => setOpen(null)} /></Suspense>;
   if (who)
     return (
+      <Net>
       <Stage state={state} scene={scene}>
         <Creatures scene={scene} />
         <Suspense fallback={<p className="busy hud-note">Loading</p>}>
-          <Account key={who.address} {...who} scene={scene} setOwn={setOwn} onLeave={() => { setWho(null); setOwn(null); }} />
+          <Account key={who.address} {...who} scene={scene} setOwn={setOwn} onNest={() => setOpen("nest")} onLeave={() => { setWho(null); setOwn(null); }} />
         </Suspense>
+        {rescue}
       </Stage>
+      </Net>
     );
   return (
-    <>
+    <Net>
       <Stage state={state} scene={scene}>
         {open === "story" ? (
           <Story flock={flock} scene={scene} onPage={setPage} onStart={start} onClose={() => { setOpen(null); setTimeout(() => document.getElementById("watch")?.focus()); }} />
@@ -60,8 +65,8 @@ export function App() {
             <Creatures scene={scene} onGuide={() => setOpen("guide")} />
             <header className="hero">
               <h1 aria-label="Hornbill">{[..."Hornbill"].map((l, i) => <span key={i} aria-hidden="true" className={i > 3 ? "bill" : ""} style={{ animationDelay: `${0.25 + i * 0.07}s` }}>{l}</span>)}</h1>
-              <p className="tagline">Save in US Treasury bills, out of sight.</p>
-              {factory() ? <p>Your wallet sits in the open. Your savings don’t have to.</p> : <p className="unfinished">Not open yet: we are still testing. Look around, but do not put money in.</p>}
+              <p className="tagline">Private money needs a private place to rest.</p>
+              {factory() ? <p>Save in T-bill tokens, gold or Bitcoin, through Privacy Pools.</p> : <p className="unfinished">Not open yet: we are still testing. Look around, but do not put money in.</p>}
             </header>
             <button className="guide-tag" onClick={() => setOpen("guide")}><i aria-hidden="true" />How it works</button>
             <nav className="plank" aria-label="Start">
@@ -74,9 +79,25 @@ export function App() {
       </Stage>
       {open === "guide" && <Guide onClose={() => setOpen(null)} />}
       {open === "lookup" && <Lookup onClose={() => setOpen(null)} />}
-      {open === "wallets" && <Wallets onClose={() => setOpen(null)} onStory={story} onLookup={() => setOpen("lookup")} onPick={(w) => { setWho(w); setOpen(null); }} />}
-    </>
+      {open === "wallets" && <Wallets onClose={() => setOpen(null)} onStory={story} onLookup={() => setOpen("lookup")} onPick={(w) => { setWho(w); setOpen(null); }} onNest={() => setOpen("nest")} />}
+      {rescue}
+    </Net>
   );
+}
+
+/** Catches a screen that breaks, so that nobody faces an empty page and fears for their money. */
+class Net extends Component<{ children: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError = () => ({ broken: true });
+  render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <div className="fallen" role="alert">
+        <p><strong>This screen broke. Your money did not move.</strong> It is on BNB Chain, in the pool and in your nest, not in this page.</p>
+        <button className="go" onClick={() => location.reload()}>Load the page again</button>
+      </div>
+    );
+  }
 }
 
 const CRIES = ["Kraa! Everyone down here heard that.", "In the mist I am only a shape.", "Every new bird makes the mist thicker.", "I wall up my nest and leave one slit."];
@@ -100,7 +121,7 @@ function Creatures({ scene, onGuide }: { scene: RefObject<Scene | null>; onGuide
   );
 }
 
-function Wallets({ onPick, onClose, onStory, onLookup }: { onPick: (w: Who) => void; onClose: () => void; onStory: () => void; onLookup: () => void }) {
+function Wallets({ onPick, onClose, onStory, onLookup, onNest }: { onNest: () => void; onPick: (w: Who) => void; onClose: () => void; onStory: () => void; onLookup: () => void }) {
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [waited, setWaited] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -113,8 +134,10 @@ function Wallets({ onPick, onClose, onStory, onLookup }: { onPick: (w: Who) => v
   const pick = (w: Wallet) =>
     run("Waiting for your wallet", async () => {
       const address = await connect(w);
-      w.provider.on?.("accountsChanged", () => location.reload());
-      w.provider.on?.("chainChanged", () => location.reload());
+      // Every step checks account and network again before it sends, so this can wait for a transaction that is out.
+      const reload = () => (nothingWaits() ? location.reload() : void setTimeout(reload, 1000));
+      w.provider.on?.("accountsChanged", reload);
+      w.provider.on?.("chainChanged", reload);
       onPick({ address, provider: w.provider });
     });
   return (
@@ -136,6 +159,7 @@ function Wallets({ onPick, onClose, onStory, onLookup }: { onPick: (w: Who) => v
           </button>
         ))}
       </div>
+      <p className="hint">Only here for what is in your nest? That needs no wallet.<button className="link" disabled={busy} onClick={onNest}>Open a nest file</button></p>
       {status}
     </Sheet>
   );

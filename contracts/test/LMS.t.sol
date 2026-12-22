@@ -15,6 +15,10 @@ contract Harness {
     function verify(bytes calldata pk, bytes calldata message, bytes calldata sig) external view returns (bool) {
         return LMS.verify(bytes16(pk[8:24]), bytes32(pk[24:56]), message, sig);
     }
+
+    function verifyHSS(bytes calldata pk, bytes calldata message, bytes calldata sig) external view returns (bool, uint32) {
+        return (LMS.verifyHSS(bytes16(pk[8:24]), bytes32(pk[24:56]), message, sig), LMS.leafHSS(sig));
+    }
 }
 
 contract LMSTest {
@@ -22,6 +26,8 @@ contract LMSTest {
     Harness h = new Harness();
     string rfc = vm.readFile("contracts/test/vectors/rfc8554-tc2-top.json");
     string own = vm.readFile("contracts/test/vectors/ts-signer.json");
+
+    string hss = vm.readFile("contracts/test/vectors/ts-hss.json");
 
     function _hex(string memory json, string memory k) internal pure returns (bytes memory) {
         return vm.parseBytes(string.concat("0x", vm.parseJsonString(json, string.concat(".", k))));
@@ -72,5 +78,25 @@ contract LMSTest {
         assert(!h.verify(pk, m, bytes.concat(sig, hex"00")));
         assembly { mstore(sig, 2507) }
         assert(!h.verify(pk, m, sig));
+    }
+
+    /// Two-level signatures from the TypeScript signer the app uses: first, middle and last leaf.
+    function test_hss_vectors() public view {
+        bytes memory pk = _hex(hss, "public_key");
+        uint32[3] memory leaves = [uint32(0), 777_777, 1_048_575];
+        for (uint256 i; i < 3; ++i) {
+            string memory n = vm.toString(i);
+            (bool ok, uint32 leaf) = h.verifyHSS(pk, _hex(hss, "message"), _hex(hss, string.concat("signature_", n)));
+            assert(ok && leaf == leaves[i]);
+        }
+    }
+
+    function testFuzz_any_changed_hss_byte_fails(uint256 pos, uint8 flip) public view {
+        vm.assume(flip != 0);
+        bytes memory sig = _hex(hss, "signature_1");
+        pos %= sig.length;
+        sig[pos] = bytes1(uint8(sig[pos]) ^ flip);
+        (bool ok,) = h.verifyHSS(_hex(hss, "public_key"), _hex(hss, "message"), sig);
+        assert(!ok);
     }
 }

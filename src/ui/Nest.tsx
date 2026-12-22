@@ -1,134 +1,138 @@
 import { useState } from "react";
-import { type Hex, parseEther } from "viem";
-import { type VaultFile, MIN_PASSPHRASE, parseVaultFile, sealSeed } from "../core/backup.ts";
-import type { Check } from "../core/checks.ts";
-import { BUCKETS, factory } from "../core/config.ts";
-import { moveToVault, reach } from "../core/flows.ts";
-import { LmsKey } from "../core/lms.ts";
-import { vaultAddress, vaultKey } from "../core/vault.ts";
-import { leaves, saveVault } from "../store.ts";
-import { type SheetProps, checksFor, sum, worth } from "./Account.tsx";
-import { AddressLink, Choices, Sheet, TxLink, amount, useAction } from "./bits.tsx";
+import { type Address, parseEther } from "viem";
+import type { NestFile } from "../core/backup.ts";
+import { type Buy as Bought, type Check, linkedCrowd } from "../core/checks.ts";
+import { ASSETS, ASSET_IDS, type AssetId, BUCKETS, PP_USDT, factory } from "../core/config.ts";
+import { type Exit, assertNest, swapInNest } from "../core/exit.ts";
+import { tbillMarket } from "../core/market.ts";
+import { type Offer, offerBuy, reach } from "../core/spend.ts";
+import { now } from "../moves.ts";
+import { backupProven, damagedNests, nests, setActiveNest } from "../store.ts";
+import { chain, nestChain } from "../wallet.ts";
+import { type SheetProps, checksFor, inNest, sum, worth } from "./Account.tsx";
+import { Broken } from "./Broken.tsx";
+import { Build, Prove, download } from "./Build.tsx";
+import { FLYING, OfferReview, OpenMove, OpenOrder, Sign, assetAmount } from "./Order.tsx";
+import { Plan } from "./Plan.tsx";
+import { type Act, AddressLink, Choices, Select, Sheet, Tabs, amount, short, useAction, useStep } from "./bits.tsx";
 
-/** Lets the screen show the message before a second of hashing blocks it. */
-export const paint = () => new Promise((r) => setTimeout(r, 50));
-
-export function download(file: VaultFile) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
-  a.download = `hornbill-nest-${file.vault.slice(2, 8)}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
+export type Built = SheetProps & Act & { nest: NestFile };
+type Tab = "buy" | "plan" | "swap";
 
 export function Nest(p: SheetProps) {
   const { busy, run, status } = useAction();
-  const body = !factory() ? (
-    <p>The nest contract is not on BNB Chain yet, so this step is closed. Your deposit keeps earning interest in the pool, and you can take it back in public.</p>
-  ) : !p.vault ? (
-    <Build setVault={p.setVault} busy={busy} run={run} />
-  ) : (
-    <Buy {...p} vault={p.vault} busy={busy} run={run} />
-  );
+  const act = { busy, run };
+  const { nest, proven, attempt } = p.kept;
+  const flying = p.planDue !== null && p.planDue.kind !== "wait" && p.planDue.kind !== "done" && p.planDue.kind !== "ended";
+  const [tab, setTab] = useState<Tab>(flying || p.kept.planLost ? "plan" : "buy");
+  /** Another nest: to be built or loaded, or built and not yet proven. */
+  const [adding, setAdding] = useState<"build" | "load" | NestFile | null>(null);
+  const lost = (w: string) => p.kept.broken.some((b) => b.what === w);
+  let title = "Nest";
+  let body;
+  if (lost("nest") && !adding) {
+    title = "Load your nest file";
+    body = <><p className="error">{p.kept.broken.find((b) => b.what === "nest")!.text}</p><Build {...act} restore onNest={p.reread} />
+      {!busy && <p className="hint which">
+        {nests().filter(backupProven).map((n) => <button key={n.nest} className="link" onClick={() => { setActiveNest(n.nest); p.reread(); }}>Go to {short(n.nest)}</button>)}
+        <button className="link" onClick={() => setAdding("build")}>Build a new one</button>
+      </p>}</>;
+  } else if (!factory()) body = <p>The nest contract is not on BNB Chain yet, so this step is closed. A deposit keeps earning interest in the pool, and you can take it back in public.</p>;
+  else if (adding && typeof adding !== "string") {
+    title = "Keep the way back in";
+    body = <><Prove {...act} key={adding.nest} nest={adding} onNest={() => { setAdding(null); p.reread(); }} />{!busy && <button className="link" onClick={() => setAdding(null)}>Back to {short(nest?.nest ?? adding.nest)}</button>}</>;
+  } else if (!nest || adding) {
+    title = adding ? "Another nest" : "Build your nest";
+    body = <><Build {...act} restore={adding === "load"} onNest={(n) => { setAdding((nest || lost("nest")) && !backupProven(n) ? n : null); p.reread(); }} />{adding && !busy && <button className="link" onClick={() => setAdding(null)}>Back</button>}</>;
+  } else if (!proven) {
+    title = "Keep the way back in";
+    body = <Prove {...act} key={nest.nest} nest={nest} onNest={p.reread} />;
+  } else {
+    const built: Built = { ...p, ...act, nest };
+    const open = attempt ?? p.kept.plan?.runs.find((r) => r.state === "sent")?.attempt ?? null;
+    body = (
+      <>
+        <Tabs options={[["buy", "Buy now"], ["plan", "Plan"], ["swap", "Swap"]]} value={tab} onChange={setTab} disabled={busy} />
+        {tab === "swap" ? lost("order") ? <Broken {...p} {...act} what="order" /> : <Swap {...built} /> : tab === "plan" && p.kept.planLost ? <Plan {...built} /> : lost("move") ? <Broken {...p} {...act} what="move" /> : open ? open.kind === "buy" ? <OpenMove {...built} attempt={open} /> : <p>Your last payment out of the mist is still in the air. Nothing else leaves until it lands. Look under Take out.</p> : tab === "plan" ? <Plan {...built} /> : <Buy {...built} />}
+        {!busy && <Which nest={nest} reread={p.reread} onAdd={setAdding} />}
+      </>
+    );
+  }
   return (
-    <Sheet title={p.vault || !factory() ? "Nest" : "Build your nest"} onClose={p.onClose} busy={busy}>
+    <Sheet title={title} onClose={p.onClose} busy={busy}>
       {body}
       {status}
     </Sheet>
   );
 }
 
-type Act = Pick<ReturnType<typeof useAction>, "busy" | "run">;
-
-function Build({ setVault, busy, run }: Act & { setVault: (v: VaultFile) => void }) {
-  const [pass, setPass] = useState("");
-  const [again, setAgain] = useState("");
-  const [made, setMade] = useState<VaultFile | null>(null);
-  const create = () =>
-    run("Making your nest key in this browser", async () => {
-      if (pass !== again) throw new Error("The two passphrases differ.");
-      await paint();
-      const id = crypto.getRandomValues(new Uint8Array(16));
-      const seed = crypto.getRandomValues(new Uint8Array(32));
-      const key = vaultKey(LmsKey.fromSeed(id, seed));
-      const file = await sealSeed(seed, pass, { vault: vaultAddress(factory()!, key), ...key });
-      seed.fill(0);
-      leaves.set(file.vault, 0);
-      download(file);
-      setMade(file);
-    });
-  const restore = (f: File | undefined) =>
-    f && run("Reading the file", async () => {
-      const file = parseVaultFile(await f.text());
-      if (vaultAddress(factory()!, file).toLowerCase() !== file.vault.toLowerCase()) throw new Error("This file belongs to a different version of Hornbill.");
-      saveVault(file);
-      setVault(file);
-    });
-  if (made)
-    return (
-      <>
-        <p>Your nest file was downloaded. <strong>The file and your passphrase together are the only way to your T-bills.</strong> No one can reset them. Keep a copy off this device.</p>
-        <button className="go" onClick={() => { saveVault(made); setVault(made); }}>I saved the file</button>
-        <button className="plain" onClick={() => download(made)}>Download it again</button>
-      </>
-    );
+/** Which nest this is, and the others on this device. */
+function Which({ nest, reread, onAdd }: { nest: NestFile; reread: () => void; onAdd: (a: "build" | "load" | NestFile) => void }) {
+  const others = nests().filter((n) => n.nest !== nest.nest);
   return (
-    <>
-      <p>The nest is a new address for your T-bills. Its key has nothing to do with your wallet and is locked with a passphrase you choose.</p>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-        <label>Passphrase, {MIN_PASSPHRASE} characters or more
-          <input type="password" autoComplete="new-password" minLength={MIN_PASSPHRASE} required value={pass} onChange={(e) => setPass(e.target.value)} />
-        </label>
-        <label>Type it again
-          <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
-        </label>
-        <button className="go" disabled={busy}>Build my nest</button>
-      </form>
-      <label className="plain filepick">I have a nest file
-        <input type="file" accept="application/json,.json" disabled={busy} onChange={(e) => void restore(e.target.files?.[0])} />
-      </label>
-      <p className="hint">Take money out of a nest from one device at a time. Each signature may be used only once, and two devices cannot tell each other which ones are spent.</p>
-    </>
+    <p className="hint which">
+      Nest <AddressLink address={nest.nest} />
+      <button className="link" onClick={() => download(nest)}>Save its file</button>
+      {others.map((n) => backupProven(n) ? <button key={n.nest} className="link" onClick={() => { setActiveNest(n.nest); reread(); }}>Go to {short(n.nest)}</button> : <button key={n.nest} className="link" onClick={() => onAdd(n)}>Finish {short(n.nest)}</button>)}
+      {damagedNests().map((a: Address) => <button key={a} className="link" onClick={() => onAdd("load")}>{short(a)} is damaged here: load its file</button>)}
+      <button className="link" onClick={() => onAdd("build")}>Another nest</button>
+    </p>
   );
 }
 
 const MARK: Record<Check["verdict"], string> = { good: "Good", weak: "Weak", unknown: "Unknown" };
+/** Null when it was not read. */
+export const crowdFor = (p: Built, buys: readonly Bought[]) => {
+  const earlier = p.held.bought;
+  return p.held.deposits && earlier && linkedCrowd(p.held.deposits, p.address, PP_USDT, [...earlier, ...buys]);
+};
 
-function Buy({ address, pool, held, vault, finish, busy, run }: SheetProps & Act & { vault: VaultFile }) {
+export async function priceFor(p: Built, asset: AssetId, shares: number): Promise<Offer> {
+  await assertNest(nestChain, p.nest);
+  return offerBuy({ session: p.pool.session, relayer: p.pool.relayer!, client: chain, nest: p.nest.nest, asset, shares: parseEther(String(shares)) });
+}
+const when = (t: number) => `on ${new Date(t * 1000).toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit" })}, your time`;
+/** What each one is, in one honest line. */
+export const ABOUT: Record<AssetId, string> = {
+  sgov: "Follows a fund of US Treasury bills. It is a claim on Ondo, not on the bills, and trades on US working days.",
+  xaut: "Follows the gold price, issued by Tether. It can fall for years.",
+  btcb: "Follows Bitcoin, issued by Binance. It can lose half its value in months.",
+  wbnb: "BNB itself, wrapped as a token. It can lose half its value in months.",
+};
+
+function Buy(p: Built) {
+  const { held, address, busy, run, pool } = p;
   const most = reach(held.notes.ready);
   const options = BUCKETS.filter((b) => parseEther(String(b)) <= most);
   const [shares, setShares] = useState<number>(BUCKETS[0]);
+  const [asset, setAsset] = useState<AssetId>(() => (tbillMarket(now()).open ? "sgov" : "xaut"));
   const [anyway, setAnyway] = useState(false);
-  const file = <p className="hint">Your nest: <AddressLink address={vault.vault} />. <button className="link" onClick={() => download(vault)}>Save its file again</button></p>;
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [checking, setChecking] = useState(false);
+  useStep(checking);
+  if (!pool.relayer) return <p>This account was opened only to take money home. Reload the page and open it the normal way to buy.</p>;
   if (options.length === 0)
-    return (
-      <>
-        <p>{held.notes.waiting.length > 0 ? "Your nest is built. When the pool has checked your deposit, you can buy T-bills here." : held.notes.ready.length > 0 ? `Your nest is built. What is left in the pool is less than the smallest purchase, ${amount(worth(parseEther(String(BUCKETS[0])), held.rate))} USDT.` : "Your nest is built. Put in USDT first, then buy T-bills here."}</p>
-        {file}
-      </>
-    );
+    return <p>{held.notes.waiting.length > 0 ? "Your nest is ready. When the pool has cleared your deposit, you can buy here." : held.notes.ready.length > 0 ? `What is left in the pool is less than the smallest purchase, ${amount(worth(parseEther(String(BUCKETS[0])), held.rate))} USDT.` : "Your nest is ready. Put in USDT first, then buy here."}</p>;
+  if (offer) return <OfferReview {...p} offer={offer} onOffer={setOffer} />;
 
   const checks = checksFor(held, address, parseEther(String(shares)));
+  const market = tbillMarket(now());
   const careful = checks.some((c) => c.verdict !== "good");
-  const buy = () =>
-    run("Asking for a price", async (say) => {
-      const { txHash }: { txHash: Hex } = await moveToVault({
-        ...pool,
-        vault: vault.vault,
-        shares,
-        onStage: (s) => say(s === "prove" ? "Making the private proof in this browser. This takes up to a minute." : s === "retry" ? "The price expired. Getting a new one." : "Asking for a price"),
-      });
-      await finish("nest", <>Your T-bills are in the nest. <TxLink hash={txHash}>See what the birdwatchers see</TxLink></>);
-    });
+  if (!checking)
+    return (
+      <>
+        <Choices legend="Save in" name="asset" options={ASSET_IDS.map((id) => ({ value: id, label: ASSETS[id].name, note: id === "sgov" && !market.open ? "market closed" : undefined }))} value={asset} onChange={setAsset} />
+        <p className="hint">{ABOUT[asset]}{asset === "sgov" && !market.open && ` It is closed now${market.opens ? ` and opens ${when(market.opens)}` : ""}.`}</p>
+        <Choices legend="Amount" name="buy" options={options.map((b) => ({ value: b as number, label: `${amount(worth(parseEther(String(b)), held.rate))} USDT` }))} value={shares} onChange={(b) => { setShares(b); setAnyway(false); }} />
+        {sum(held.notes.ready) > most && <p className="hint">One purchase can use two deposits. For the rest, buy again.</p>}
+        <button className="go" onClick={() => setChecking(true)}>Check how private it is</button>
+      </>
+    );
   return (
     <>
-      <Choices legend="Turn into T-bills" name="buy" options={options.map((b) => ({ value: b as number, label: `${amount(worth(parseEther(String(b)), held.rate))} USDT` }))} value={shares} onChange={(b) => { setShares(b); setAnyway(false); }} disabled={busy} />
-      {sum(held.notes.ready) > most && <p className="hint">One purchase can use two deposits. For the rest, buy again.</p>}
-      <h3>How thick is the mist? Could a birdwatcher guess it was you?</h3>
+      <h3>Could a birdwatcher guess it was you?</h3>
       <ul className="checks">
-        {checks.map((c) => (
-          <li key={c.id} className={c.verdict}><strong>{MARK[c.verdict]}</strong><span>{c.text}</span></li>
-        ))}
+        {checks.map((c) => <li key={c.id} className={c.verdict}><strong>{MARK[c.verdict]}</strong><span>{c.text}</span></li>)}
       </ul>
       {careful && (
         <label className="agree">
@@ -136,9 +140,37 @@ function Buy({ address, pool, held, vault, finish, busy, run }: SheetProps & Act
           <span>I read this and want to go on now.</span>
         </label>
       )}
-      <button className="go" disabled={busy || (careful && !anyway)} onClick={() => void buy()}>Buy T-bills privately</button>
-      <p className="hint">Fees come out of the amount: about 1% for the smallest one. Your wallet signs and pays nothing here, so it does not appear.</p>
-      {file}
+      <button className="go" disabled={busy || (careful && !anyway)} onClick={() => void run(FLYING.quote, async () => setOffer(await priceFor(p, asset, shares)))}>See the price</button>
+      {!busy && <button className="plain" onClick={() => setChecking(false)}>Back</button>}
+    </>
+  );
+}
+
+const PARTS = [{ value: 100, label: "All" }, { value: 50, label: "Half" }, { value: 25, label: "A quarter" }] as const;
+
+function Swap(p: Built) {
+  const { held, nest, kept, busy, run } = p;
+  const has = inNest(held);
+  const [from, setFrom] = useState<AssetId | "usdt">(has[0]?.id ?? "usdt");
+  const [into, setInto] = useState<AssetId | "usdt">(from === "btcb" ? "sgov" : "btcb");
+  const [part, setPart] = useState<number>(100);
+  const [exit, setExit] = useState<Exit | null>(null);
+  if (kept.order) return <OpenOrder {...p} nest={nest.nest} order={kept.order} />;
+  if (!held.nest) return <p>Looking into this nest.</p>;
+  if (has.length === 0) return <p>There is nothing in this nest to swap yet.</p>;
+  if (exit) return <Sign {...p} exit={exit} to={null} done={(link) => <>Swapped inside the nest. {link}</>} onBack={() => setExit(null)} />;
+  const own = has.find((x) => x.id === from) ?? has[0]!;
+  const n = (own.n * BigInt(part)) / 100n;
+  const goals = (["usdt", ...ASSET_IDS] as const).filter((id) => id !== own.id);
+  const goal = goals.includes(into as never) ? into : goals[0]!;
+  const name = (id: AssetId | "usdt") => (id === "usdt" ? "USDT" : ASSETS[id].name);
+  return (
+    <>
+      <Select label="From" options={has.map((x) => ({ value: x.id, label: name(x.id) }))} value={own.id} onChange={setFrom} disabled={busy} />
+      <Choices legend="How much" name="part" options={PARTS} value={part as 100} onChange={setPart} disabled={busy} />
+      <Select label="Into" options={goals.map((id) => ({ value: id, label: name(id) }))} value={goal} onChange={setInto} disabled={busy} />
+      <p className="hint">{goal !== "usdt" && ABOUT[goal]} Everyone sees this nest trade; the chain does not say it is yours.</p>
+      <button className="go" disabled={busy} onClick={() => void run("Asking for a price", async () => { await assertNest(nestChain, nest); setExit(await swapInNest({ client: nestChain, nest: nest.nest, from: own.id, into: goal, amount: n })); })}>See the price for {assetAmount(own.id, n)}</button>
     </>
   );
 }

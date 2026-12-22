@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-/// @title LMS signature verification (RFC 8554)
-/// @notice One parameter set only: LMS_SHA256_M32_H10 with LMOTS_SHA256_N32_W4.
-/// Security rests on SHA-256 alone. A key signs at most 1,024 messages and must
-/// never sign two messages with the same leaf; callers track used leaves.
+/// @title LMS and two-level HSS signature verification (RFC 8554)
+/// @notice One parameter set only: LMS_SHA256_M32_H10 with LMOTS_SHA256_N32_W4,
+/// on both levels. Security rests on SHA-256 alone. A two-level key has 2^20
+/// leaves and must never sign two messages with the same one; callers track used leaves.
 library LMS {
     uint32 internal constant LMS_TYPE = 6; // LMS_SHA256_M32_H10
     uint32 internal constant OTS_TYPE = 3; // LMOTS_SHA256_N32_W4
@@ -15,6 +15,29 @@ library LMS {
     uint256 private constant Y_OFFSET = 40;
     uint256 private constant LMS_TYPE_OFFSET = 2184;
     uint256 private constant PATH_OFFSET = 2188;
+
+    /// Nspk(4) || sig[0] by the top key || pub[1](56) || sig[1] by the lower key
+    uint256 internal constant HSS_LENGTH = 5076;
+    uint256 private constant PUB_OFFSET = 2512;
+    uint256 private constant SIG_OFFSET = 2568;
+
+    /// @notice Leaf of a two-level signature: 1,024 per lower key, counted across all of them.
+    /// Reverts on out-of-bounds if too short.
+    function leafHSS(bytes calldata sig) internal pure returns (uint32) {
+        uint32 q0 = uint32(bytes4(sig[4:8]));
+        uint32 q1 = uint32(bytes4(sig[SIG_OFFSET:SIG_OFFSET + 4]));
+        // Out of range on either level: verification refuses it anyway, and no valid leaf is hidden behind it.
+        if (q0 >= LEAVES || q1 >= LEAVES) return type(uint32).max;
+        return q0 * LEAVES + q1;
+    }
+
+    /// @notice True only if the top key (`id`, `root`) signed a lower key that signed `message`.
+    function verifyHSS(bytes16 id, bytes32 root, bytes memory message, bytes calldata sig) internal view returns (bool) {
+        if (sig.length != HSS_LENGTH || uint32(bytes4(sig[0:4])) != 1) return false;
+        bytes calldata pub = sig[PUB_OFFSET:SIG_OFFSET];
+        if (uint32(bytes4(pub[0:4])) != LMS_TYPE || uint32(bytes4(pub[4:8])) != OTS_TYPE) return false;
+        return verify(id, root, pub, sig[4:PUB_OFFSET]) && verify(bytes16(pub[8:24]), bytes32(pub[24:56]), message, sig[SIG_OFFSET:]);
+    }
 
     /// @notice Leaf index of a signature. Reverts on out-of-bounds if shorter than 4 bytes.
     function leaf(bytes calldata sig) internal pure returns (uint32) {

@@ -1,104 +1,116 @@
 /**
- * The whole path on a BNB Chain mainnet fork, with real Groth16 proofs checked
- * by the deployed verifiers, a real signed relayer quote and a real LI.FI route:
- * register -> yield deposit -> approval -> swap to SGOVon in the vault -> LMS
- * withdrawal -> recover notes on a new device -> ragequit.
+ * The whole path on a fork of BNB Chain, with real proofs checked by the
+ * deployed verifiers, the relayer's signed quote and a live LI.FI route: open an
+ * account, put USDT in, buy T-bills into a new nest, find everything again on
+ * another device, take the T-bills out as USDT and the rest back in public.
  */
-import { type Address, type Hex, erc20Abi, http, createWalletClient, parseEther } from "viem";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { type Address, type Hex, createWalletClient, erc20Abi, http, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bsc } from "viem/chains";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { PP_USDT, SGOV, USDT } from "../src/core/config.ts";
-import { LmsKey } from "../src/core/lms.ts";
-import { createSession, derivationPayload, deriveKeys, fetchRelayerDetails } from "../src/core/pool.ts";
-import { type TxRequest, moveToVault, shield, takeOutInPublic, withGasMargin } from "../src/core/flows.ts";
-import { factoryAbi, signCalls, transferCall, vaultAddress, vaultKey } from "../src/core/vault.ts";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { type LeafStore, createNest, openNest, parseNestFile } from "../src/core/backup.ts";
+import { ASSETS, USDT } from "../src/core/config.ts";
+import { assertNest, nestBalances, submit, takeOut } from "../src/core/exit.ts";
+import { type TxRequest, poolNotes, shield, takeOutInPublic, withGasMargin } from "../src/core/flows.ts";
+import { createSession, derivationPayload, openKeys, readRegistration, registerKeystore } from "../src/core/pool.ts";
+import { offerBuy, relayOffer } from "../src/core/spend.ts";
 import { type Client, deployFactory, mined, startAnvil } from "./support/anvil.ts";
-import { upstream } from "./support/upstream.ts";
 import { ForkServices, localCircuits } from "./support/fork-pool.ts";
+import { upstream } from "./support/upstream.ts";
 
-const RPC = (await upstream(8690)).url;
 const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
+const PASS = "correct horse battery";
+/** Live routes of "nordstern" and "paraswap" work on the real chain but fail on a fork after a minute or so, because its prices stand still. */
+const realFetch = globalThis.fetch;
+const fetchForFork = (u: string, i?: RequestInit) => realFetch(String(u).startsWith("https://li.quest") ? String(u).replace("bitget", "bitget%2Cnordstern%2Cparaswap") : u, i);
+/** A block every 20 seconds: with the last one an hour old, the app would call the device's clock wrong. */
+const TICK = ["--mixed-mining", "--block-time", "20"];
 let client: Client;
 let fork: ForkServices;
 const stops: (() => void)[] = [];
 beforeAll(async () => {
-  const a = await startAnvil(8643, ["--fork-url", RPC, "--no-rate-limit"]);
+  vi.stubGlobal("fetch", fetchForFork);
+  const up = await upstream(8667);
+  const a = await startAnvil(8668, ["--fork-url", up.url, "--no-rate-limit", "--base-fee", "0", ...TICK]);
   client = a.client;
-  fork = await ForkServices.start(client, 8643, 8644);
-  stops.push(a.stop, () => fork.stop());
+  fork = await ForkServices.start(client, 8668, 8669);
+  stops.push(a.stop, fork.stop, up.stop);
 }, 60_000);
 afterAll(() => stops.forEach((s) => s()));
 
-it("shield, buy T-bills into the vault, withdraw with LMS, recover, ragequit", async () => {
+it("USDT in, T-bills in a nest, a new device, everything out again", async () => {
   const t0 = Date.now();
   const step = (m: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
-  const { rpcUrl, services } = fork;
   const account = privateKeyToAccount(generatePrivateKey());
-  const walletClient = createWalletClient({ account, chain: bsc, transport: http(rpcUrl) });
-  const wait = (hash: Hex) => mined(client, hash);
-  const balance = (token: Address, a: Address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [a] });
-  await client.setBalance({ address: account.address, value: parseEther("1") });
-  await client.setBalance({ address: WHALE, value: parseEther("1") });
+  const { address } = account;
+  const wallet = createWalletClient({ account, chain: bsc, transport: http(fork.rpcUrl) });
+  const usdt = (who: Address) => client.readContract({ address: USDT, abi: erc20Abi, functionName: "balanceOf", args: [who] });
+  for (const who of [address, WHALE]) await client.setBalance({ address: who, value: parseEther("1") });
   await client.impersonateAccount({ address: WHALE });
-  await wait(await client.writeContract({ account: WHALE, address: USDT, abi: erc20Abi, functionName: "transfer", args: [account.address, parseEther("60")] }));
-
-  const details = await fetchRelayerDetails(services);
-  const keys = deriveKeys(account.address, await account.signTypedData(derivationPayload(account.address)));
-  const open = () => createSession({ address: account.address, keys, rpcUrl, details, wallet: { type: "viem", walletClient } as never, storage: { type: "memory" }, circuits: localCircuits, services });
-  const { session, relayer } = await open();
-  step("session");
-
-  expect(await session.isKeystoreRegistered()).toBe(false);
-  await session.registerKeystore();
-  expect(await session.isKeystoreRegistered()).toBe(true);
-  step("registered");
+  await mined(client, await client.writeContract({ account: WHALE, address: USDT, abi: erc20Abi, functionName: "transfer", args: [address, parseEther("60")] }));
 
   const send = async (tx: TxRequest) => {
-    const call = { to: tx.to as Address, data: tx.data as Hex, value: BigInt(tx.value ?? 0) };
-    const gas = withGasMargin(await client.estimateGas({ account: account.address, ...call }));
-    const hash = await walletClient.sendTransaction({ ...call, gas });
-    const r = await wait(hash);
-    expect(r.status).toBe("success");
+    const call = { to: tx.to as Address, data: tx.data as Hex };
+    const hash = await wallet.sendTransaction({ ...call, gas: withGasMargin(await client.estimateGas({ account: address, ...call })) });
+    expect((await mined(client, hash)).status).toBe("success");
     return hash;
   };
-  await shield(session, 50, send);
-  let notes = (await session.exportAccount()).notes;
-  expect(notes).toMatchObject([{ status: "PENDING", tokenId: PP_USDT }]);
+  /** Each call is a new device: nothing is kept but the wallet. */
+  const open = async () => {
+    const keys = await openKeys(address, (p: ReturnType<typeof derivationPayload>) => account.signTypedData(p as never), { registered: await readRegistration(client as never, address) });
+    return createSession({ address, keys, chain: client as never, rpcUrl: fork.rpcUrl, send, circuits: localCircuits, services: fork.services });
+  };
+  const pool = await open();
+  await registerKeystore(pool);
+  await shield(pool, 50);
+  const { waiting } = await poolNotes(pool.session);
+  expect(waiting).toMatchObject([{ shares: parseEther("50") }]);
   step("deposited 50 shares");
-
-  const early = (await open()).session;
-  expect((await early.exportAccount()).notes).toMatchObject([{ status: "PENDING", label: notes[0]!.label }]);
-  step("new device found the waiting deposit");
-
-  await fork.approve(notes[0]!.label as Hex);
-  await session.discoverNotes();
-  notes = (await session.exportAccount()).notes;
-  expect(notes[0]!.status).toBe("ACTIVE");
-  step("approved");
+  await fork.approve(waiting[0]!.label);
+  await pool.session.discoverNotes();
 
   const factory = await deployFactory(client);
-  const key = LmsKey.fromSeed(crypto.getRandomValues(new Uint8Array(16)), crypto.getRandomValues(new Uint8Array(32)));
-  const k = vaultKey(key);
-  const vault = vaultAddress(factory, k);
-  const moved = await moveToVault({ session, relayer, vault, shares: 25, onStage: (s) => step(s) });
-  const bonds = await balance(SGOV, vault);
-  expect(bonds).toBeGreaterThanOrEqual(moved.minimum);
-  step(`vault holds ${bonds} SGOVon wei and ${await client.getBalance({ address: vault })} wei BNB, tx ${moved.txHash}`);
+  process.env.VITE_NEST_FACTORY = factory;
+  const file = parseNestFile(JSON.stringify(await createNest(factory, PASS)));
+  await assertNest(client, file);
+  const offer = await offerBuy({ session: pool.session, relayer: pool.relayer!, client, nest: file.nest, asset: "sgov", shares: parseEther("25") });
+  step(`offer: ${offer.expected} SGOVon, at least ${offer.minimum}, fee ${offer.feeUsdt}, at worst ${offer.costBps} bps`);
+  expect(await relayOffer({ session: pool.session, client, offer, save: () => {}, onStage: step })).toMatchObject({ state: "done" });
+  const inNest = await nestBalances(client, file.nest);
+  expect(inNest.asset.sgov).toBeGreaterThanOrEqual(offer.minimum);
+  expect(inNest).toMatchObject({ bnb: 0n });
 
-  const to: Address = "0x00000000000000000000000000000000000b0b03";
-  const calls = [transferCall(SGOV, to, bonds)];
-  await wait(await client.writeContract({ address: factory, abi: factoryAbi, functionName: "deployAndExecute", args: [k.id, k.root, calls, 4_000_000_000n, signCalls(key, 0, vault, 56, calls, 4_000_000_000n)] }));
-  expect(await balance(SGOV, to)).toBe(bonds);
-  step("LMS withdrawal");
+  const later = await open();
+  const { ready } = await poolNotes(later.session);
+  expect(ready).toMatchObject([{ shares: parseEther("25") }]);
+  step("a new device found the change");
 
-  const fresh = (await open()).session;
-  const left = (await fresh.exportAccount()).notes.filter((n) => n.status === "ACTIVE");
-  expect(left.map((n) => BigInt(n.value))).toEqual([parseEther("25")]);
-  step("new device found the change note");
+  const purse = generatePrivateKey();
+  await client.setBalance({ address: privateKeyToAccount(purse).address, value: parseEther("1") });
+  Object.assign(process.env, { BSC_RPC_URL: "http://127.0.0.1:8668", COURIER_KEY: purse });
+  const courier = await import("../api/courier.ts");
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    const r = req.method === "GET" ? await courier.GET() : await courier.POST(new Request("http://x/", { method: "POST", body }));
+    res.writeHead(r.status).end(await r.text());
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  stops.push(() => server.close());
+  const to = privateKeyToAccount(generatePrivateKey()).address;
+  const exit = await takeOut({ client, nest: file.nest, to, asset: "sgov", as: "usdt" });
+  let used: number[] = [];
+  const leaves: LeafStore = { get: () => used, set: (_, l) => void (used = l) };
+  const out = await submit({ client, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, file, key: await openNest(file, PASS), leaves, exit, save: () => {} });
+  expect(out).toMatchObject({ state: "done" });
+  expect(await usdt(to)).toBeGreaterThanOrEqual(exit.arrives[0]!.minimum);
+  expect(await nestBalances(client, file.nest)).toMatchObject({ usdt: 0n, bnb: 0n });
+  step(`25 shares came out as ${await usdt(to)} wei USDT`);
 
-  const before = await balance(USDT, account.address);
-  await takeOutInPublic(fresh, left[0]!.commitment as Hex, account.address, send);
-  expect((await balance(USDT, account.address)) - before).toBeGreaterThan(parseEther("25"));
-  step("ragequit paid the rest back in USDT");
+  const before = await usdt(address);
+  await takeOutInPublic(later, ready[0]!.commitment);
+  expect((await usdt(address)) - before).toBeGreaterThan(parseEther("25"));
+  step("the rest is back in the wallet");
 }, 170_000);

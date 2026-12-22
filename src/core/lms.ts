@@ -1,15 +1,15 @@
 /**
  * LMS signer and verifier for `LMS_SHA256_M32_H10` with `LMOTS_SHA256_N32_W4`
- * (RFC 8554). One key signs at most 1,024 messages, leaf `q` from 0 to 1,023.
+ * (RFC 8554). One tree signs at most 1,024 messages, leaf `q` from 0 to 1,023.
  *
  * Private keys are derived from `I` and `SEED` as in RFC 8554 Appendix A, so
  * the key is reproducible from the vault seed. The whole Merkle tree (all
  * public, 64 KB) is computed once and can be cached; signing then needs one
  * one-time key and the stored path.
  *
- * LMS is stateful: the caller must never sign two messages with one leaf.
- * BondVault enforces this on chain with nextLeaf; the client also
- * keeps its own counter.
+ * LMS is stateful: the caller must never sign two messages with one leaf. A
+ * nest key therefore has two levels (HSS) and about a million leaves, and each
+ * signature draws one at random (see backup.ts). The contract accepts a leaf once.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 
@@ -18,6 +18,9 @@ export const LMOTS_TYPE = 3; // LMOTS_SHA256_N32_W4
 export const LEAVES = 1024;
 export const PUBLIC_KEY_LEN = 56;
 export const SIGNATURE_LEN = 2508;
+/** A nest key has two levels: each leaf of the top tree vouches for a lower tree of 1,024 leaves. */
+export const HSS_LEAVES = LEAVES * LEAVES;
+export const HSS_SIGNATURE_LEN = 4 + SIGNATURE_LEN + PUBLIC_KEY_LEN + SIGNATURE_LEN;
 
 const N = 32;
 const P = 67;
@@ -98,6 +101,7 @@ function interiorHash(id: Uint8Array, node: number, left: Uint8Array, right: Uin
 export class LmsKey {
   /** `tree[node]` for node numbers 1..2047; the root is node 1. */
   private readonly tree: Uint8Array[];
+  private last?: { q: number; key: LmsKey };
 
   private constructor(
     readonly id: Uint8Array,
@@ -124,6 +128,27 @@ export class LmsKey {
       tree[node] = interiorHash(id, node, node2(tree, 2 * node), node2(tree, 2 * node + 1));
     }
     return new LmsKey(id.slice(), seed.slice(), tree);
+  }
+
+  /**
+   * The lower key that leaf `q` of this key vouches for. Always the same one, so
+   * a top leaf never signs two different messages (as in RFC 8554, Appendix A).
+   */
+  child(q: number): LmsKey {
+    if (this.last?.q === q) return this.last.key;
+    const i = (n: number) => sha256(concat(this.id, u32(q), [0xff, n], [0xff], this.seed));
+    this.last = { q, key: LmsKey.fromSeed(i(0xff).slice(0, 16), i(0xfe)) };
+    return this.last.key;
+  }
+
+  /** Signs with leaf `leaf` of the two-level key (RFC 8554 section 6.2, L = 2). */
+  signHSS(leaf: number, message: Uint8Array): Uint8Array {
+    if (!Number.isInteger(leaf) || leaf < 0 || leaf >= HSS_LEAVES) throw new Error(`HSS leaf ${leaf} out of range`);
+    const q = Math.floor(leaf / LEAVES);
+    const lower = this.child(q);
+    const pub = lower.publicKey();
+    const fixed = sha256(concat(this.id, u32(q), [0xff, 0xfd], [0xff], this.seed));
+    return concat(u32(1), this.sign(q, pub, fixed), pub, lower.sign(leaf % LEAVES, message));
   }
 
   /** The 56-byte public key `u32 type || u32 otstype || I || T[1]`. */
@@ -169,6 +194,13 @@ function readU32(b: Uint8Array, o: number): number {
   return (
     (((b[o] ?? 0) << 24) | ((b[o + 1] ?? 0) << 16) | ((b[o + 2] ?? 0) << 8) | (b[o + 3] ?? 0)) >>> 0
   );
+}
+
+/** Verifies a two-level signature under the top key. */
+export function verifyHSS(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean {
+  if (signature.length !== HSS_SIGNATURE_LEN || readU32(signature, 0) !== 1) return false;
+  const pub = signature.slice(4 + SIGNATURE_LEN, 4 + SIGNATURE_LEN + PUBLIC_KEY_LEN);
+  return verify(publicKey, pub, signature.slice(4, 4 + SIGNATURE_LEN)) && verify(pub, message, signature.slice(4 + SIGNATURE_LEN + PUBLIC_KEY_LEN));
 }
 
 /** The leaf index of an LMS signature. */

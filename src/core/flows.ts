@@ -1,10 +1,16 @@
-import type { EvmPoolSession, Hex as SdkHex, RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
-import { type Address, type Hex, encodeFunctionData, erc20Abi, numberToHex, parseAbi, parseEther } from "viem";
-import { type Bucket, PP_USDT, PP_USDT_ZAP, SGOV } from "./config.ts";
+import { type EvmPoolSession, PP_ROUTER_DEPOSIT_ABI, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
+import { type Abi, type Address, type Hex, encodeFunctionData, erc20Abi, parseAbi, parseEther, parseEventLogs } from "viem";
+import { type Bucket, CHAIN_ID, POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./config.ts";
+import { type Chain, type OnSent, type Pool, type Send, assertMyKeystore, expectCall, poolAbi } from "./pool.ts";
+import { LIVE, type Services } from "./record.ts";
 
-/** USDT the router may take above its quote, so the price can drift while the user confirms (0.01%). */
+/** USDT the router may take above today's price, so the price can drift while the user confirms (0.01%). */
 const DEPOSIT_HEADROOM_PPM = 100n;
-const QUOTE_ATTEMPTS = 3;
+/** One share was worth 1.006 USDT in December 2026 and only grows with Aave's interest. Anything outside this is an error or an attack. */
+const RATE_MIN = 10n ** 18n;
+const RATE_MAX = (10n ** 18n * 125n) / 100n;
+/** Aave rounds by a few wei, and its interest moves on between reading and mining. */
+const REDEEM_SLACK_PPM = 100n;
 
 export interface TxRequest {
   to: string;
@@ -22,115 +28,193 @@ export class Unconfirmed extends Error {
   }
 }
 
-function yieldSessions(session: EvmPoolSession) {
-  const y = session.yieldFor(PP_USDT);
-  if (!y) throw new Error("The relayer no longer lists the USDT yield pool.");
-  return y;
+/** What the user is asked to confirm next, or what this browser is busy with. */
+export type Step = "proof" | "allow" | "deposit" | "leave" | "redeem";
+
+const shareAbi = parseAbi(["function previewMint(uint256) view returns (uint256)", "function previewRedeem(uint256) view returns (uint256)"]);
+const zapAbi = parseAbi(["function redeemToUnderlying(uint256 shares, address receiver) returns (uint256)"]);
+
+/** For putting in. The pool contracts are trusted for the price, never a service. The range catches what they should never say. */
+function sane(shares: bigint, usdt: bigint): bigint {
+  if (shares <= 0n || usdt * 10n ** 18n < shares * RATE_MIN || usdt * 10n ** 18n > shares * RATE_MAX) throw new Error("The pool's price for one share looks wrong, so nothing was sent. Your money has not moved.");
+  return usdt;
 }
 
-/** What `shares` cost in USDT right now, including the headroom. */
-export async function shieldCost(session: EvmPoolSession, shares: Bucket): Promise<bigint> {
-  const { underlyingNeeded } = await yieldSessions(session).router.quote(parseEther(String(shares)));
-  return underlyingNeeded + (underlyingNeeded * DEPOSIT_HEADROOM_PPM) / 1_000_000n;
+const logsOf = async (chain: Chain, hash: Hex) => {
+  const receipt = await chain.waitForTransactionReceipt({ hash }).catch(() => {
+    throw new Unconfirmed(hash);
+  });
+  return receipt.logs;
+};
+
+/** The most USDT a deposit of `shares` takes: the share's own price on chain and a hair more. The router may not ask for more. */
+export async function shieldCost({ session, chain }: Pick<Pool, "session" | "chain">, shares: Bucket): Promise<bigint> {
+  const wanted = parseEther(String(shares));
+  const y = session.yieldFor(PP_USDT);
+  if (!y) throw new Error("The USDT pool is not set up in this session.");
+  const [price, quote] = await Promise.all([chain.readContract({ address: PP_USDT, abi: shareAbi, functionName: "previewMint", args: [wanted] }), y.router.quote(wanted)]);
+  const most = sane(wanted, price) + (price * DEPOSIT_HEADROOM_PPM) / 1_000_000n;
+  if (quote.underlyingNeeded > most) throw new Error("The pool asks for more USDT than its shares are worth, so nothing was sent. Your money has not moved.");
+  return most;
 }
 
 /**
- * `send` submits one transaction and resolves once it has succeeded.
- * Deposits an exact number of pool shares, so the amount does not reveal when you deposited.
+ * Deposits an exact number of pool shares, so the amount does not reveal when
+ * you deposited. Resolves only when the pool itself has recorded our deposit.
  */
-export async function shield(session: EvmPoolSession, shares: Bucket, send: (tx: TxRequest) => Promise<Hex>): Promise<Hex> {
-  const prepared = await yieldSessions(session).deposit.prepareYieldDeposit({
-    value: parseEther(String(shares)),
-    maxUnderlyingIn: await shieldCost(session, shares),
-  });
-  for (const tx of prepared.approvalTxs) await send(tx as TxRequest);
-  const txHash = await send(prepared.depositTx as TxRequest);
+export async function shield(pool: Pool, shares: Bucket, onStep?: (s: Step) => void, onSent?: OnSent): Promise<Hex> {
+  if (!pool.relayer) throw new Error("This session can only take money out. Open your account again to put money in.");
+  const { session, chain, address, send } = pool;
+  await assertMyKeystore(pool);
+  const value = parseEther(String(shares));
+  const most = await shieldCost(pool, shares);
+  if ((await chain.readContract({ address: USDT, abi: erc20Abi, functionName: "balanceOf", args: [address] })) < most) throw new Error("Your wallet has too little USDT for this amount.");
+
+  onStep?.("proof");
+  const { approvalTxs, depositTx, pendingNote } = await session.yieldFor(PP_USDT)!.deposit.prepareYieldDeposit({ value, maxUnderlyingIn: most });
+  const [proof, , , cap] = expectCall(depositTx as TxRequest, PP_USDT_ROUTER, PP_ROUTER_DEPOSIT_ABI as Abi, "depositExactShares") as [{ pubSignals: readonly bigint[] }, unknown, unknown, bigint];
+  const [commitment, token, amount] = proof.pubSignals;
+  if (cap !== most || commitment !== BigInt(pendingNote.commitment) || token !== BigInt(PP_USDT) || amount !== value) throw new Error("The deposit was not built as asked, so nothing was sent. Your money has not moved.");
+  for (const tx of approvalTxs as TxRequest[]) {
+    const [spender, allowed] = expectCall(tx, USDT, erc20Abi, "approve") as [Address, bigint];
+    // An older, smaller allowance is set to 0 first.
+    if (spender.toLowerCase() !== PP_USDT_ROUTER.toLowerCase() || (allowed !== most && allowed !== 0n)) throw new Error("The USDT allowance was not built as asked, so nothing was sent. Your money has not moved.");
+  }
+
+  for (const tx of approvalTxs as TxRequest[]) {
+    onStep?.("allow");
+    await send(tx);
+  }
+  // The proof and the approval can take minutes, and nothing can be taken out under other keys.
+  await assertMyKeystore(pool);
+  onStep?.("deposit");
+  const txHash = await send(depositTx as TxRequest, onSent);
+
+  const made = parseEventLogs({ abi: poolAbi, eventName: "Deposited", logs: await logsOf(chain, txHash) });
+  if (!made.some((l) => l.address.toLowerCase() === POOL.poolVault.toLowerCase() && l.args.outputCommitment === commitment && l.args.asset.toLowerCase() === PP_USDT.toLowerCase() && l.args.depositedValue === value)) {
+    throw new Error(`The transaction went through, but the pool did not record your deposit. Do not deposit again. Look at transaction ${txHash}.`);
+  }
   // The deposit is made by now. If this fails, the next scan finds the note on chain.
-  await session.addNotes([{ pendingNote: prepared.pendingNote, txHash }]).catch(console.error);
+  await session.addNotes([{ pendingNote, txHash }]).catch(console.error);
   return txHash;
 }
 
-/** Ready notes and waiting notes, in pool shares. */
-export async function poolNotes(session: EvmPoolSession) {
-  const mine = (await session.exportAccount()).notes.filter((n) => n.tokenId.toLowerCase() === PP_USDT.toLowerCase());
-  const pick = (status: string) => mine.filter((n) => n.status === status).map((n) => ({ commitment: n.commitment as Hex, label: n.label as Hex, shares: BigInt(n.value) }));
+export interface PoolNote {
+  commitment: Hex;
+  label: Hex;
+  shares: bigint;
+  /** When the pool took it in, in seconds. */
+  time: number;
+  /** The pool asks its owner for more before it decides. */
+  asks?: true;
+}
+export interface PoolNotes {
+  ready: PoolNote[];
+  waiting: PoolNote[];
+  refused: PoolNote[];
+}
+
+/** This account's money in the pool. A deposit that was used up leaves an empty note behind, which is nothing to anyone. */
+export async function poolNotes(session: EvmPoolSession): Promise<PoolNotes> {
+  const mine = (await session.exportAccount()).notes.filter((n) => n.tokenId.toLowerCase() === PP_USDT.toLowerCase() && BigInt(n.value) > 0n);
+  const pick = (status: string) => mine.filter((n) => n.status === status).map((n) => ({ commitment: n.commitment as Hex, label: n.label as Hex, shares: BigInt(n.value), time: Number(n.createdAtBlock) }));
   return { ready: pick("ACTIVE"), waiting: pick("PENDING"), refused: pick("REJECTED") };
 }
 
-/** The two largest notes: a purchase can spend no more than these at once. */
-export function reach(ready: { shares: bigint }[]): bigint {
-  return ready
-    .map((n) => n.shares)
-    .sort((a, b) => (a < b ? 1 : -1))
-    .slice(0, 2)
-    .reduce((s, n) => s + n, 0n);
+/** The pool promises an answer within 7 days. */
+const ASK_AFTER = 7 * 86_400;
+/** Answers so far. The same question is not repeated within the hour. */
+const asked = new Map<Hex, { at: number; status: unknown }>();
+const ASK_AGAIN = 3_600_000;
+/**
+ * Finds out which waiting deposits the pool has refused, or wants to know more about.
+ * The index has to be asked about each by its label, and that ties this device's IP
+ * address to the deposit. The same company runs the relayer, which sees the address
+ * again next to a nest. So nothing is asked while the pool is within its promised
+ * time, nor about a deposit on the public list of cleared ones, which is read whole.
+ * Without that list nothing is asked at all.
+ */
+export async function screened(notes: PoolNotes, services: Services = LIVE): Promise<PoolNotes> {
+  const late = notes.waiting.filter((n) => Date.now() / 1000 - n.time > ASK_AFTER);
+  if (late.length === 0) return notes;
+  const poseidon = await PoseidonHashService.create();
+  const get = async (path: string): Promise<any> => {
+    const res = await fetch(`${services.asp}/${path}`, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error("The pool's public index did not answer.");
+    return res.json();
+  };
+  const cleared = await get(`association-set/leaves?chainId=${CHAIN_ID}&entrypoint=${POOL.entrypoint}`).then((r) => new Set((r.leaves as string[]).map(BigInt)), () => null);
+  if (!cleared) return notes;
+  const said = new Map<Hex, unknown>();
+  await Promise.all(
+    late.map(async ({ commitment, label }) => {
+      const id = BigInt(poseidon.hash([label]));
+      if (cleared.has(id)) return;
+      const known = asked.get(label);
+      if (!known || Date.now() - known.at > ASK_AGAIN) asked.set(label, { at: Date.now(), status: (await get(`labels/${id}/status`))?.status });
+      said.set(commitment, asked.get(label)!.status);
+    }).map((p) => p.catch(() => {})),
+  );
+  const refused = (n: PoolNote) => said.get(n.commitment) === "rejected";
+  return {
+    ready: notes.ready,
+    waiting: notes.waiting.filter((n) => !refused(n)).map((n) => (said.get(n.commitment) === "poi_required" ? { ...n, asks: true } : n)),
+    refused: [...notes.refused, ...notes.waiting.filter(refused)],
+  };
+}
+
+/** Whether one of these deposits was taken back in public. */
+export async function takenBack(session: EvmPoolSession, commitments: readonly Hex[]): Promise<boolean> {
+  const { notes } = await session.exportAccount();
+  return commitments.some((c) => notes.some((n) => n.status === "EXITED" && BigInt(n.commitment) === BigInt(c)));
 }
 
 /** Turns pool shares that sit in the wallet into USDT: the last two steps of taking a deposit back. */
-export async function sharesToUsdt(shares: bigint, owner: Address, send: (tx: TxRequest) => Promise<Hex>): Promise<Hex> {
-  await send({ to: PP_USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PP_USDT_ZAP, shares] }) });
-  return send({ to: PP_USDT_ZAP, data: encodeFunctionData({ abi: parseAbi(["function redeemToUnderlying(uint256,address) returns (uint256)"]), functionName: "redeemToUnderlying", args: [shares, owner] }) });
+export async function sharesToUsdt({ chain, address, send }: Pick<Pool, "chain" | "address" | "send">, shares: bigint, onStep?: (s: Step) => void): Promise<Hex> {
+  // No range here: after a loss at Aave a share may be worth less, and that is when people must be able to leave.
+  const fair = await chain.readContract({ address: PP_USDT, abi: shareAbi, functionName: "previewRedeem", args: [shares] });
+  if (fair <= 0n) throw new Error("The pool pays nothing for these shares right now, so nothing was sent. They are still yours, as ppUSDT in your wallet.");
+  const least = fair - (fair * REDEEM_SLACK_PPM) / 1_000_000n - 10n;
+  const allowed = await chain.readContract({ address: PP_USDT, abi: erc20Abi, functionName: "allowance", args: [address, PP_USDT_ZAP] });
+  if (allowed !== shares) {
+    onStep?.("allow");
+    await send({ to: PP_USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PP_USDT_ZAP, shares] }) });
+  }
+  // The contract takes no minimum, so it is tried first and checked again afterwards.
+  const redeem = { abi: zapAbi, functionName: "redeemToUnderlying", args: [shares, address] } as const;
+  const { result } = await chain.simulateContract({ address: PP_USDT_ZAP, account: address, ...redeem });
+  if (result < least) throw new Error("The pool would pay back less USDT than your shares are worth, so nothing was sent. Your money is in your wallet as ppUSDT.");
+  onStep?.("redeem");
+  const txHash = await send({ to: PP_USDT_ZAP, data: encodeFunctionData(redeem) });
+  const got = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: await logsOf(chain, txHash) })
+    .filter((l) => l.address.toLowerCase() === USDT.toLowerCase() && l.args.to.toLowerCase() === address.toLowerCase())
+    .reduce((s, l) => s + l.args.value, 0n);
+  if (got < least) throw new Error(`Less USDT arrived in your wallet than expected. Look at transaction ${txHash}.`);
+  return txHash;
 }
 
 /** Takes one note out in public, to the wallet that owns it, as USDT. Works without the ASP, the relayer or this app's server. */
-export async function takeOutInPublic(session: EvmPoolSession, commitment: Hex, owner: Address, send: (tx: TxRequest) => Promise<Hex>): Promise<Hex> {
+export async function takeOutInPublic(pool: Pool, commitment: Hex, onStep?: (s: Step) => void): Promise<Hex> {
+  const { session, chain, address } = pool;
+  // Fresher is better, but this way out must not depend on it: the pool itself refuses a spent deposit.
+  await session.discoverNotes().catch((e) => console.warn(e));
   const note = (await session.exportAccount()).notes.find((n) => n.commitment === commitment);
-  if (!note) throw new Error("This deposit is no longer in the pool.");
-  const receipt = await session.rageQuit({ commitment: note.commitment });
-  if (!receipt.status) throw new Error("The withdrawal reverted. Your money is still in the pool.");
+  if (!note || note.tokenId.toLowerCase() !== PP_USDT.toLowerCase() || note.status === "SPENT" || note.status === "EXITED") throw new Error("This deposit is no longer in the pool. Look at your balances before you go on.");
+  await assertMyKeystore(pool);
+  onStep?.("proof");
+  const prepared = await session.prepareRageQuit({ commitment: note.commitment });
+  onStep?.("leave");
+  const receipt = await session.executeRageQuit(prepared);
+  const out = parseEventLogs({ abi: poolAbi, eventName: "Ragequit", logs: await logsOf(chain, receipt.txHash as Hex) });
+  if (!out.some((l) => l.address.toLowerCase() === POOL.poolVault.toLowerCase() && l.args.commitment === BigInt(commitment) && l.args.value === BigInt(note.value) && l.args.ragequitter.toLowerCase() === address.toLowerCase())) {
+    throw new Error("The pool did not record this withdrawal. Your money is still in the pool.");
+  }
   try {
-    return await sharesToUsdt(BigInt(note.value), owner, send);
+    return await sharesToUsdt(pool, BigInt(note.value), onStep);
   } catch (e) {
+    if (e instanceof Unconfirmed) throw e;
+    const loose = await chain.readContract({ address: PP_USDT, abi: erc20Abi, functionName: "balanceOf", args: [address] }).catch(() => null);
+    if (loose !== null && loose < BigInt(note.value)) throw e;
     throw new Error("Your money has left the pool and is in your wallet as ppUSDT. One step is left: turn it into USDT.", { cause: e });
   }
-}
-
-export type MoveStage = "quote" | "prove" | "retry";
-
-/**
- * Spends pool shares and delivers T-bill tokens to the vault in one relayed
- * transaction. The proof commits to the quoted route, so an expired quote means
- * a new quote and a new proof.
- */
-export async function moveToVault(o: { session: EvmPoolSession; relayer: RelayerInfo; vault: Address; shares: number; onStage?: (s: MoveStage) => void }) {
-  const amount = numberToHex(parseEther(String(o.shares)));
-  for (let attempt = 1; ; attempt++) {
-    o.onStage?.("quote");
-    const quote = await o.session.prepareSwapQuote({ relayerInfo: o.relayer, amount, tokenId: PP_USDT, outputToken: SGOV, recipientAddress: o.vault, slippage: 0.005, extraGas: true });
-    const inputs = await pickNotes(o.session, parseEther(String(o.shares)));
-    o.onStage?.("prove");
-    try {
-      const receipt = await o.session.relayWithdrawAndSwap({
-        inputCommitments: inputs,
-        amount: quote.netAmount as SdkHex,
-        tokenId: PP_USDT,
-        recipientAddress: o.vault,
-        outputToken: SGOV,
-        minOutputAmount: quote.minOutputAmount,
-        swapCalldata: quote.swapCalldata,
-        selectedQuote: quote.selectedQuote,
-        swapTarget: quote.swapTarget,
-        approvalAddress: quote.approvalAddress,
-        dustRecipient: quote.dustRecipient,
-        extraGas: true,
-      });
-      if (!receipt.status) throw new Error("The swap reverted. Your money is still in the pool.");
-      return { txHash: receipt.txHash as Hex, minimum: BigInt(quote.minOutputAmount), estimated: BigInt(quote.estimatedOutput) };
-    } catch (e) {
-      if ((e as Error).name !== "FeeCommitmentExpired" || attempt >= QUOTE_ATTEMPTS) throw e;
-      o.onStage?.("retry");
-    }
-  }
-}
-
-/** One note that covers the amount if there is one (smallest first), else the two largest. */
-async function pickNotes(session: EvmPoolSession, needed: bigint) {
-  const active = (await session.exportAccount()).notes
-    .filter((n) => n.status === "ACTIVE" && n.tokenId.toLowerCase() === PP_USDT.toLowerCase())
-    .sort((a, b) => (BigInt(a.value) < BigInt(b.value) ? -1 : 1));
-  const one = active.find((n) => BigInt(n.value) >= needed);
-  if (one) return [one.commitment];
-  const two = active.slice(-2);
-  if (two.reduce((s, n) => s + BigInt(n.value), 0n) < needed) throw new Error("Not enough approved money in the pool for this amount.");
-  return two.map((n) => n.commitment);
 }

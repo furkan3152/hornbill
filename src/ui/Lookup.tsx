@@ -15,7 +15,7 @@ export function Lookup({ onClose }: { onClose: () => void }) {
       setSeen(null);
       const address = parseAddress(text);
       const [bnb, usdt, bonds] = await Promise.all([chain.getBalance({ address }), tokenBalance(USDT, address), tokenBalance(SGOV, address)]);
-      setSeen({ address, rows: [["BNB", bnb], ["USDT", usdt], ["T-bills (SGOVon)", bonds]] });
+      setSeen({ address, rows: [["BNB", bnb], ["USDT", usdt], ["T-bill token (SGOVon)", bonds]] });
     });
   };
   return (

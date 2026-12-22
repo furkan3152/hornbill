@@ -16,10 +16,9 @@
     "circuits": "tsx scripts/fetch-circuits.ts",
     "compile": "node node_modules/@foundry-rs/forge/bin.mjs build",
     "test:contracts": "node node_modules/@foundry-rs/forge/bin.mjs test",
-    "test": "npm run -s compile && vitest run test/core.test.ts test/vault.test.ts",
-    "test:fork": "npm run -s compile && vitest run test/fork-swap.test.ts test/fork-pool.test.ts",
-    "test:browser": "npm run -s compile && tsx test/fork-browser.ts",
-    "deploy": "npm run -s compile && tsx scripts/deploy.ts"
+    "test": "npm run -s compile && vitest run --exclude 'test/fork-*'",
+    "test:fork": "npm run -s compile && vitest run --no-file-parallelism test/fork-",
+    "test:browser": "npm run -s compile && tsx test/fork-browser.ts"
   },
   "dependencies": {
     "@0xbow/privacy-pools-v2-sdk": "^1.1.0",

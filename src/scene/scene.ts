@@ -16,7 +16,11 @@ export interface SceneState {
   nest: Nest;
   /** How well the mist hides you, 1 (thin) to 3 (thick). The app sets it from its privacy checks. */
   mist: 1 | 2 | 3;
+  /** The flight plan: one fig on the branch below the hollow for each flight. */
+  figs?: readonly { kind: keyof typeof FIG; state: "landed" | "flying" | "empty" }[];
 }
+/** Fig colours, by what the flight buys. */
+const FIG = { sgov: ["#8fd08a", "#d3f2c0"], xaut: [P.bill, P.billL], btcb: [P.billD, P.bill], wbnb: ["#e9d36a", P.cream] } as const;
 /** in: clearing to mist. nest: mist to hollow. out: hollow to far away. back: mist to clearing, in plain view. */
 export type Flight = "in" | "nest" | "out" | "back";
 type Way = Flight | "arrive";
@@ -409,6 +413,7 @@ export class Scene {
     if (!calm) this.fish(c, t);
     this.hollowed(c, state.nest, dt, calm);
     if (state.nest === "full" && this.wall === 1) this.tenant(c, t);
+    if (state.figs) this.branch(c, state.figs, t);
     this.drift(c, 2, this.g - 6, t * 5 + 90, 3);
     if (!calm) this.leaves(c, t);
 
@@ -512,6 +517,31 @@ export class Scene {
     c.clip();
     hollow(c, x, y, nest, this.tint);
     c.restore();
+  }
+  private branch(c: Ctx, figs: NonNullable<SceneState["figs"]>, t: number) {
+    const step = this.W < 160 ? 6 : 7;
+    const root = this.hole.x - (this.W < 160 ? 9 : 11);
+    const y = this.hole.y + 15;
+    const long = figs.length * step + 4;
+    const at = (i: number) => y - Math.round((i / long) ** 2 * 5);
+    for (let i = 0; i < long; i++) {
+      R(c, this.lit(P.bark), root - i, at(i), 1, i < long / 2 ? 3 : 2);
+      R(c, this.lit(P.barkL), root - i, at(i));
+    }
+    figs.forEach(({ kind, state }, i) => {
+      const dx = 5 + i * step;
+      const x = root - dx - 1;
+      const top = at(dx) + 3;
+      const [col, shine] = FIG[kind];
+      R(c, this.lit(P.leafL), x + 1, top - 1);
+      if (state === "empty") return R(c, this.lit(P.near), x, top, 2, 2);
+      if (state === "flying" && Math.sin(t * 5) < 0) return;
+      R(c, P.ink, x - 1, top + 1, 5, 3);
+      R(c, P.ink, x, top + 4, 3, 1);
+      R(c, col, x + 1, top, 1, 1);
+      R(c, col, x, top + 1, 3, 3);
+      R(c, shine, x, top + 1);
+    });
   }
   private dots(c: Ctx, kind: Flight, t: number) {
     const w = this.way(kind);

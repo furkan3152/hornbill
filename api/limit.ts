@@ -1,0 +1,44 @@
+/** Counts what each visitor or nest uses, and says who one visitor is. */
+import { isIP } from "node:net";
+
+/** At most `max` per key in each window. It remembers a fixed number of keys, so strangers cannot fill the memory. */
+export class Limiter {
+  private start = 0;
+  private used = new Map<string, number>();
+  constructor(private max: number, private ms: number, private keys = 10_000) {}
+
+  room(key: string, n = 1): boolean {
+    const now = Date.now();
+    if (now - this.start >= this.ms) {
+      this.start = now;
+      this.used.clear();
+    }
+    return (this.used.get(key) ?? 0) + n <= this.max;
+  }
+
+  take(key: string, n = 1): boolean {
+    if (!this.room(key, n)) return false;
+    // The oldest key makes room. The limits that count everybody still hold.
+    if (!this.used.has(key) && this.used.size >= this.keys) this.used.delete(this.used.keys().next().value!);
+    this.used.set(key, (this.used.get(key) ?? 0) + n);
+    return true;
+  }
+
+  /** Seconds until the window ends. */
+  get wait(): number {
+    return Math.max(1, Math.ceil((this.start + this.ms - Date.now()) / 1000));
+  }
+}
+
+/** One IPv6 customer usually has a whole /64, so that counts as one visitor. */
+export function visitor(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  if (mapped) return mapped;
+  const plain = ip.split("%")[0]!;
+  if (isIP(plain) !== 6) return isIP(plain) === 4 ? plain : "unknown";
+  const [head = "", tail] = plain.split("::");
+  const front = head ? head.split(":") : [];
+  const back = tail ? tail.split(":") : [];
+  const words = tail === undefined ? front : [...front, ...Array<string>(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
+  return `${words.slice(0, 4).map((w) => parseInt(w, 16).toString(16)).join(":")}::/64`;
+}

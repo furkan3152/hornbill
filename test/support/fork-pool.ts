@@ -7,10 +7,10 @@
  */
 import { type IncomingMessage, createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { PoseidonHashService, RELAY_SWAP_ROUTING_ABI, type RelayerChainDetails } from "@0xbow/privacy-pools-v2-sdk";
+import { PAYOUT_ROUTING_ABI, PoseidonHashService, RELAY_SWAP_ROUTING_ABI, type RelayerChainDetails } from "@0xbow/privacy-pools-v2-sdk";
 import { LeanIMT } from "@zk-kit/lean-imt";
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, keccak256, numberToHex, parseAbi, parseEther, toHex } from "viem";
-import { ASP_URL, CHAIN_ID, POOL, RELAYER_URL } from "../../src/core/config.ts";
+import { ASP_URL, CHAIN_ID, POOL, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_URL } from "../../src/core/config.ts";
 import { fetchRelayerDetails } from "../../src/core/pool.ts";
 import { type Client, mined } from "./anvil.ts";
 
@@ -62,9 +62,10 @@ export class ForkServices {
   }
 
   private async handle(url: string, body: string): Promise<unknown> {
-    if (url.startsWith("/rpc")) return this.rpc(body);
+    if (url.startsWith("/rpc") || url.startsWith("/api/rpc")) return this.rpc(body);
     if (url.startsWith("/relayer/")) {
       if (url.endsWith("/relay-swap")) return { txHash: await this.relaySwap(JSON.parse(body)) };
+      if (url.endsWith("/withdrawal")) return { txHash: await this.relayWithdrawal(JSON.parse(body)) };
       const r = await fetch(RELAYER_URL + url.slice("/relayer".length), body ? { method: "POST", headers: { "content-type": "application/json" }, body } : {});
       if (!r.ok) throw new Error(`relayer ${r.status}: ${await r.text()}`);
       return r.json();
@@ -79,16 +80,48 @@ export class ForkServices {
     return live;
   }
 
-  /** The public RPC refuses log queries on old blocks, and the app has no need of them. */
+  /**
+   * The public RPC refuses log queries on old blocks. The pool's list of
+   * accounts is served from the index's copy, as a node with full history would
+   * from the chain; every other old query is answered as empty.
+   */
   private async rpc(body: string) {
     const json = JSON.parse(body);
-    const first = this.forkBlock + 1n;
-    for (const r of Array.isArray(json) ? json : [json]) {
-      if (r.method !== "eth_getLogs") continue;
-      for (const k of ["fromBlock", "toBlock"]) if (r.params[0][k]?.startsWith("0x") && BigInt(r.params[0][k]) < first) r.params[0][k] = numberToHex(first);
+    if (json.method === "eth_getLogs") {
+      const q = json.params[0];
+      const first = this.forkBlock + 1n;
+      if (q.fromBlock?.startsWith("0x") && BigInt(q.fromBlock) < first) {
+        const old = q.address.toLowerCase() === POOL.keystore.toLowerCase() ? await this.oldAccounts(BigInt(q.fromBlock), q.toBlock.startsWith("0x") ? BigInt(q.toBlock) : this.forkBlock, q.topics) : [];
+        if (q.toBlock.startsWith("0x") && BigInt(q.toBlock) < first) return { jsonrpc: "2.0", id: json.id, result: old };
+        q.fromBlock = numberToHex(first);
+        const now = await this.toAnvil(json);
+        return { ...now, result: [...old, ...now.result] };
+      }
     }
-    const res = await fetch(this.anvil, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(json) });
-    return res.json();
+    return this.toAnvil(json);
+  }
+
+  private async toAnvil(json: unknown) {
+    return (await fetch(this.anvil, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(json) })).json() as Promise<any>;
+  }
+
+  private accounts: Promise<any[]> | null = null;
+  private async oldAccounts(from: bigint, to: bigint, topics: Hex[][]) {
+    const inserted = keccak256(toHex("LeafInserted(uint256,uint256,uint256)"));
+    if (!topics?.flat().includes(inserted)) return [];
+    this.accounts ??= getJson(`${ASP_URL}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`).then((s) => s.keystoreLeaves);
+    const rows = (await this.accounts).filter((r) => BigInt(r.blockNumber) >= from && BigInt(r.blockNumber) <= to && BigInt(r.blockNumber) <= this.forkBlock);
+    return rows.map((r, i) => ({
+      address: POOL.keystore,
+      topics: [inserted],
+      data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }, { type: "uint256" }], [BigInt(r.leaf), BigInt(r.root), BigInt(r.leafIndex)]),
+      blockNumber: numberToHex(BigInt(r.blockNumber)),
+      blockHash: keccak256(numberToHex(BigInt(r.blockNumber))),
+      transactionHash: keccak256(numberToHex(BigInt(r.leaf))),
+      transactionIndex: "0x0",
+      logIndex: numberToHex(i),
+      removed: false,
+    }));
   }
 
   /** Approves a deposit made on the fork and publishes the new root, as the ASP's postman would. */
@@ -108,23 +141,46 @@ export class ForkServices {
     if (r.status !== "success") throw new Error("updateASPRoot reverted");
   }
 
-  private async relaySwap(p: any) {
+  /** The relayer's own account, which sends what it relays. */
+  private async relayer(): Promise<Address> {
     const from = this.details.relayerAddress as Address;
     await this.client.impersonateAccount({ address: from });
     await this.client.setBalance({ address: from, value: parseEther("1") });
-    const { pi_a, pi_b, pi_c, publicSignals: sig } = p.proof;
-    const n = p.inputNullifierNumber as number;
-    const m = p.outputCommitmentNumber as number;
-    // PoolVault groups the signals as [nullifiers, commitments, then one group per remaining signal]; Groth16 on BN254 swaps each G2 pair.
-    const proof = [pi_a.slice(0, 2), [[pi_b[0][1], pi_b[0][0]], [pi_b[1][1], pi_b[1][0]]], pi_c.slice(0, 2), [sig.slice(0, n), sig.slice(n, n + m), ...sig.slice(n + m).map((x: Hex) => [x])].map((g) => g.map(BigInt))];
+    return from;
+  }
+
+  private async relaySwap(p: any) {
     return this.client.writeContract({
-      account: from,
+      account: await this.relayer(),
       address: POOL.relaySwaps,
       abi: parseAbi(["function executeUnwrapped((uint256[2],uint256[2][2],uint256[2],uint256[][]),(address,bytes),(bytes32,bytes)[],address)"]),
       functionName: "executeUnwrapped",
-      args: [proof as never, [POOL.relaySwaps, p.signedSwapCommitment.data], p.noteData.map((x: any) => [x.hint, x.data]), this.details.yield![0]!.zap as Address],
+      args: [proofArgs(p), [POOL.relaySwaps, p.signedSwapCommitment.data], p.noteData.map((x: any) => [x.hint, x.data]), PP_USDT_ZAP],
       value: (decodeAbiParameters(RELAY_SWAP_ROUTING_ABI, p.signedSwapCommitment.data)[0] as { nativeGas: bigint }).nativeGas,
       gas: 8_000_000n,
     } as never);
   }
+
+  /** A withdrawal of yield shares: the router redeems them and pays the recipient in USDT. */
+  private async relayWithdrawal(p: any) {
+    if (p.processorAddress.toLowerCase() !== PP_USDT_ROUTER.toLowerCase()) throw new Error(`no such processor: ${p.processorAddress}`);
+    return this.client.writeContract({
+      account: await this.relayer(),
+      address: PP_USDT_ROUTER,
+      abi: parseAbi(["function withdrawToUnderlying((uint256[2],uint256[2][2],uint256[2],uint256[][]),(address,bytes),(bytes32,bytes)[],uint256) payable returns (uint256,uint256)"]),
+      functionName: "withdrawToUnderlying",
+      args: [proofArgs(p), [PP_USDT_ROUTER, p.signedFeeCommitment.data], p.noteData.map((x: any) => [x.hint, x.data]), BigInt(p.minUnderlyingOut)],
+      value: (decodeAbiParameters(PAYOUT_ROUTING_ABI, p.signedFeeCommitment.data)[0] as { nativeGas: bigint }).nativeGas,
+      gas: 8_000_000n,
+    } as never);
+  }
+}
+
+/** PoolVault groups the signals as [nullifiers, commitments, then one group per remaining signal]; Groth16 on BN254 swaps each G2 pair. */
+function proofArgs(p: any) {
+  const { pi_a, pi_b, pi_c, publicSignals: sig } = p.proof;
+  const n = p.inputNullifierNumber as number;
+  const m = p.outputCommitmentNumber as number;
+  const ints = (l: Hex[]) => l.map(BigInt);
+  return [ints(pi_a.slice(0, 2)), [ints([pi_b[0][1], pi_b[0][0]]), ints([pi_b[1][1], pi_b[1][0]])], ints(pi_c.slice(0, 2)), [sig.slice(0, n), sig.slice(n, n + m), ...sig.slice(n + m).map((x: Hex) => [x])].map(ints)];
 }

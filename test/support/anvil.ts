@@ -42,10 +42,11 @@ export async function mined(client: Client, hash: Hex) {
   throw new Error(`${hash} was not mined in 30 seconds`);
 }
 
-export async function deployFactory(client: Client): Promise<Address> {
-  const artifact = JSON.parse(readFileSync("contracts/out/VaultFactory.sol/VaultFactory.json", "utf8")) as { abi: Abi; bytecode: { object: Hex } };
-  const hash = await client.deployContract({ abi: artifact.abi, bytecode: artifact.bytecode.object, args: [] });
+export async function deployTestContract(client: Client, file: string, name: string, args: unknown[] = []): Promise<Address> {
+  const artifact = JSON.parse(readFileSync(`contracts/out/${file}.sol/${name}.json`, "utf8")) as { abi: Abi; bytecode: { object: Hex } };
+  const hash = await client.deployContract({ abi: artifact.abi, bytecode: artifact.bytecode.object, args });
   const receipt = await mined(client, hash);
-  if (!receipt.contractAddress) throw new Error("factory not deployed");
+  if (!receipt.contractAddress) throw new Error(`${name} not deployed`);
   return receipt.contractAddress;
 }
+export const deployFactory = (client: Client) => deployTestContract(client, "NestFactory", "NestFactory");

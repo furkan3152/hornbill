@@ -1,39 +1,59 @@
 import { useState } from "react";
-import { type VaultFile, openSeed, takeLeaf } from "../core/backup.ts";
-import { CHAIN_ID, SGOV } from "../core/config.ts";
-import { type Exit, sellBonds, sendBonds, sendByCourier } from "../core/exit.ts";
-import { sharesToUsdt, takeOutInPublic } from "../core/flows.ts";
-import { LmsKey } from "../core/lms.ts";
-import { signCalls, vaultAbi } from "../core/vault.ts";
-import { leaves } from "../store.ts";
-import { confirmed, nestChain, tokenBalance } from "../wallet.ts";
-import { type SheetProps, isChange, worth } from "./Account.tsx";
-import { paint } from "./Nest.tsx";
-import { Choices, Sheet, TxLink, amount, parseAddress, short, useAction } from "./bits.tsx";
+import { type Address, parseEther } from "viem";
+import { ASSETS, type AssetId, BUCKETS } from "../core/config.ts";
+import { type Exit, takeOut } from "../core/exit.ts";
+import { type Step, sharesToUsdt, takeOutInPublic } from "../core/flows.ts";
+import { type Offer, offerSend, reach } from "../core/spend.ts";
+import { readRegistration } from "../core/pool.ts";
+import { withLock } from "../store.ts";
+import { chain, nestChain } from "../wallet.ts";
+import { DUST, type Holdings, type SheetProps, inNest, isChange, worth } from "./Account.tsx";
+import { Broken } from "./Broken.tsx";
+import { Destination, FLYING, OfferReview, OpenMove, OpenOrder, Sign, type Signing, assetAmount, inspect } from "./Order.tsx";
+import { type Act, Choices, Sheet, Tabs, amount, short, useAction } from "./bits.tsx";
+
+const HOME: Record<Step, string> = {
+  proof: "Making a proof in this browser",
+  allow: "Confirm in your wallet: allow the pool to turn exactly this back into USDT",
+  deposit: "",
+  leave: "Confirm in your wallet: leave the pool",
+  redeem: "Confirm in your wallet: turn it into USDT",
+};
+type From = "nest" | "mist" | "home";
 
 export function TakeOut(p: SheetProps) {
   const { busy, run, status } = useAction();
+  const act = { busy, run };
   const { ready, waiting, refused } = p.held.notes;
-  const inPool = ready.length + waiting.length + refused.length > 0;
-  const inNest = p.vault !== null && p.held.bonds > 0n;
-  const [from, setFrom] = useState<"nest" | "mist">(inNest ? "nest" : "mist");
+  const { nest, attempt, order, broken } = p.kept;
+  const lost = (w: string) => broken.some((b) => b.what === w);
+  const holds = nest !== null && (inNest(p.held).length > 0 || order !== null || lost("order"));
+  const pays = p.pool.relayer !== null && (ready.length > 0 || attempt?.kind === "send" || lost("move"));
+  const mine = ready.length + waiting.length + refused.length > 0;
+  const tabs = [...(holds ? [["nest", "From the nest"] as const] : []), ...(pays ? [["mist", "Privately"] as const] : []), ...(mine ? [["home", "In public"] as const] : [])];
+  const [pick, setPick] = useState<From | null>(attempt?.kind === "send" && pays ? "mist" : null);
+  const from = tabs.find(([t]) => t === pick)?.[0] ?? tabs[0]?.[0];
   return (
     <Sheet title="Take out" onClose={p.onClose} busy={busy}>
-      {p.held.loose > 10n ** 15n && <Halfway {...p} busy={busy} run={run} />}
-      {inNest && inPool && <Choices legend="From" name="from" options={[{ value: "nest", label: "The nest" }, { value: "mist", label: "The mist" }]} value={from} onChange={setFrom} disabled={busy} />}
-      {inNest && from === "nest" ? <FromNest {...p} vault={p.vault!} busy={busy} run={run} /> : inPool ? <FromMist {...p} busy={busy} run={run} /> : p.held.loose > 10n ** 15n ? null : <p>Nothing to take out yet.{!p.vault && " If you have a nest on another device, open its file under Nest first."}</p>}
+      {p.held.loose > DUST && <Halfway {...p} {...act} />}
+      {tabs.length > 1 && <Tabs options={tabs} value={from!} onChange={setPick} disabled={busy} />}
+      {from === "nest" && lost("order") ? <Broken {...p} {...act} what="order" />
+        : from === "mist" && lost("move") ? <Broken {...p} {...act} what="move" />
+        : from === "nest" ? order ? <OpenOrder {...p} {...act} nest={nest!.nest} order={order} /> : <FromNest {...p} {...act} nest={nest!} />
+        : from === "mist" ? attempt ? <OpenMove {...p} {...act} attempt={attempt} /> : <Pay {...p} {...act} />
+        : from === "home" ? <Home {...p} {...act} />
+        : p.held.loose > DUST ? null : nest && !p.held.nest ? <p>Looking into your nest.</p> : <p>Nothing to take out yet.{!nest && " If you have a nest on another device, open its file under Nest first."}</p>}
+      {p.deep && !busy && <p className="hint deep">Is a deposit missing here?<button className="link" onClick={p.deep}>Search BNB Chain itself</button></p>}
       {status}
     </Sheet>
   );
 }
 
-type Act = Pick<ReturnType<typeof useAction>, "busy" | "run">;
-
 /** A deposit left the pool, but the steps after that were cancelled or failed. */
-function Halfway({ address, held, send, finish, busy, run }: SheetProps & Act) {
+function Halfway({ pool, held, finish, busy, run }: SheetProps & Act) {
   const go = () =>
-    run("Confirm two steps in your wallet", async () => {
-      await sharesToUsdt(held.loose, address, send);
+    run("Reading the price", async (say) => {
+      await sharesToUsdt(pool, held.loose, (s) => say(HOME[s]));
       await finish("back", "The USDT is back in your wallet, in the clearing.");
     });
   return (
@@ -44,73 +64,97 @@ function Halfway({ address, held, send, finish, busy, run }: SheetProps & Act) {
   );
 }
 
-function FromNest({ address, held, vault, finish, busy, run }: SheetProps & Act & { vault: VaultFile }) {
+const sameAs = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
+
+/** `address`: the wallet that put money in, when it is known. */
+export function FromNest(p: Signing & { address?: string; held: Pick<Holdings, "nest" | "prices"> }) {
+  const { address, held, nest, busy, run } = p;
+  const has = inNest(held);
+  const [asset, setAsset] = useState(has[0]?.id);
   const [to, setTo] = useState("");
-  const [as, setAs] = useState<"usdt" | "bonds">("usdt");
-  const [pass, setPass] = useState("");
-  const own = to.trim().toLowerCase() === address.toLowerCase();
-  const go = () =>
-    run("Opening your nest key", async (say) => {
-      const target = parseAddress(to);
-      await paint();
-      const id = Uint8Array.from(vault.id.slice(2).match(/../g)!, (h) => parseInt(h, 16));
-      const seed = await openSeed(vault, pass);
-      await paint();
-      const key = LmsKey.fromSeed(id, seed);
-      seed.fill(0);
-      say(as === "usdt" ? "Finding a buyer" : "Preparing");
-      const all = await tokenBalance(SGOV, vault.vault, nestChain);
-      const exit: Exit = as === "usdt" ? await sellBonds(vault.vault, target, all) : sendBonds(target, all);
-      const deployed = await nestChain.getCode({ address: vault.vault });
-      const next = deployed ? await nestChain.readContract({ address: vault.vault, abi: vaultAbi, functionName: "nextLeaf" }) : 0;
-      const deadline = BigInt(Math.floor(Date.now() / 1000) + 600);
-      const sig = signCalls(key, takeLeaf(leaves, vault.vault, next), vault.vault, CHAIN_ID, exit.calls, deadline);
-      say("Sending it to BNB Chain");
-      const hash = await sendByCourier("/api/courier", { id: vault.id, root: vault.root }, exit, deadline, sig);
-      await confirmed(hash, "BNB Chain rejected it. Your T-bills are still in the nest.");
-      await finish("out", <>Sent to {short(target)}. <TxLink hash={hash}>View the transaction</TxLink></>);
+  const [as, setAs] = useState<"usdt" | "token">("usdt");
+  const [anyway, setAnyway] = useState(false);
+  const [exit, setExit] = useState<{ exit: Exit; to: Address; odd: string | null } | null>(null);
+  /** An address that turned out to have put money into the pool itself. */
+  const [seenIn, setSeenIn] = useState<string | null>(null);
+  const mine = address !== undefined && sameAs(to, address);
+  const own = mine || (seenIn !== null && sameAs(to, seenIn));
+  if (has.length === 0) return <p>This nest is empty.</p>;
+  if (exit) return <Sign {...p} exit={exit.exit} to={exit.to} warn={exit.odd} done={(link) => <>Sent to {short(exit.to)}. {link}</>} onBack={() => setExit(null)} />;
+  const picked = has.find((x) => x.id === asset) ?? has[0]!;
+  const alone = picked.id === "usdt";
+  const look = () =>
+    run("Asking for a price", async () => {
+      const seen = await inspect(to);
+      if (!own && (await readRegistration(nestChain, seen.to))) return setSeenIn(seen.to);
+      setExit({ exit: await takeOut({ client: nestChain, nest: nest.nest, to: seen.to, asset: picked.id, as: alone ? "token" : as }), to: seen.to, odd: seen.odd });
     });
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      <p>Everything in the nest: {amount(held.bonds, 4)} SGOVon.</p>
-      <Choices legend="Arrives as" name="as" options={[{ value: "usdt", label: "USDT" }, { value: "bonds", label: "T-bill token" }]} value={as} onChange={setAs} disabled={busy} />
-      <label>Send to
-        <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" required />
-      </label>
-      {own && <p className="error">This is the wallet you deposited from ({short(address)}). Sending here shows everyone that the nest was yours. Use an address with no link to it.</p>}
-      <label>Nest passphrase
-        <input type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} required />
-      </label>
-      <button className="go" disabled={busy}>Take out</button>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void look(); }}>
+      {has.length > 1 ? <Choices legend="Take out" name="asset" options={has.map((x) => ({ value: x.id, label: assetAmount(x.id, x.n) }))} value={picked.id} onChange={setAsset} disabled={busy} /> : <p>Everything in the nest: {assetAmount(picked.id, picked.n)}.</p>}
+      {held.nest!.usdt > 0n && picked.id !== "usdt" && <p className="hint">The {amount(held.nest!.usdt)} USDT in the nest goes along.</p>}
+      {!alone && <Choices legend="Arrives as" name="as" options={[{ value: "usdt", label: "USDT" }, { value: "token", label: ASSETS[picked.id as AssetId].symbol }]} value={as} onChange={setAs} disabled={busy} />}
+      <Destination to={to} onTo={(v) => { setTo(v); setAnyway(false); }} own={own} whose={mine ? undefined : "This address is registered with the pool, so everyone can see that it puts money in."} anyway={anyway} onAnyway={setAnyway} what={mine ? "Sending here shows everyone, for good, that the nest is yours." : "If it is yours, sending here shows everyone, for good, that the nest is yours too."} disabled={busy} />
+      <button className="go" disabled={busy || (own && !anyway)}>{as === "usdt" && !alone ? "See the price" : "Check it"}</button>
     </form>
   );
 }
 
-function FromMist({ address, pool, held, vault, send, finish, refresh, busy, run }: SheetProps & Act) {
+/** Plain USDT to any address, sent by the relayer. */
+function Pay(p: SheetProps & Act) {
+  const { address, pool, held, busy, run } = p;
+  const most = reach(held.notes.ready);
+  const parts = BUCKETS.filter((b) => parseEther(String(b)) < most).map((b) => parseEther(String(b)));
+  const [shares, setShares] = useState(String(most));
+  const [to, setTo] = useState("");
+  const [anyway, setAnyway] = useState(false);
+  const [offer, setOffer] = useState<{ offer: Offer; odd: string | null } | null>(null);
+  const own = sameAs(to, address);
+  if (offer) return <OfferReview {...p} offer={offer.offer} onOffer={(o) => setOffer(o && { offer: o, odd: offer.odd })} note={offer.odd} />;
+  const look = () =>
+    run(FLYING.quote, async () => {
+      const seen = await inspect(to);
+      setOffer({ offer: await offerSend({ session: pool.session, relayer: pool.relayer!, client: chain, to: seen.to, shares: BigInt(shares) }), odd: seen.odd });
+    });
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void look(); }}>
+      <p>A relayer pays out USDT from the pool. Everyone sees that someone in the pool paid this address. The chain does not say it was you.</p>
+      <Choices legend="Amount" name="pay" options={[...parts.map((s) => ({ value: String(s), label: `${amount(worth(s, held.rate))} USDT` })), { value: String(most), label: `${amount(worth(most, held.rate))} USDT`, note: held.notes.ready.length > 2 ? "your two largest" : "everything cleared" }]} value={shares} onChange={setShares} disabled={busy} />
+      <p className="hint">A fixed amount looks like other people’s. Taking everything can match what you put in.</p>
+      <Destination to={to} onTo={(v) => { setTo(v); setAnyway(false); }} own={own} anyway={anyway} onAnyway={setAnyway} what="Paying out to it privately gains nothing: everyone already knows it uses the pool." disabled={busy} />
+      <button className="go" disabled={busy || (own && !anyway)}>See the fee</button>
+    </form>
+  );
+}
+
+/** Ragequit: always open, never private. */
+function Home({ address, pool, held, kept, finish, refresh, busy, run }: SheetProps & Act) {
   const { ready, waiting, refused } = held.notes;
-  const rows = [...ready.map((n) => ({ ...n, state: "Ready" })), ...waiting.map((n) => ({ ...n, state: "Being checked" })), ...refused.map((n) => ({ ...n, state: "Not accepted" }))];
+  const rows = [...ready.map((n) => ({ ...n, state: "Cleared" })), ...waiting.map((n) => ({ ...n, state: "Being checked" })), ...refused.map((n) => ({ ...n, state: "Not accepted" }))];
   const [pick, setPick] = useState(rows[0]!.commitment);
   const [anyway, setAnyway] = useState(false);
   const note = rows.find((n) => n.commitment === pick) ?? rows[0]!;
   const tells = note.state !== "Being checked" && isChange(note, held.deposits);
   const back = () =>
-    run("Making a proof, then confirm three steps in your wallet", async () => {
-      await takeOutInPublic(pool.session, note.commitment, address, send).catch((e) => {
-        void refresh();
-        throw e;
-      });
-      await finish("back", "The USDT is back in your wallet, in the clearing.");
-    });
+    run("Preparing", (say) =>
+      withLock("deposit", async () => {
+        await takeOutInPublic(pool, note.commitment, (s) => say(HOME[s])).catch((e) => {
+          void refresh();
+          throw e;
+        });
+        await finish("back", "The USDT is back in your wallet, in the clearing.");
+      }),
+    );
   return (
     <>
-      <p>This sends a deposit straight back to your wallet as USDT. It works at any time, but <strong>everyone can see it</strong>.</p>
-      <Choices legend="Deposit" name="deposit" options={rows.map((n) => ({ value: n.commitment, label: `${amount(worth(n.shares, held.rate))} USDT, ${n.state.toLowerCase()}` }))} value={note.commitment} onChange={(c) => { setPick(c); setAnyway(false); }} disabled={busy} />
+      <p>For emergencies, or when the pool says no. It sends a deposit straight back to {short(address)} as USDT, and <strong>everyone can see it</strong>. You confirm up to three steps and pay their fees in BNB.</p>
+      <Choices legend="Deposit" name="deposit" options={rows.map((n) => ({ value: n.commitment, label: `${amount(worth(n.shares, held.rate))} USDT`, note: n.state.toLowerCase() }))} value={note.commitment} onChange={(c) => { setPick(c); setAnyway(false); }} disabled={busy} />
       {tells && (
         <div className="error stack">
-          <p>{held.deposits ? <><strong>This is what was left after you bought T-bills.</strong> Taking it back shows everyone that the nest is yours.</> : <><strong>The pool’s public index did not answer.</strong> If this is what was left after you bought T-bills, taking it back shows everyone that the nest is yours.</>} {vault && "Nesting it, or leaving it to earn interest, does not."}</p>
+          <p>{held.deposits ? <><strong>This is what was left after a purchase or a payment.</strong> Taking it back shows everyone where that one went{kept.nest && ", so your nest too"}.</> : <><strong>The pool’s public index did not answer.</strong> If this was left after a purchase, taking it back shows everyone that the nest is yours.</>} {pool.relayer && note.state === "Cleared" && "Paying it out privately does not."}</p>
           <label className="agree">
             <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} disabled={busy} />
-            <span>I accept that my wallet and my nest will be linked for good.</span>
+            <span>I accept that my wallet and where that money went will be linked for good.</span>
           </label>
         </div>
       )}
