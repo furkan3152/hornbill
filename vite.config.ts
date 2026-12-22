@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { type Connect, type Plugin, defineConfig, loadEnv } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
+import { HEADERS } from "./headers.ts";
 
-/** Serves api/*.ts locally the way the host does in production. */
+/** Serves api/*.ts locally the way server.ts does in production. */
 function api(): Plugin {
   const serve = (use: Connect.Server) => {
     Object.assign(process.env, loadEnv("", import.meta.dirname, ""), { ...process.env });
@@ -20,8 +20,8 @@ function api(): Plugin {
   return { name: "api", configureServer: (s) => serve(s.middlewares), configurePreviewServer: (s) => serve(s.middlewares) };
 }
 
-/** The production headers, so a local preview fails where production would. The fork test adds its own service. */
-const headers = Object.fromEntries((JSON.parse(readFileSync(`${import.meta.dirname}/vercel.json`, "utf8")) as { headers: { headers: { key: string; value: string }[] }[] }).headers[0]!.headers.map((h) => [h.key, h.value]));
+/** The fork test adds its own service. */
+const headers = { ...HEADERS };
 if (process.env.VITE_ASP_URL) headers["Content-Security-Policy"] = headers["Content-Security-Policy"]!.replace("connect-src", `connect-src ${new URL(process.env.VITE_ASP_URL).origin}`);
 
 export default defineConfig({

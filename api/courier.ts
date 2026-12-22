@@ -40,7 +40,7 @@ export async function POST(req: Request): Promise<Response> {
   const secret = process.env.COURIER_KEY;
   const address = factory();
   if (!secret || !address) return no(503, "The courier is not running.");
-  if (!allowed(req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown")) return no(429, "Too many requests. Try again in an hour, or send it from another wallet.");
+  if (!allowed(req.headers.get("x-client-ip") || "unknown")) return no(429, "Too many requests. Try again in an hour, or send it from another wallet.");
   const p = parse(await req.json().catch(() => null));
   if (!p) return no(400, "This is not a vault instruction.");
 

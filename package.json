@@ -5,12 +5,13 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "start": "tsx server.ts",
     "typecheck": "tsc --noEmit",
     "circuits": "tsx scripts/fetch-circuits.ts",
     "compile": "node node_modules/@foundry-rs/forge/bin.mjs build",

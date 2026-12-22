@@ -5,7 +5,6 @@ contracts/cache
 .env
 .env.*
 !.env.example
-.vercel
 public/circuits
 *.log
 test-results

@@ -66,6 +66,8 @@ npm run dev        # http://localhost:5173
 
 The front page works as is. Opening an account needs a BNB Chain RPC that answers log queries: copy `.env.example` to `.env` and set `BSC_RPC_URL`. The fork tests need no key.
 
+`npm run build && npm start` runs the production server ([`server.ts`](server.ts)); [`render.yaml`](render.yaml) describes the same for Render.
+
 ## Check it
 
 ```sh
