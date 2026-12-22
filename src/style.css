@@ -259,7 +259,8 @@ legend { padding: 0; font-weight: 700; margin-bottom: 0.4rem; }
   .leaf { grid-template-columns: 1fr; gap: 1.1rem; align-content: start; min-height: 0; padding-top: 0.6rem; }
   .leaf canvas { width: min(100%, 15.6rem); margin-inline: auto; }
   .words { align-content: start; min-height: 19.5rem; }
-  .tabs button { padding-inline: 0.1rem; }
+  .tabs { gap: 0.2rem; }
+  .tabs button { flex: 1 1 auto; padding-inline: 0.2rem; }
   .guide-tag { top: 0.6rem; right: 0.75rem; }
 }
 @media (min-width: 1100px) and (min-height: 700px) { :root { --f1: 18px; --f2: 33px; } }
