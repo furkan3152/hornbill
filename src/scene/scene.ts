@@ -4,7 +4,7 @@
  * a whole number of device pixels. It draws what it is told and nothing else:
  * one bird in the mist for every few wallets that have deposited.
  */
-import { BIRD, FAR_BIRD, FEET, FLYING, GHOST, HOLLOW, type Ctx, type Nest, P, PEOPLE, PERCHED, R, SEEN, WATCHER, WING_MID, WING_UP, canopy, dz, foliage, frond, hash, hollow, layer, oldTree, perch, platform, sprite } from "./art.ts";
+import { BIRD, FAR_BIRD, FEET, FISH, FLYING, GHOST, HOLLOW, HOURS, type Ctx, type Hour, LIGHT, type Nest, P, PEOPLE, PERCHED, type Pal, R, SEEN, SPECK, SQUAWK, WATCHER, WING_MID, WING_UP, canopy, dz, foliage, frond, hash, hollow, hourNow, layer, lit, oldTree, perch, platform, sprite } from "./art.ts";
 
 export interface SceneState {
   /** Wallets that have deposited into the pool, or null while that is being read. */
@@ -19,25 +19,33 @@ export interface SceneState {
 }
 /** in: clearing to mist. nest: mist to hollow. out: hollow to far away. back: mist to clearing, in plain view. */
 export type Flight = "in" | "nest" | "out" | "back";
+type Way = Flight | "arrive";
 
 interface Pt { x: number; y: number }
-interface Trip { kind: Flight; t0: number; from: Pt; to: Pt; lift: number; ms: number }
+interface Trip { kind: Way; t0: number; from: Pt; to: Pt; lift: number; ms: number }
+interface Bit { x: number; y: number; vx: number; vy: number; fall: number; born: number; life: number; col: string; w: number }
 
 const LAND_ROWS = 135;
 const PORT_COLS = 128;
 const FPS = 24;
 /** Wallets that one bird in the mist stands for. */
 const PER_BIRD = 4;
+/** How far the leaves in front may move to each side. */
+const SWAY = 6;
+const rnd = (n: number) => (Math.random() - 0.5) * 2 * n;
 
 export class Scene {
   private c: Ctx;
   private W = 0;
   private H = 0;
   private back!: HTMLCanvasElement;
+  /** Everything between the sky and the pool. It shifts a little against the sky. */
+  private woods!: HTMLCanvasElement;
   private front!: HTMLCanvasElement;
   private edge!: HTMLCanvasElement;
   private fog: HTMLCanvasElement[] = [];
   private seats: Pt[] = [];
+  private people: Pal[] = PEOPLE;
   private g = 0;
   private hz = 0;
   private pond = { x: 0, w: 0 };
@@ -46,7 +54,23 @@ export class Scene {
   private hole: Pt = { x: 0, y: 0 };
   private trip: Trip | null = null;
   /** The flight that just ended. Its outcome stays in the picture until the app sends the new state. */
-  private landed: Flight | null = null;
+  private landed: Way | null = null;
+  private hour: Hour = hourNow();
+  private tint = LIGHT[this.hour].tint;
+  private sun: Pt = { x: 0, y: 0 };
+  /** Feathers, puffs of mist and crumbs of mud. */
+  private bits: Bit[] = [];
+  /** How far the hollow has been walled up, 0 to 1. */
+  private wall = 0;
+  private hid = false;
+  private route: Flight | null = null;
+  /** Where the pointer is, -1 to 1 from the middle, and the same a little behind. */
+  private look = { x: 0, y: 0, at: -1e9 };
+  private lean = 0;
+  private squawkAt = -1e9;
+  /** The picture before the light changed, while it fades. */
+  private old: { el: HTMLCanvasElement; t0: number } | null = null;
+  private was = 0;
   private seenAt = -1e9;
   private raf = 0;
   private last = 0;
@@ -60,11 +84,18 @@ export class Scene {
     this.ro = new ResizeObserver(() => this.build());
     this.ro.observe(el.parentElement!);
     this.build();
+    addEventListener("pointermove", this.pointed, { passive: true });
     this.raf = requestAnimationFrame(this.tick);
+    if (!this.still.matches) this.start("arrive");
   }
+  private pointed = (e: PointerEvent) => {
+    const r = this.el.getBoundingClientRect();
+    this.look = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: ((e.clientY - r.top) / r.height) * 2 - 1, at: performance.now() };
+  };
   destroy() {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
+    removeEventListener("pointermove", this.pointed);
   }
   set(s: SceneState) {
     this.state = s;
@@ -73,13 +104,56 @@ export class Scene {
   /** Resolves when the bird has landed. */
   fly(kind: Flight): Promise<void> {
     if (this.still.matches) return Promise.resolve();
-    const pool = this.seats[Math.floor(this.seats.length / 2)] ?? { x: this.W / 2, y: this.hz };
+    return new Promise((r) => setTimeout(r, this.start(kind)));
+  }
+  /** Dots along the way a button would send the bird, while the button is under the pointer. */
+  hint(kind: Flight | null) {
+    this.route = kind;
+  }
+  /** Your bird has something to say. Everyone in the clearing hears it. */
+  squawk() {
+    if (this.trip || !this.state.home) return;
+    this.squawkAt = this.seenAt = performance.now();
+    if (!this.still.matches) this.feathers(this.post.x, this.post.y - 14, 3);
+  }
+  /** Moves the light on to the next part of the day. */
+  turn() {
+    const [el, c] = layer(this.W, this.H);
+    c.drawImage(this.el, 0, 0);
+    this.old = this.still.matches ? null : { el, t0: performance.now() };
+    this.hour = HOURS[(HOURS.indexOf(this.hour) + 1) % HOURS.length]!;
+    this.tint = LIGHT[this.hour].tint;
+    this.W = 0;
+    this.build();
+  }
+
+  private way(kind: Way): { from: Pt; to: Pt; lift: number } {
+    const s = this.seats[0] ?? { x: this.W / 2, y: this.hz };
+    const pool = { x: s.x, y: s.y - 4 };
     const home = { x: this.post.x, y: this.post.y - 14 };
     const away = { x: this.W + 30, y: this.H * 0.2 };
-    const [from, to, lift] = { in: [home, pool, 22], nest: [pool, this.hole, 16], out: [this.hole, away, 6], back: [pool, home, 18] }[kind] as [Pt, Pt, number];
-    const ms = 1100 + Math.hypot(to.x - from.x, to.y - from.y) * 13;
-    this.trip = { kind, from, to, lift, ms, t0: performance.now() };
-    return new Promise((r) => setTimeout(r, ms));
+    const [from, to, lift] = ({ in: [home, pool, 22], nest: [pool, this.hole, 16], out: [this.hole, away, 6], back: [pool, home, 18], arrive: [{ x: -34, y: this.H * 0.16 }, home, -6] } as Record<Way, [Pt, Pt, number]>)[kind];
+    return { from, to, lift };
+  }
+  private start(kind: Way) {
+    const w = this.way(kind);
+    const ms = 1100 + Math.hypot(w.to.x - w.from.x, w.to.y - w.from.y) * 13;
+    this.trip = { kind, ...w, ms, t0: performance.now() };
+    if (kind === "in" || kind === "back") this.feathers(w.from.x, w.from.y, 7);
+    if (kind === "nest") this.puff(w.from);
+    return ms;
+  }
+  private bit(b: Omit<Bit, "born">) {
+    if (this.bits.length < 120) this.bits.push({ ...b, born: performance.now() });
+  }
+  private feathers(x: number, y: number, n: number) {
+    for (let i = 0; i < n; i++) this.bit({ x: x + rnd(8), y: y + rnd(6), vx: rnd(14), vy: -10 - Math.random() * 14, fall: 16, life: 1500 + Math.random() * 1200, col: Math.random() < 0.5 ? P.cream : P.blackL, w: 2 });
+  }
+  private puff(at: Pt) {
+    for (let i = 0; i < 16; i++) this.bit({ x: at.x + rnd(7), y: at.y + rnd(5), vx: rnd(26), vy: rnd(12), fall: -3, life: 500 + Math.random() * 700, col: this.lit(Math.random() < 0.5 ? P.mist : P.mistS), w: 2 + Math.floor(Math.random() * 3) });
+  }
+  private lit(hex: string) {
+    return lit(hex, this.tint);
   }
 
   private build() {
@@ -109,9 +183,11 @@ export class Scene {
     const half = tall ? 13 : 15;
     this.hole = { x: trunk - 1, y: g - (tall ? 42 : 36) };
 
-    const [back, b] = layer(W, H);
-    this.sky(b, W, H, hz);
-    canopy(b, W, hz - 14, tall ? 20 : 17, P.far, 3, P.sky4);
+    const [back, sky] = layer(W, H);
+    this.sky(sky, W, H, hz);
+    const [woods, b] = layer(W, H);
+    this.woods = woods;
+    canopy(b, W, hz - 14, tall ? 20 : 17, P.far, 3, "#83bb86");
     this.haze(b, W, hz - 24, 26, P.mistS, 7);
     canopy(b, W, hz - 3, tall ? 14 : 12, P.mid, 11, P.far);
     this.haze(b, W, hz - 9, 16, P.mistS, 9);
@@ -130,30 +206,56 @@ export class Scene {
         if (y % 5 === 3) R(f, P.leaf, trunk + dx + (y % 2 ? 1 : -1), crown + 6 + y, 2, 1);
       }
 
-    const [edge, e] = layer(W, H);
+    // Wider than the picture, because it sways.
+    const [edge, e] = layer(W + SWAY * 2, H);
+    e.translate(SWAY, 0);
     const s = tall ? 30 : 40;
-    for (const [x, y, l, a] of [[-3, H - 2, s, -0.95], [-6, H - 5, s * 0.85, -0.42], [4, H + 4, s * 0.8, -1.35], [W + 3, H - 2, s, Math.PI + 0.95], [W + 6, H - 5, s * 0.85, Math.PI + 0.42], [W - 4, H + 4, s * 0.8, Math.PI + 1.35], [-4, -2, s * 0.95, 0.75], [-6, 4, s * 0.8, 0.3], [6, -5, s * 0.7, 1.2]] as const) frond(e, x, y, Math.round(l), a, P.ink, P.sky1);
+    for (const [x, y, l, a] of [[-3, H - 2, s, -0.95], [-6, H - 5, s * 0.85, -0.42], [4, H + 4, s * 0.8, -1.35], [W + 3, H - 2, s, Math.PI + 0.95], [W + 6, H - 5, s * 0.85, Math.PI + 0.42], [W - 4, H + 4, s * 0.8, Math.PI + 1.35], [-4, -2, s * 0.95, 0.75], [-6, 4, s * 0.8, 0.3], [6, -5, s * 0.7, 1.2]] as const) frond(e, x, y, Math.round(l), a, P.ink, "#11383a");
 
     Object.assign(this, { back, front, edge });
+    this.people = PEOPLE.map((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, this.lit(v)])));
     this.fog = [this.bank(W, tall ? 40 : 28, 31, 2), this.bank(W, tall ? 34 : 24, 57, 3), this.bank(W, 11, 83, 1)];
+    for (const c of [b, f, ...this.fog.map((l) => l.getContext("2d")!)]) {
+      const [r, gr, bl] = this.tint.map((v) => Math.round(v * 255));
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      const { width, height } = c.canvas;
+      const [keep, k] = layer(width, height);
+      k.drawImage(c.canvas, 0, 0);
+      c.globalCompositeOperation = "multiply";
+      c.fillStyle = `rgb(${r} ${gr} ${bl})`;
+      c.fillRect(0, 0, width, height);
+      c.globalCompositeOperation = "destination-in";
+      c.drawImage(keep, 0, 0);
+      c.globalCompositeOperation = "source-over";
+    }
+    for (const [name, at] of [["bird", { x: this.post.x, y: this.post.y - 14 }], ["deck", { x: this.deck.x + (tall ? 13 : 17), y: this.deck.y - 8 }], ["hole", this.hole], ["sun", this.sun]] as const) {
+      root.setProperty(`--${name}-x`, `${at.x * u}px`);
+      root.setProperty(`--${name}-y`, `${at.y * u}px`);
+    }
+    document.documentElement.dataset.hour = this.hour;
     this.draw(performance.now());
   }
 
   private sky(c: Ctx, W: number, H: number, hz: number) {
-    const tones = [P.sky0, P.sky1, P.sky2, P.sky3, P.sky4, P.sky5];
+    const { sky: tones, sun } = LIGHT[this.hour];
     for (let y = 0; y < H; y++) {
       const v = Math.min(0.999, Math.max(0, y / hz) ** 1.25) * (tones.length - 1);
       const i = Math.floor(v);
       const f = (v - i) * 16;
       for (let x = 0; x < W; x++) R(c, dz(x, y, f) ? tones[i + 1]! : tones[i]!, x, y);
     }
-    const sx = Math.round(W * 0.6);
-    const sy = Math.round(hz - 34);
+    // The moon stands clear of the hills and of the words; the sun sets into them.
+    const up = this.hour === "night";
+    const sx = Math.round(W * (up ? 0.17 : 0.6));
+    const sy = Math.round(up ? hz - (W < 160 ? 62 : 58) : hz - 34);
+    this.sun = { x: sx, y: sy };
+    const night = this.hour === "night";
     for (let dy = -22; dy <= 22; dy++)
       for (let dx = -22; dx <= 22; dx++) {
         const d = Math.hypot(dx, dy);
-        if (d < 9.5) R(c, P.sun, sx + dx, sy + dy);
-        else if (d < 22 && dz(sx + dx, sy + dy, Math.round((22 - d) * 0.75))) R(c, P.sky5, sx + dx, sy + dy);
+        const dark = night && Math.hypot(dx - 4, dy + 3) < 8;
+        if (d < 9.5 && !dark) R(c, sun, sx + dx, sy + dy);
+        else if (d < 22 && dz(sx + dx, sy + dy, Math.round((22 - d) * (night ? 0.4 : 0.75)))) R(c, tones[night ? 4 : 5]!, sx + dx, sy + dy);
       }
   }
   /** How misty column x is: nothing over the clearing, everything over the pool. */
@@ -268,17 +370,30 @@ export class Scene {
     if (!this.back) return;
     const { c, W, landed } = this;
     const state: SceneState = landed === "in" ? { ...this.state, home: false, mine: Math.max(1, this.state.mine) } : landed === "nest" ? { ...this.state, nest: "full" } : landed === "back" ? { ...this.state, home: true } : this.state;
-    const t = this.still.matches ? 0 : now / 1000;
+    const calm = this.still.matches;
+    const t = calm ? 0 : now / 1000;
+    const dt = Math.min(0.1, (now - this.was) / 1000);
+    this.was = now;
+    const night = this.hour === "night";
+    this.lean += ((calm ? 0 : this.look.x) - this.lean) * Math.min(1, dt * 4);
+    const slide = Math.round(-this.lean * 2);
+
     c.drawImage(this.back, 0, 0);
+    if (night) this.stars(c, t);
+    this.passing(c, t);
+    c.drawImage(this.woods, 0, 0);
+    if (slide) c.drawImage(this.woods, slide, 0);
     this.drift(c, 0, this.hz - (W < 160 ? 66 : 46), t * 2, state.mist);
 
     const others = Math.min(Math.ceil((state.flock ?? 0) / PER_BIRD), this.seats.length - 3);
-    this.shown = this.still.matches ? others : Math.min(others, this.shown + 0.6);
-    const ghost = GHOST(P.dark, P.near);
-    const mine = GHOST(P.dark, P.bill);
+    this.shown = calm ? others : this.shown > others ? others : Math.min(others, this.shown + 0.3);
+    const ghost = GHOST(this.lit(P.dark), this.lit(P.near));
+    const mine = GHOST(this.lit(P.dark), P.bill);
     const seat = (p: Pt, i: number, pal: typeof ghost) => {
       const hop = hash(i, Math.floor(t * 1.5)) < 0.04 ? 1 : 0;
-      sprite(c, FAR_BIRD, pal, p.x - 3, p.y - 6 - hop, hash(i, Math.floor(t / 7 + hash(i) * 7)) < 0.5);
+      sprite(c, FAR_BIRD, pal, p.x - 3 + slide, p.y - 6 - hop, hash(i, Math.floor(t / 7 + hash(i) * 7)) < 0.5);
+      // At night only the eyes give a bird away.
+      if (night && hash(i, Math.floor(t * 0.7)) > 0.15) R(c, P.billL, p.x + slide, p.y - 5 - hop);
     };
     for (let i = 0; i < Math.floor(this.shown); i++) seat(this.seats[i + 3]!, i, ghost);
     for (let i = 0; i < Math.min(3, state.mine); i++) seat(this.seats[i]!, i + 90, mine);
@@ -286,40 +401,154 @@ export class Scene {
     if (state.mist === 3) this.drift(c, 0, this.hz - (W < 160 ? 50 : 38), t * 2.7 + 77, 3);
     if (state.mine > 0 && this.trip?.kind !== "in") {
       const p = this.seats[0]!;
-      sprite(c, ["yyyyy", ".yyy.", "..y.."], { y: P.bill }, p.x - 2, p.y - 13 + (Math.sin(t * 3) > 0 ? 1 : 0));
+      sprite(c, ["yyyyy", ".yyy.", "..y.."], { y: P.bill }, p.x - 2 + slide, p.y - 13 + (Math.sin(t * 3) > 0 ? 1 : 0));
     }
 
     c.drawImage(this.front, 0, 0);
     this.ripples(c, t);
-    hollow(c, this.hole.x, this.hole.y, state.nest);
-    if (state.nest === "full") this.tenant(c, t);
+    if (!calm) this.fish(c, t);
+    this.hollowed(c, state.nest, dt, calm);
+    if (state.nest === "full" && this.wall === 1) this.tenant(c, t);
     this.drift(c, 2, this.g - 6, t * 5 + 90, 3);
+    if (!calm) this.leaves(c, t);
 
     const trip = this.trip;
+    if (this.route && !trip) this.dots(c, this.route, t);
+    if (state.home && trip?.kind !== "in" && trip?.kind !== "back" && trip?.kind !== "arrive") this.sitting(c, t, now);
     let bird: Pt | null = null;
     if (trip) {
       const k = (now - trip.t0) / trip.ms;
       if (k >= 1) {
         this.trip = null;
         this.landed = trip.kind;
-      }
-      else bird = this.flight(c, trip, k, now);
+        if (trip.kind === "nest") for (let i = 0; i < 14; i++) this.bit({ x: this.hole.x + rnd(8), y: this.hole.y + rnd(9), vx: rnd(10), vy: -8, fall: 70, life: 700 + Math.random() * 500, col: Math.random() < 0.5 ? P.mud : P.mudL, w: 1 });
+        if (trip.kind === "back" || trip.kind === "arrive") {
+          this.feathers(trip.to.x, trip.to.y, 4);
+          this.sitting(c, t, now);
+        }
+      } else bird = this.flight(c, trip, k, now);
     }
-    if (state.home && trip?.kind !== "in" && trip?.kind !== "back") this.sitting(c, t);
     this.watchers(c, t, bird, now);
-    for (let i = 0; i < 7; i++) {
+    this.flying(c, now, dt);
+    for (let i = 0; i < (night ? 22 : 7); i++) {
       const x = (hash(i, 71) * W + Math.sin(t * 0.4 + i * 2) * 9 + W) % W;
       const y = this.g - 6 - hash(i, 72) * 40 + Math.sin(t * 0.7 + i) * 5;
-      if (Math.sin(t * 1.7 + i * 1.9) > -0.2) R(c, P.billL, x, y);
+      const glow = Math.sin(t * 1.7 + i * 1.9);
+      if (glow > -0.2) R(c, P.billL, x, y);
+      if (night && glow > 0.6) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) R(c, "#7f8a4a", x + dx, y + dy);
     }
-    c.drawImage(this.edge, 0, 0);
+    c.drawImage(this.edge, -SWAY + Math.round(Math.max(-1, Math.min(1, this.lean)) * 3 + (calm ? 0 : Math.sin(t * 0.5) * 1.4)), 0);
+
+    if (this.old) {
+      const k = (now - this.old.t0) / 900;
+      if (k >= 1) this.old = null;
+      else {
+        c.globalAlpha = Math.ceil((1 - k) * 6) / 6;
+        c.drawImage(this.old.el, 0, 0);
+        c.globalAlpha = 1;
+      }
+    }
+  }
+
+  private stars(c: Ctx, t: number) {
+    for (let i = 0; i < 70; i++) {
+      const y = hash(i, 202) ** 1.4 * (this.hz - 30);
+      if (Math.hypot(hash(i, 201) * this.W - this.sun.x, y - this.sun.y) < 12) continue;
+      if (hash(i, Math.floor(t * 1.3 + hash(i, 203) * 9)) > 0.12) R(c, i % 7 ? "#8fb0c4" : P.cream, hash(i, 201) * this.W, y);
+    }
+    const k = (t % 13) / 0.7;
+    if (t > 0 && k < 1) {
+      const n = Math.floor(t / 13);
+      const x = this.W * (0.1 + hash(n, 204) * 0.5) + k * 46;
+      const y = 4 + hash(n, 205) * 20 + k * 16;
+      for (let i = 0; i < 9; i++) if (i < 4 || i & 1) R(c, i < 2 ? P.cream : "#8fb0c4", x - i * 2, y - i * 0.7);
+    }
+  }
+  /** Now and then a flock crosses the sky, on its way somewhere else. */
+  private passing(c: Ctx, t: number) {
+    const k = (t % 34) / 15;
+    if (t === 0 || k > 1) return;
+    const n = Math.floor(t / 34);
+    const x = (hash(n, 9) < 0.5 ? k : 1 - k) * (this.W + 60) - 30;
+    const back = hash(n, 9) >= 0.5 ? 1 : -1;
+    for (let i = 0; i < 7; i++) {
+      const arm = Math.ceil(i / 2);
+      sprite(c, SPECK[Math.floor(t * 4 + i * 0.6) & 1]!, { k: this.lit(P.near) }, x + back * arm * 8, this.hz * 0.46 + (i & 1 ? arm : -arm) * 4 + Math.sin(t + i) * 1.5);
+    }
+  }
+  private fish(c: Ctx, t: number) {
+    const k = (t % 8.5) / 1.1;
+    const n = Math.floor(t / 8.5);
+    const { x, w } = this.pond;
+    const x0 = x + w * (0.25 + hash(n, 31) * 0.35);
+    const y0 = this.g + 6;
+    if (k < 1) sprite(c, FISH, { s: this.lit("#e08a3c"), S: this.lit(P.billL), k: P.ink }, x0 + k * 18 - 3, y0 - Math.sin(k * Math.PI) * 17 - 3, true, k > 0.5);
+    for (const [at, px] of [[0, x0], [1, x0 + 18]] as const) {
+      const r = (k - at) * 1.6;
+      if (r > 0 && r < 1.6) for (const side of [-1, 1]) R(c, this.lit(P.waterL), px + side * (1 + r * 7) - 1, y0, 3, 1);
+      if (r > 0 && r < 0.35) for (const dx of [-2, 0, 2]) R(c, this.lit(P.cream), px + dx, y0 - 2 - (dx ? 0 : 2));
+    }
+  }
+  private leaves(c: Ctx, t: number) {
+    for (let i = 0; i < 5; i++) {
+      const long = 9 + hash(i, 41) * 6;
+      const k = (t / long + hash(i, 42)) % 1;
+      const n = Math.floor(t / long + hash(i, 42));
+      const top = this.hole.y - 40;
+      const x = this.hole.x - 46 + hash(i, n + 43) * 70 - k * 22 + Math.sin(t * 1.6 + i * 2) * 5;
+      const wide = Math.sin(t * 3 + i) > 0;
+      R(c, this.lit(i & 1 ? P.leafL : P.leaf), x, top + k * (this.g + 4 - top), wide ? 3 : 2, wide ? 1 : 2);
+    }
+  }
+  private hollowed(c: Ctx, nest: SceneState["nest"], dt: number, calm: boolean) {
+    const { x, y } = this.hole;
+    this.wall = nest === "bare" ? 0 : calm ? 1 : Math.min(1, this.wall + dt / 1.6);
+    hollow(c, x, y, "bare", this.tint);
+    if (nest === "bare") return;
+    const rows = Math.round(this.wall * 26);
+    c.save();
+    c.beginPath();
+    c.rect(x - 11, y + 13 - rows, 23, rows);
+    c.clip();
+    hollow(c, x, y, nest, this.tint);
+    c.restore();
+  }
+  private dots(c: Ctx, kind: Flight, t: number) {
+    const w = this.way(kind);
+    const n = Math.max(6, Math.round(Math.hypot(w.to.x - w.from.x, w.to.y - w.from.y) / 7));
+    for (let i = 0; i <= n; i++) {
+      const at = along(w, (i + (t * 2.4) % 1) / (n + 1));
+      R(c, P.ink, at.x - 1, at.y, 3, 3);
+      R(c, P.bill, at.x - 1, at.y - 1, 2, 2);
+    }
+    if (kind === "out") return;
+    const r = 9 + (Math.sin(t * 5) > 0 ? 1 : 0);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      R(c, P.billL, w.to.x + sx * r - (sx > 0 ? 3 : 0), w.to.y + sy * r, 4, 1);
+      R(c, P.billL, w.to.x + sx * r, w.to.y + sy * r - (sy > 0 ? 3 : 0), 1, 4);
+    }
+  }
+  private flying(c: Ctx, now: number, dt: number) {
+    this.bits = this.bits.filter((b) => now - b.born < b.life);
+    for (const b of this.bits) {
+      b.vy += b.fall * dt;
+      b.vx *= 1 - dt * 1.2;
+      b.x += (b.vx + (b.w === 2 && b.fall > 0 ? Math.sin((now - b.born) / 160) * 9 : 0)) * dt;
+      b.y += Math.min(b.vy, b.fall === 16 ? 9 : 90) * dt;
+      R(c, b.col, b.x, b.y, b.w, 1);
+    }
   }
 
   private ripples(c: Ctx, t: number) {
     const { x, w } = this.pond;
     for (let i = 0; i < 5; i++) {
       const k = (t * 0.25 + hash(i, 5)) % 1;
-      R(c, P.cream, x + w * (0.2 + hash(i, 6 + Math.floor(t * 0.25 + hash(i, 5))) * 0.6) - k * 4, this.g + 5 + i, Math.round(2 + k * 7), 1);
+      R(c, this.lit(P.cream), x + w * (0.2 + hash(i, 6 + Math.floor(t * 0.25 + hash(i, 5))) * 0.6) - k * 4, this.g + 5 + i, Math.round(2 + k * 7), 1);
+    }
+    // The sun, or the moon, broken up on the water.
+    for (let i = 0; i < 8; i++) {
+      const wide = 2 + Math.round((Math.sin(t * 2 + i * 1.7) + 1) * 3);
+      if (this.sun.x > x && this.sun.x < x + w) R(c, LIGHT[this.hour].sun, this.sun.x - wide / 2 + Math.sin(t + i * 2.1) * 2, this.g + 1 + i, i & 1 ? wide : Math.max(1, wide - 3), 1);
     }
   }
   /** Somebody is home: a bill tip in the slit, and light behind it. */
@@ -334,22 +563,35 @@ export class Scene {
       if (k < 0.7) R(c, P.billL, x + Math.round(Math.sin(i * 2.4) * (HOLLOW.w / 2 + 1)), y - 6 - k * 12);
     }
   }
-  private sitting(c: Ctx, t: number) {
-    const bob = Math.sin(t * 1.6) > 0.55 ? 1 : 0;
-    const back = hash(3, Math.floor(t / 4)) < 0.3;
+  private sitting(c: Ctx, t: number, now: number) {
+    const cry = now - this.squawkAt;
+    const loud = cry < 900;
+    const hop = loud && !this.still.matches ? Math.round(Math.abs(Math.sin((cry / 900) * Math.PI * 3)) * 3) : 0;
+    const bob = !loud && Math.sin(t * 1.6) > 0.55 ? 1 : 0;
+    // It watches the pointer while that moves, and looks around by itself otherwise.
+    const back = now - this.look.at < 4000 ? (this.look.x + 1) / 2 < this.post.x / this.W : hash(3, Math.floor(t / 4)) < 0.3;
     const x = this.post.x - (back ? 17 : 10);
-    const y = this.post.y - FEET;
-    sprite(c, PERCHED.slice(0, 14), BIRD, x, y + bob, back);
-    sprite(c, PERCHED.slice(14), BIRD, back ? x : x, y + 14, back);
-    if (hash(4, Math.floor(t * 5)) < 0.04) R(c, P.black, x + (back ? 17 : 9), y + 5 + bob, 2, 1);
+    const y = this.post.y - FEET - hop;
+    if (loud) {
+      sprite(c, SQUAWK, BIRD, x, y, back);
+      sprite(c, PERCHED.slice(12, 14), BIRD, x, y + 12, back);
+      const ring = Math.floor(cry / 110) % 4;
+      for (let i = 0; i <= ring; i++) for (let a = -2; a <= 2; a++) R(c, P.cream, x + (back ? -4 - i * 4 + Math.abs(a) : 30 + i * 4 - Math.abs(a)), y + 6 + a * (2 + i), 1, 2);
+    } else sprite(c, PERCHED.slice(0, 14), BIRD, x, y + bob, back);
+    sprite(c, PERCHED.slice(14), BIRD, x, y + 14, back);
+    if (!loud && hash(4, Math.floor(t * 5)) < 0.04) R(c, P.black, x + (back ? 17 : 9), y + 5 + bob, 2, 1);
   }
   private flight(c: Ctx, trip: Trip, k: number, now: number): Pt {
     const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-    const at = { x: trip.from.x + (trip.to.x - trip.from.x) * e, y: trip.from.y + (trip.to.y - trip.from.y) * e - Math.sin(e * Math.PI) * trip.lift };
+    const at = along(trip, e);
     const left = trip.to.x < trip.from.x;
     // In the mist a bird is only a shape: colours go when it enters and come back when it leaves.
     const misty = trip.kind === "in" ? e > 0.72 : trip.kind === "nest" || trip.kind === "back" ? e < 0.28 : false;
-    const pal = misty ? GHOST(P.near, P.mid) : BIRD;
+    if (misty !== this.hid) {
+      this.hid = misty;
+      if (trip.kind !== "nest" || !misty) this.puff(at);
+    }
+    const pal = misty ? GHOST(this.lit(P.near), this.lit(P.mid)) : BIRD;
     const x = Math.round(at.x - 16);
     const y = Math.round(at.y - 4);
     sprite(c, FLYING, pal, x, y, left);
@@ -361,15 +603,31 @@ export class Scene {
     return at;
   }
   private watchers(c: Ctx, t: number, bird: Pt | null, now: number) {
+    const lamp = this.hour === "night";
+    const seen = now - this.look.at < 2500;
     const inMist = bird && bird.x > this.pond.x + 8 && bird.x < this.hole.x - 34;
     if (bird && !inMist) this.seenAt = now;
     const spots = this.W < 160 ? [2, 13] : [3, 18];
     spots.forEach((dx, i) => {
       const x = this.deck.x + dx;
       const y = this.deck.y - WATCHER.length;
-      const flip = bird ? bird.x < x : hash(i, Math.floor(t / 5 + i * 0.5)) < 0.22;
-      sprite(c, WATCHER, PEOPLE[i]!, x, y, flip);
+      const flip = bird ? bird.x < x : seen ? (this.look.x + 1) * (this.W / 2) < x + 5 : hash(i, Math.floor(t / 5 + i * 0.5)) < 0.22;
+      sprite(c, WATCHER, this.people[i]!, x, y, flip);
+      // Glass catches the light now and then.
+      if (hash(i, Math.floor(t * 2)) < 0.12) R(c, P.cream, x + (flip ? 1 : 9), y + 4);
       if (now - this.seenAt < 500) sprite(c, SEEN, { y: P.bill }, x + 3, y - 7 - (Math.floor(t * 6) & 1));
     });
+    if (!lamp) return;
+    const lx = this.deck.x + (this.W < 160 ? 24 : 31);
+    const ly = this.deck.y + 6;
+    const wide = 9 + (hash(1, Math.floor(t * 6)) < 0.3 ? 1 : 0);
+    for (let dy = -wide; dy <= wide; dy++) for (let dx = -wide; dx <= wide; dx++) if (dz(lx + dx, ly + dy, Math.round((wide - Math.hypot(dx, dy)) * 1.1))) R(c, "#c98a35", lx + dx, ly + dy);
+    R(c, P.ink, lx - 1, ly - 3, 4, 7);
+    R(c, P.billL, lx, ly - 2, 2, 5);
   }
+}
+
+/** A point on the arc of a flight. */
+function along(w: { from: Pt; to: Pt; lift: number }, e: number): Pt {
+  return { x: w.from.x + (w.to.x - w.from.x) * e, y: w.from.y + (w.to.y - w.from.y) * e - Math.sin(e * Math.PI) * w.lift };
 }

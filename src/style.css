@@ -38,7 +38,6 @@
   -webkit-text-size-adjust: 100%;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
 body { margin: 0; }
 h1, h2, h3, p, ol, ul, dl, dd, fieldset { margin: 0; padding: 0; border: 0; }
 h1, h2, h3, strong, th, dt { font-weight: 700; }
@@ -50,18 +49,16 @@ button, input { font: inherit; }
 button { cursor: pointer; color: inherit; background: none; border: 0; border-radius: 0; }
 button:disabled { cursor: default; }
 :focus-visible { outline: var(--p) solid var(--bill); outline-offset: var(--p); }
-.sheet :focus-visible, .below :focus-visible { outline-color: var(--billD); }
+.sheet :focus-visible { outline-color: var(--billD); }
 .bill { color: var(--bill); }
 
 /* ---------- the forest ---------- */
-.stage { position: relative; height: 100svh; min-height: 30rem; overflow: hidden; background: var(--night); }
+.stage { position: relative; height: 100svh; overflow: hidden; background: var(--night); }
 .stage canvas { position: absolute; inset: 0 auto auto 0; image-rendering: pixelated; }
 .hero { position: absolute; inset: 5svh 0 auto; text-align: center; padding-inline: 1rem; text-shadow: 0 var(--p) 0 var(--ink); }
 .hero h1 { font-size: var(--f4); line-height: 1; letter-spacing: 0.01em; text-shadow: 0 var(--u) 0 var(--ink); }
 .hero .tagline { font-size: var(--f2); line-height: 1.2; margin-block: 0.6rem 0.4rem; text-wrap: balance; }
 .unfinished { width: fit-content; max-width: 34rem; margin-inline: auto; padding: 0.3rem 0.8rem; background: var(--paper); color: var(--text); text-shadow: none; text-wrap: balance; }
-.more { position: absolute; left: 50%; bottom: calc(var(--u) * 21); transform: translateX(-50%); text-decoration: none; background: var(--ink); padding: 0.35rem 0.9rem; white-space: nowrap; }
-.more:hover { color: var(--bill); }
 
 /* A bamboo rail that carries the buttons. */
 .plank { position: absolute; left: 50%; bottom: calc(var(--u) * 3); transform: translateX(-50%); width: min(100% - 1rem, calc(var(--u) * 156)); height: calc(var(--u) * 15); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--p); padding: var(--p); background: var(--bamD); box-shadow: 0 0 0 var(--p) var(--ink), inset 0 var(--p) 0 var(--bam), 0 calc(var(--p) * 3) 0 0 rgb(7 24 26 / 0.45); }
@@ -162,48 +159,103 @@ legend { padding: 0; font-weight: 700; margin-bottom: 0.4rem; }
 .rows > div { display: flex; justify-content: space-between; padding: 0.35rem 0; border-bottom: var(--p) solid var(--paper2); }
 .rows dd { font-weight: 700; }
 
-/* ---------- under the forest ---------- */
-.below { background: var(--night); }
-.below > * { width: min(56rem, 100% - 2rem); margin-inline: auto; padding-block: 2.2rem; }
-.below section + section { border-top: var(--p) dashed var(--moss); }
-.below h2 { margin-bottom: 1.1rem; }
-.below h3 { color: var(--bill); margin-bottom: 0.3rem; }
-.steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.6rem; }
-.below ul { padding-left: 1.2rem; display: grid; gap: 0.6rem; max-width: 46rem; }
-.below li::marker { color: var(--bill); }
-.below table { width: 100%; border-collapse: collapse; text-align: left; }
-.below th, .below td { padding: 0.6rem 1rem 0.6rem 0; vertical-align: top; border-bottom: var(--p) solid var(--deep); }
-.below th { white-space: nowrap; }
-.below thead th { color: var(--mint); font-weight: 400; }
-.below footer { color: var(--mint); padding-bottom: 3rem; }
+/* ---------- the field guide ---------- */
+.book { background: var(--paper); }
+.book .sheet-head { display: none; }
+.book-in { display: grid; gap: 0.9rem; }
+.tabs { display: flex; gap: 0.35rem; margin-inline: -0.2rem; }
+.tabs button { flex: 1; min-width: 0; padding: 0.3rem 0.4rem 0.4rem; background: var(--paper2); font-weight: 700; line-height: 1.1; }
+.tabs button:hover { background: var(--bam); }
+.tabs [aria-current] { background: var(--deep); color: var(--cream); }
+.leaf { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; align-items: center; min-height: 21rem; transform-origin: 50% 50%; animation: turn 0.35s steps(6); }
+.leaf.back { animation-name: turn-back; }
+.leaf canvas { width: 100%; image-rendering: pixelated; background: linear-gradient(#cfe6cf, #f3efc9 80%); box-shadow: 0 0 0 var(--p) var(--text), 0 0 0 calc(var(--p) * 3) #fffdf0, 0 0 0 calc(var(--p) * 4) var(--bamD); }
+.words { display: grid; gap: 0.7rem; align-content: center; }
+.words h3 { font-size: var(--f2); }
+.words ul { padding-left: 1.1rem; display: grid; gap: 0.6rem; }
+.words li::marker { color: var(--billD); }
+.words dl { display: grid; gap: 0.5rem; }
+.words dl > div { padding: 0.4rem 0.7rem 0.5rem; }
+.see { background: #ffe9a3; }
+.not { background: var(--deep); color: var(--cream); }
+@keyframes turn { from { transform: perspective(60rem) rotateY(-70deg); opacity: 0.2; transform-origin: 0 50%; } }
+@keyframes turn-back { from { transform: perspective(60rem) rotateY(70deg); opacity: 0.2; transform-origin: 100% 50%; } }
+
+/* ---------- things that answer ---------- */
+.spot { position: absolute; transform: translate(-50%, -50%); padding: 0; }
+.spot.bird { left: var(--bird-x); top: var(--bird-y); width: calc(var(--u) * 26); height: calc(var(--u) * 34); }
+.spot.sun { left: var(--sun-x); top: var(--sun-y); width: calc(var(--u) * 22); height: calc(var(--u) * 22); }
+.spot.deck { left: var(--deck-x); top: var(--deck-y); width: calc(var(--u) * 30); height: calc(var(--u) * 18); }
+.says span { position: absolute; left: clamp(8.4rem, calc(var(--bird-x) + 4rem), 100% - 8.4rem); top: calc(var(--bird-y) - var(--u) * 19); transform: translate(-50%, -100%); width: max-content; max-width: 15rem; padding: 0.35rem 0.8rem 0.45rem; background: var(--paper); color: var(--text); text-align: center; box-shadow: 0 0 0 var(--p) var(--ink); animation: pop 0.25s steps(4); z-index: 1; }
+.guide-tag { position: absolute; top: 0.9rem; right: 1rem; display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.8rem 0.4rem 0.6rem; background: var(--paper); color: var(--text); font-weight: 700; box-shadow: 0 0 0 var(--p) var(--ink); z-index: 1; }
+.guide-tag:hover { background: var(--bill); }
+.guide-tag i { width: 15px; height: 18px; background: linear-gradient(90deg, var(--billD) 3px, transparent 3px), linear-gradient(var(--deep) 0 0); box-shadow: inset -3px -3px 0 var(--moss); }
+.guide-tag:hover i { animation: nudge 0.4s steps(3) infinite alternate; }
+
+/* ---------- arrivals ---------- */
+.hero h1 span { display: inline-block; animation: drop 0.5s steps(7) both; }
+.hero .tagline, .hero h1 + p + p { animation: show 0.4s steps(4) 0.9s both; }
+.plank { animation: grow 0.45s steps(8) both; }
+.plank button { transition: transform 0.12s steps(2); }
+.plank button:hover { transform: translateY(calc(var(--p) * -1)); }
+.plank button:active { transform: translateY(var(--p)); }
+.sheet { animation: slide 0.28s steps(6); }
+.places > div { animation: pop 0.3s steps(4) both; }
+.places > div:nth-child(2) { animation-delay: 0.1s; }
+.places > div:nth-child(3) { animation-delay: 0.2s; }
+.pages .on { animation: show 0.3s steps(4); }
+@keyframes drop { 0% { transform: translateY(-2.2em); } 70% { transform: translateY(0.12em); } 85% { transform: translateY(-0.06em); } }
+@keyframes show { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; scale: 0.7; } }
+@keyframes grow { from { clip-path: inset(-1rem 50%); } to { clip-path: inset(-1rem -1rem); } }
+@keyframes slide { from { translate: 3rem 0; opacity: 0; } }
+@keyframes rise { from { translate: 0 4rem; opacity: 0; } }
+@keyframes nudge { to { transform: rotate(-12deg); } }
+@media (orientation: landscape) and (min-width: 700px) {
+  .sheet.book { inset: 0; margin: auto; width: min(58rem, 100% - 2.8rem); height: fit-content; animation-name: rise; }
+}
 
 @media (max-width: 699px) {
   :root { --f2: calc(var(--t) * 16.5); --f4: calc(var(--t) * 44); }
-  .hero { inset: 5svh 0 auto; }
+  .hero { inset: max(5svh, 3.6rem) 0 auto; }
+  .sheet.book { max-height: 96svh; }
   .plank { height: calc(var(--u) * 22); width: calc(100% - 1rem); }
-  .more { bottom: calc(var(--u) * 29); }
   .bar { inset: 0.6rem 0.75rem auto; }
   .hud { inset: 3.4rem 0 auto; }
   .places { gap: 0.35rem; }
   .story-nav { gap: 0.5rem; }
   .story-nav button { min-width: 0; padding-inline: 0.8rem; }
-  .steps { grid-template-columns: 1fr; }
-  .below thead { display: none; }
-  .below tr { display: block; padding-block: 0.7rem; border-bottom: var(--p) solid var(--deep); }
-  .below tr th, .below tr td { display: block; border: 0; padding: 0.15rem 0; }
-  .below tbody th { color: var(--bill); }
-  .below td::before { content: attr(data-col) ": "; color: var(--mint); }
+  .leaf { grid-template-columns: 1fr; gap: 1.1rem; align-content: start; min-height: 0; padding-top: 0.6rem; }
+  .leaf canvas { width: min(100%, 15.6rem); margin-inline: auto; }
+  .words { align-content: start; min-height: 19.5rem; }
+  .tabs button { padding-inline: 0.1rem; }
+  .guide-tag { top: 0.6rem; right: 0.75rem; }
 }
 @media (min-width: 1100px) and (min-height: 700px) { :root { --f1: 18px; --f2: 33px; } }
+@media (max-width: 699px) and (max-height: 760px) {
+  .hero { inset: 3rem 0 auto; }
+  .hero .tagline { margin-block: 0.3rem 0.3rem; font-size: calc(var(--t) * 13); }
+  .leaf { gap: 0.8rem; }
+  .leaf canvas { width: 9.4rem; }
+  .words { min-height: 17.5rem; gap: 0.45rem; }
+  .book .sheet-in { padding-block: 0.7rem 0.8rem; }
+  .book-in { gap: 0.6rem; }
+}
 /* A phone on its side: little height, so the words shrink and the numbers go in one row. */
 @media (max-height: 520px) {
   :root { --f4: calc(var(--t) * 33); }
-  .stage { min-height: 20rem; }
-  .more, .hero .tagline + p:not(.unfinished) { display: none; }
+  .hero .tagline + p:not(.unfinished) { display: none; }
+  .leaf { min-height: 0; grid-template-columns: 2fr 3fr; }
+  .words { gap: 0.35rem; }
+  .words h3 { font-size: var(--f1); }
+  .words dl { grid-template-columns: 1fr 1fr; }
+  .sheet.book { max-height: calc(100svh - 1rem); }
+  .book .sheet-in { padding: 0.6rem 1rem 0.8rem; }
+  .book-in { gap: 0.6rem; }
   .story { top: 0.9rem; width: min(52rem, 100% - 1.5rem); padding: 0.6rem 1rem; }
   .story h2 { font-size: var(--f1); }
   .story-nav { margin-top: 0.4rem; }
   .story-nav button { min-height: 2.2rem; padding-block: 0.2rem 0.3rem; }
   .places .who-sees { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

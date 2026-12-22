@@ -26,7 +26,7 @@ export const Name = () => (
 );
 
 /** A panel over the forest: from the side on a wide screen, from below on a phone. It stays open while something runs. */
-export function Sheet({ title, onClose, busy = false, children }: { title: string; onClose: () => void; busy?: boolean; children: ReactNode }) {
+export function Sheet({ title, onClose, busy = false, className = "", children }: { title: string; className?: string; onClose: () => void; busy?: boolean; children: ReactNode }) {
   const el = useRef<HTMLDialogElement>(null);
   const gone = useRef(false);
   const id = useId();
@@ -41,7 +41,7 @@ export function Sheet({ title, onClose, busy = false, children }: { title: strin
   return (
     <dialog
       ref={el}
-      className="sheet"
+      className={`sheet ${className}`}
       aria-labelledby={id}
       onCancel={(e) => {
         if (e.target !== el.current) return;

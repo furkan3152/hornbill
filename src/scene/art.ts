@@ -1,12 +1,5 @@
 /** The forest's pixel art: palette, dither, sprites and still objects. Every shape is code; there are no image files. */
 export const P = {
-  sky0: "#0b2226",
-  sky1: "#11383a",
-  sky2: "#1c574f",
-  sky3: "#3a8468",
-  sky4: "#83bb86",
-  sky5: "#dce9b0",
-  sun: "#fff6cf",
   far: "#5da07a",
   mid: "#2f6f5b",
   near: "#1a4c43",
@@ -156,6 +149,42 @@ export const WING_UP = [
 ];
 export const WING_MID = ["wwkkkkkkkk...", "wwwkkwwwkkkk.", ".wwkkkwwwkkkk", "...kkkkkkkkk."];
 
+/** The bill wide open, over the head of the perched bird. */
+export const SQUAWK = [
+  "...........oyyyyyyy........",
+  "..........oyYYYYYYyyy......",
+  ".........kkyyyyyyyyyyyo....",
+  "........kkkkyyyyyyoooyyo...",
+  ".......kkkkkkyyyoo...ooyo..",
+  ".......kkwrkkorr.......oo..",
+  ".......kkkkkkorr...........",
+  ".......wkkkkkoyyo..........",
+  ".......wwkkkkoyyyyo........",
+  ".......wwwwk..ooyyyyo......",
+  "......wwwww.....ooyyyo.....",
+  "......wwwww.......oooo.....",
+];
+/** A fish, halfway through its jump. */
+export const FISH = ["..ss..s", ".sSSsss", "sksSSs.", ".sSSsss", "..ss..s"];
+/** Birds too far off to be anyone, wings up and wings down. */
+export const SPECK = [["k...k", ".k.k.", "..k.."], [".....", "kk.kk", "..k.."]] as const;
+
+/** The light over the forest. It follows the visitor's own clock; pressing the sun moves it on. */
+export type Hour = "dawn" | "day" | "dusk" | "night";
+export const HOURS: readonly Hour[] = ["dawn", "day", "dusk", "night"];
+/** Sky from top to horizon, and what the light does to everything under it. The top stays dark enough to read on. */
+export const LIGHT: Record<Hour, { sky: readonly string[]; tint: readonly [number, number, number]; sun: string }> = {
+  dawn: { sky: ["#1c2040", "#36305a", "#6f4a70", "#bd6f78", "#eca587", "#fbe0b0"], tint: [1, 0.87, 0.9], sun: "#fff0c9" },
+  day: { sky: ["#0c3a45", "#155662", "#267a78", "#53a489", "#9bcf98", "#e6f1b8"], tint: [1, 1, 1], sun: "#fff6cf" },
+  dusk: { sky: ["#1b1836", "#3d2350", "#77325a", "#bd4f50", "#ea8a4c", "#ffd37f"], tint: [1, 0.8, 0.74], sun: "#ffe08a" },
+  night: { sky: ["#050c1e", "#0a1833", "#12294a", "#1c3f60", "#31607a", "#5f8f98"], tint: [0.46, 0.6, 0.84], sun: "#eef3dc" },
+};
+export const hourNow = (h = new Date().getHours()): Hour => (h < 5 ? "night" : h < 8 ? "dawn" : h < 17 ? "day" : h < 20 ? "dusk" : "night");
+export const lit = (hex: string, [r, g, b]: readonly [number, number, number]) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `#${(((Math.round((n >> 16) * r) << 16) | (Math.round(((n >> 8) & 255) * g) << 8) | Math.round((n & 255) * b)) + 0x1000000).toString(16).slice(1)}`;
+};
+
 /** One bird resting far off, five pixels of body and a bill. */
 export const FAR_BIRD = [
   "...yy...",
@@ -248,16 +277,17 @@ export function oldTree(c: Ctx, x: number, top: number, ground: number, half: nu
 export type Nest = "bare" | "open" | "full";
 export const HOLLOW = { w: 17, h: 23 };
 /** The hollow, centred on (x, y): bare, walled with mud, or walled with someone in it. */
-export function hollow(c: Ctx, x: number, y: number, nest: Nest) {
+export function hollow(c: Ctx, x: number, y: number, nest: Nest, tint: readonly [number, number, number] = [1, 1, 1]) {
+  const T = { mud: lit(P.mud, tint), mudL: lit(P.mudL, tint), barkL: lit(P.barkL, tint), barkD: lit(P.barkD, tint) };
   const rx = HOLLOW.w / 2;
   const ry = HOLLOW.h / 2;
   for (let dy = -12; dy <= 12; dy++)
     for (let dx = -10; dx <= 10; dx++) {
       const d = (dx / rx) ** 2 + (dy / ry) ** 2;
       if (d > 1.45) continue;
-      if (d > 1) R(c, dy < 0 && dx < 3 ? P.mudL : dx < 0 ? P.barkL : P.barkD, x + dx, y + dy);
-      else if (nest === "bare") R(c, d > 0.7 && dy < 0 ? P.barkD : P.ink, x + dx, y + dy);
-      else R(c, hash(dx, dy) < 0.16 ? P.barkL : dz(x + dx, y + dy, 5 - dx - dy) ? P.mudL : P.mud, x + dx, y + dy);
+      if (d > 1) R(c, dy < 0 && dx < 3 ? T.mudL : dx < 0 ? T.barkL : T.barkD, x + dx, y + dy);
+      else if (nest === "bare") R(c, d > 0.7 && dy < 0 ? T.barkD : P.ink, x + dx, y + dy);
+      else R(c, hash(dx, dy) < 0.16 ? T.barkL : dz(x + dx, y + dy, 5 - dx - dy) ? T.mudL : T.mud, x + dx, y + dy);
     }
   if (nest === "bare") return;
   R(c, P.ink, x - 1, y - 7, 3, 14);

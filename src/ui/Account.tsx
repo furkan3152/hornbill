@@ -205,6 +205,7 @@ export function Account({ address, provider, scene, setOwn, onLeave }: Who & { s
   const nestUsd = bare ? 0 : held.bondPrice === null ? null : Number(formatEther(held.bonds)) * held.bondPrice;
   const [line, next] = nextStep(held);
   const props: SheetProps = { address, provider, pool, held, vault, setVault, sent, setSent, refresh, send, onClose: () => setSheet(null), finish };
+  const hint = (f: Flight) => ({ onPointerEnter: () => scene.current?.hint(f), onPointerLeave: () => scene.current?.hint(null), onFocus: () => scene.current?.hint(f), onBlur: () => scene.current?.hint(null) });
   const nestLine = !factory() ? "not open yet" : notes.ready.length > 0 ? `${amount(worth(sum(notes.ready), rate))} USDT ready` : notes.waiting.length > 0 ? "being checked" : "buy T-bills";
   return (
     <>
@@ -228,9 +229,9 @@ export function Account({ address, provider, scene, setOwn, onLeave }: Who & { s
         {trouble && <p className="line" role="alert">The last update failed, so these numbers may be old. <button className="link" onClick={() => void refresh()}>Try again</button></p>}
       </section>
       <nav className="plank" aria-label="Actions">
-        <button className={next === "in" ? "next" : ""} onClick={() => setSheet("in")}>Put in<small>into the mist</small></button>
-        <button className={next === "nest" ? "next" : ""} onClick={() => setSheet("nest")}>Nest<small>{nestLine}</small></button>
-        <button className={next === "out" ? "next" : ""} onClick={() => setSheet("out")}>Take out<small>any time</small></button>
+        <button className={next === "in" ? "next" : ""} {...hint("in")} onClick={() => setSheet("in")}>Put in<small>into the mist</small></button>
+        <button className={next === "nest" ? "next" : ""} {...hint("nest")} onClick={() => setSheet("nest")}>Nest<small>{nestLine}</small></button>
+        <button className={next === "out" ? "next" : ""} {...hint("out")} onClick={() => setSheet("out")}>Take out<small>any time</small></button>
       </nav>
       {sheet === "in" && <PutIn {...props} />}
       {sheet === "nest" && <Nest {...props} />}

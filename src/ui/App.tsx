@@ -1,10 +1,10 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
 import { PP_USDT, factory } from "../core/config.ts";
 import { fetchPublicRecord } from "../core/record.ts";
 import type { Scene, SceneState } from "../scene/scene.ts";
 import { type Provider, type Wallet, connect, findWallets } from "../wallet.ts";
-import { Below } from "./Below.tsx";
+import { Guide } from "./Guide.tsx";
 import { Lookup } from "./Lookup.tsx";
 import { Stage } from "./Stage.tsx";
 import { Story, storyScene } from "./Story.tsx";
@@ -21,7 +21,7 @@ export interface Who {
 
 export function App() {
   const scene = useRef<Scene | null>(null);
-  const [open, setOpen] = useState<"wallets" | "lookup" | "story" | null>(null);
+  const [open, setOpen] = useState<"wallets" | "lookup" | "story" | "guide" | null>(null);
   const [page, setPage] = useState(0);
   const [who, setWho] = useState<Who | null>(null);
   const [own, setOwn] = useState<Omit<SceneState, "flock"> | null>(null);
@@ -44,6 +44,7 @@ export function App() {
   if (who)
     return (
       <Stage state={state} scene={scene}>
+        <Creatures scene={scene} />
         <Suspense fallback={<p className="busy hud-note">Loading</p>}>
           <Account key={who.address} {...who} scene={scene} setOwn={setOwn} onLeave={() => { setWho(null); setOwn(null); }} />
         </Suspense>
@@ -56,12 +57,13 @@ export function App() {
           <Story flock={flock} scene={scene} onPage={setPage} onStart={start} onClose={() => { setOpen(null); setTimeout(() => document.getElementById("watch")?.focus()); }} />
         ) : (
           <>
+            <Creatures scene={scene} onGuide={() => setOpen("guide")} />
             <header className="hero">
-              <h1><Name /></h1>
+              <h1 aria-label="Hornbill">{[..."Hornbill"].map((l, i) => <span key={i} aria-hidden="true" className={i > 3 ? "bill" : ""} style={{ animationDelay: `${0.25 + i * 0.07}s` }}>{l}</span>)}</h1>
               <p className="tagline">Save in US Treasury bills, out of sight.</p>
-              {factory() ? <p>Your wallet sits in the open. Your savings don’t have to.</p> : <p className="unfinished">Not finished: the nest is not on BNB Chain yet. Today you can only put in, earn interest and take back in public.</p>}
+              {factory() ? <p>Your wallet sits in the open. Your savings don’t have to.</p> : <p className="unfinished">Not finished: no nests on BNB Chain yet. For now you can put in, earn interest and take back in public.</p>}
             </header>
-            <a className="more" href="#how">How it works ↓</a>
+            <button className="guide-tag" onClick={() => setOpen("guide")}><i aria-hidden="true" />How it works</button>
             <nav className="plank" aria-label="Start">
               <button className="next" onClick={start}>Start saving</button>
               <button id="watch" onClick={story}>Watch the story</button>
@@ -70,10 +72,31 @@ export function App() {
           </>
         )}
       </Stage>
-      {open !== "story" && <Below />}
+      {open === "guide" && <Guide onClose={() => setOpen(null)} />}
       {open === "lookup" && <Lookup onClose={() => setOpen(null)} />}
-      {open === "wallets" && <Wallets onClose={() => setOpen(null)} onStory={story} onLookup={() => setOpen("lookup")} onPick={(w) => { setWho(w); setOpen(null); scrollTo(0, 0); }} />}
+      {open === "wallets" && <Wallets onClose={() => setOpen(null)} onStory={story} onLookup={() => setOpen("lookup")} onPick={(w) => { setWho(w); setOpen(null); }} />}
     </>
+  );
+}
+
+const CRIES = ["Kraa! Everyone down here heard that.", "In the mist I am only a shape.", "Every new bird makes the mist thicker.", "I wall up my nest and leave one slit."];
+
+/** The parts of the forest that answer when pressed: your bird, the light in the sky, the birdwatchers. */
+function Creatures({ scene, onGuide }: { scene: RefObject<Scene | null>; onGuide?: () => void }) {
+  const [said, setSaid] = useState(-1);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => setOn(false), 3200);
+    return () => clearTimeout(t);
+  }, [on, said]);
+  return (
+    <div className="creatures">
+      <button className="spot sun" aria-label="Change the time of day" title="Change the time of day" onClick={() => scene.current?.turn()} />
+      <button className="spot bird" aria-label="Your bird" onClick={() => { scene.current?.squawk(); setSaid((n) => (n + 1) % CRIES.length); setOn(true); }} />
+      {onGuide && <button className="spot deck" tabIndex={-1} aria-hidden="true" title="The birdwatchers’ notebook" onClick={onGuide} />}
+      <p className="says" role="status">{on && <span key={said}>{CRIES[said]}</span>}</p>
+    </div>
   );
 }
 
