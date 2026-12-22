@@ -63,14 +63,18 @@ export const ASSETS: Record<AssetId, Asset> = {
 };
 export const ASSET_IDS = Object.keys(ASSETS) as AssetId[];
 
-/** Hornbill's own contract. Not on mainnet yet; the fork tests set it. */
-const FACTORY: Address | null = null;
+/** Hornbill's own contract, on BNB Chain since 22 December 2026. The fork tests set another. */
+const FACTORY: Address | null = "0xbCa5414F5A69efbdaf46482a6425105420fDDBd3";
 /** Every factory ever used. A nest built with an old one can always be opened and emptied. */
 const PAST_FACTORIES: readonly Address[] = [];
 const env = (import.meta as { env?: Record<string, string | undefined> }).env;
 export function factory(): Address | null {
   return ((env?.VITE_NEST_FACTORY ?? globalThis.process?.env?.VITE_NEST_FACTORY) as Address | undefined) ?? FACTORY;
 }
+/** Whether everyone may put money in. False until the whole way has been walked with our own. */
+const OPEN = false;
+/** We walk it first, on the page with #test at the end of its address. The way out never asks this. */
+export const isOpen = (): boolean => factory() !== null && (OPEN || !!env?.VITE_NEST_FACTORY || globalThis.location?.hash === "#test");
 export function knownFactory(a: string): boolean {
   return [factory(), ...PAST_FACTORIES].some((f) => f !== null && f.toLowerCase() === a.toLowerCase());
 }

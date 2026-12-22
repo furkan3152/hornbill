@@ -10,7 +10,7 @@ In Hornbill your wallet sits in a **clearing**, where birdwatchers count what yo
 
 A real hornbill walls itself into its nest and leaves a slit. The name also has a bill in it.
 
-**Status: not open yet.** The live page opens accounts but takes no deposits. Everything below runs against a fork of BNB Chain mainnet: real Privacy Pools contracts, real proofs, real relayer quotes and real swap routes, with no real money. Nothing has been audited. Built for the BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
+**Status: not open yet.** The nest contract is on BNB Chain mainnet, and the live page takes no deposits until we have walked the whole way with our own money. So far everything below has run against a fork of BNB Chain mainnet: real Privacy Pools contracts, real proofs, real relayer quotes and real swap routes, with no real money. Nothing has been audited. Built for the BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
 ## Why it needs Privacy Pools
 
@@ -117,12 +117,21 @@ npm run test:browser   # the whole path clicked through in Chromium
 
 The fork tests stand in for two things a fork cannot have: the pool's approval of a brand-new deposit, and the relayer's own transaction, which is sent by impersonating it. Everything else is the live service. The T-bill route needs Ondo's market to be open, normally Sunday evening to Friday evening, New York time.
 
+## Contracts on BNB Chain
+
+| Contract | Address |
+| --- | --- |
+| `NestFactory` | [`0xbCa5414F5A69efbdaf46482a6425105420fDDBd3`](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3) |
+| `Nest`, the code every nest runs | [`0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a`](https://bscscan.com/address/0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a) |
+
+The source of both is [verified on Sourcify](https://repo.sourcify.dev/56/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3) as an exact match. Neither has an owner.
+
 ## What is real, what is not finished
 
 | Part | State |
 | --- | --- |
 | Deposit, note recovery, private purchase, private payout, ragequit | works on a mainnet fork; not yet done with real money |
-| Nest, sale to USDT, swap in the nest, courier | works on a mainnet fork; contract not deployed to mainnet |
+| Nest, sale to USDT, swap in the nest, courier | works on a mainnet fork; contracts on mainnet, not yet used with real money |
 | Flight plans | tested as rules and on a fork; no plan has run for real weeks |
 | "Interest earned" line | reads the live feeds; not yet seen with a real deposit |
 | Real users | none yet |

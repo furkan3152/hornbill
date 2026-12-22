@@ -1,6 +1,6 @@
 import { Component, type ReactNode, type RefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
-import { PP_USDT, factory } from "../core/config.ts";
+import { PP_USDT, isOpen } from "../core/config.ts";
 import { fetchPublicRecord } from "../core/record.ts";
 import type { Scene, SceneState } from "../scene/scene.ts";
 import { type Provider, type Wallet, connect, findWallets, nothingWaits } from "../wallet.ts";
@@ -66,7 +66,7 @@ export function App() {
             <header className="hero">
               <h1 aria-label="Hornbill">{[..."Hornbill"].map((l, i) => <span key={i} aria-hidden="true" className={i > 3 ? "bill" : ""} style={{ animationDelay: `${0.25 + i * 0.07}s` }}>{l}</span>)}</h1>
               <p className="tagline">Private money needs a private place to rest.</p>
-              {factory() ? <p>Save in T-bill tokens, gold or Bitcoin, through Privacy Pools.</p> : <p className="unfinished">Not open yet: we are still testing. Look around, but do not put money in.</p>}
+              {isOpen() ? <p>Save in T-bill tokens, gold or Bitcoin, through Privacy Pools.</p> : <p className="unfinished">Not open yet: we are still testing. Look around, but do not put money in.</p>}
             </header>
             <button className="guide-tag" onClick={() => setOpen("guide")}><i aria-hidden="true" />How it works</button>
             <nav className="plank" aria-label="Start">

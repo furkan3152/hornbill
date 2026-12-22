@@ -2,7 +2,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef
 import { type Address, type Hex, erc20Abi, formatEther, formatUnits, parseEther } from "viem";
 import type { NestFile } from "../core/backup.ts";
 import { type Buy, type PublicDeposit, moveChecks } from "../core/checks.ts";
-import { ASSETS, ASSET_IDS, type AssetId, BUCKETS, type Bucket, POOL, PP_USDT, USDT, factory } from "../core/config.ts";
+import { ASSETS, ASSET_IDS, type AssetId, BUCKETS, type Bucket, POOL, PP_USDT, USDT, factory, isOpen } from "../core/config.ts";
 import { type Balances, type SignedOrder, nestBalances } from "../core/exit.ts";
 import { poolNotes, screened } from "../core/flows.ts";
 import { type Due, type Plan, SHAPES, describe, due, progress } from "../core/plan.ts";
@@ -147,7 +147,7 @@ function nextStep(h: Holdings, k: Kept, planDue: Due | null, pool: Pool): [strin
   if (k.order) return ["Your nest’s last order is still open. It lands, or it runs out within minutes.", "out"];
   if (k.deposit) return ["Your deposit was sent and is not confirmed yet.", null];
   if (!pool.relayer) return mine > 0 ? ["This account was opened to take money home. Take out returns it in public.", "out"] : ["There is nothing of yours in the pool.", null];
-  if (!factory() && mine === 0 && !holds) return ["Hornbill is not open yet. Please do not put money in.", null];
+  if (!isOpen() && mine === 0 && !holds) return ["Hornbill is not open yet. Please do not put money in.", null];
   if (k.planLost) return [describe({ kind: "unreadable" }, { plan: null, now: now(), usdt: null }).line, "nest"];
   if (planDue && planDue.kind !== "done" && planDue.kind !== "ended") {
     const usd = k.plan ? worth(parseEther(String(k.plan.spec.size)), rate) : null;

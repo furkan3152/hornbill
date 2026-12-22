@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type Hex, parseEther } from "viem";
 import { sameAmount } from "../core/checks.ts";
-import { BUCKETS, type Bucket, PP_USDT, USDT, factory } from "../core/config.ts";
+import { BUCKETS, type Bucket, PP_USDT, USDT, isOpen } from "../core/config.ts";
 import { type Step, Unconfirmed, shield, shieldCost } from "../core/flows.ts";
 import { registerKeystore } from "../core/pool.ts";
 import { withLock } from "../store.ts";
@@ -28,7 +28,7 @@ export function PutIn(p: SheetProps) {
   const [most, setMost] = useState<bigint | null>(null);
   const { busy, run, status } = useAction();
   const enough = held.usdt >= needed(shares, held.rate);
-  const closed = !factory() || !pool.relayer;
+  const closed = !isOpen() || !pool.relayer;
 
   const look = () =>
     run("Reading the price", async () => {
@@ -92,7 +92,7 @@ export function PutIn(p: SheetProps) {
     );
   return (
     <Sheet title="Put in" onClose={onClose} busy={busy}>
-      {closed && <p className="notice"><strong>Not open yet.</strong> {pool.relayer ? "Hornbill takes no deposits until its nest is on BNB Chain. Please do not send money here." : "This account was opened only to take money home."}</p>}
+      {closed && <p className="notice"><strong>Not open yet.</strong> {pool.relayer ? "Hornbill takes no deposits until we have tested the whole way with our own money. Please do not send money here." : "This account was opened only to take money home."}</p>}
       <Choices
         legend="Amount"
         name="put"
