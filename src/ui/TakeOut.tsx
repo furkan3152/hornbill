@@ -30,7 +30,7 @@ export function TakeOut(p: SheetProps) {
   const holds = nest !== null && (inNest(p.held).length > 0 || order !== null || lost("order"));
   const pays = p.pool.relayer !== null && (ready.length > 0 || attempt?.kind === "send" || lost("move"));
   const mine = ready.length + waiting.length + refused.length > 0;
-  const tabs = [...(holds ? [["nest", "From the nest"] as const] : []), ...(pays ? [["mist", "Privately"] as const] : []), ...(mine ? [["home", "In public"] as const] : [])];
+  const tabs = [...(holds ? [["nest", "From the vault"] as const] : []), ...(pays ? [["mist", "Privately"] as const] : []), ...(mine ? [["home", "In public"] as const] : [])];
   const [pick, setPick] = useState<From | null>(attempt?.kind === "send" && pays ? "mist" : null);
   const from = tabs.find(([t]) => t === pick)?.[0] ?? tabs[0]?.[0];
   return (
@@ -42,7 +42,7 @@ export function TakeOut(p: SheetProps) {
         : from === "nest" ? order ? <OpenOrder {...p} {...act} nest={nest!.nest} order={order} /> : <FromNest {...p} {...act} nest={nest!} />
         : from === "mist" ? attempt ? <OpenMove {...p} {...act} attempt={attempt} /> : <Pay {...p} {...act} />
         : from === "home" ? <Home {...p} {...act} />
-        : p.held.loose > DUST ? null : nest && !p.held.nest ? <p>Looking into your nest.</p> : <p>Nothing to take out yet.{!nest && " If you have a nest on another device, open its file under Nest first."}</p>}
+        : p.held.loose > DUST ? null : nest && !p.held.nest ? <p>Looking into your vault.</p> : <p>Nothing to take out yet.{!nest && " If you have a vault on another device, open its file under Vault first."}</p>}
       {p.deep && !busy && <p className="hint deep">Is a deposit missing here?<button className="link" onClick={p.deep}>Search BNB Chain itself</button></p>}
       {status}
     </Sheet>
@@ -54,7 +54,7 @@ function Halfway({ pool, held, finish, busy, run }: SheetProps & Act) {
   const go = () =>
     run("Reading the price", async (say) => {
       await sharesToUsdt(pool, held.loose, (s) => say(HOME[s]));
-      await finish("back", "The USDT is back in your wallet, in the clearing.");
+      await finish("back", "The USDT is back in your wallet, where anyone can see it.");
     });
   return (
     <div className="stack notice">
@@ -79,7 +79,7 @@ export function FromNest(p: Signing & { address?: string; held: Pick<Holdings, "
   const [seenIn, setSeenIn] = useState<string | null>(null);
   const mine = address !== undefined && sameAs(to, address);
   const own = mine || (seenIn !== null && sameAs(to, seenIn));
-  if (has.length === 0) return <p>This nest is empty.</p>;
+  if (has.length === 0) return <p>This vault is empty.</p>;
   if (exit) return <Sign {...p} exit={exit.exit} to={exit.to} warn={exit.odd} done={(link) => <>Sent to {short(exit.to)}. {link}</>} onBack={() => setExit(null)} />;
   const picked = has.find((x) => x.id === asset) ?? has[0]!;
   const alone = picked.id === "usdt";
@@ -91,10 +91,10 @@ export function FromNest(p: Signing & { address?: string; held: Pick<Holdings, "
     });
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void look(); }}>
-      {has.length > 1 ? <Choices legend="Take out" name="asset" options={has.map((x) => ({ value: x.id, label: assetAmount(x.id, x.n) }))} value={picked.id} onChange={setAsset} disabled={busy} /> : <p>Everything in the nest: {assetAmount(picked.id, picked.n)}.</p>}
-      {held.nest!.usdt > 0n && picked.id !== "usdt" && <p className="hint">The {amount(held.nest!.usdt)} USDT in the nest goes along.</p>}
+      {has.length > 1 ? <Choices legend="Take out" name="asset" options={has.map((x) => ({ value: x.id, label: assetAmount(x.id, x.n) }))} value={picked.id} onChange={setAsset} disabled={busy} /> : <p>Everything in the vault: {assetAmount(picked.id, picked.n)}.</p>}
+      {held.nest!.usdt > 0n && picked.id !== "usdt" && <p className="hint">The {amount(held.nest!.usdt)} USDT in the vault goes along.</p>}
       {!alone && <Choices legend="Arrives as" name="as" options={[{ value: "usdt", label: "USDT" }, { value: "token", label: ASSETS[picked.id as AssetId].symbol }]} value={as} onChange={setAs} disabled={busy} />}
-      <Destination to={to} onTo={(v) => { setTo(v); setAnyway(false); }} own={own} whose={mine ? undefined : "This address is registered with the pool, so everyone can see that it puts money in."} anyway={anyway} onAnyway={setAnyway} what={mine ? "Sending here shows everyone, for good, that the nest is yours." : "If it is yours, sending here shows everyone, for good, that the nest is yours too."} disabled={busy} />
+      <Destination to={to} onTo={(v) => { setTo(v); setAnyway(false); }} own={own} whose={mine ? undefined : "This address is registered with the pool, so everyone can see that it puts money in."} anyway={anyway} onAnyway={setAnyway} what={mine ? "Sending here shows everyone, for good, that the vault is yours." : "If it is yours, sending here shows everyone, for good, that the vault is yours too."} disabled={busy} />
       <button className="go" disabled={busy || (own && !anyway)}>{as === "usdt" && !alone ? "See the price" : "Check it"}</button>
     </form>
   );
@@ -142,7 +142,7 @@ function Home({ address, pool, held, kept, finish, refresh, busy, run }: SheetPr
           void refresh();
           throw e;
         });
-        await finish("back", "The USDT is back in your wallet, in the clearing.");
+        await finish("back", "The USDT is back in your wallet, where anyone can see it.");
       }),
     );
   return (
@@ -151,7 +151,7 @@ function Home({ address, pool, held, kept, finish, refresh, busy, run }: SheetPr
       <Choices legend="Deposit" name="deposit" options={rows.map((n) => ({ value: n.commitment, label: `${amount(worth(n.shares, held.rate))} USDT`, note: n.state.toLowerCase() }))} value={note.commitment} onChange={(c) => { setPick(c); setAnyway(false); }} disabled={busy} />
       {tells && (
         <div className="error stack">
-          <p>{held.deposits ? <><strong>This is what was left after a purchase or a payment.</strong> Taking it back shows everyone where that one went{kept.nest && ", so your nest too"}.</> : <><strong>The pool’s public index did not answer.</strong> If this was left after a purchase, taking it back shows everyone that the nest is yours.</>} {pool.relayer && note.state === "Cleared" && "Paying it out privately does not."}</p>
+          <p>{held.deposits ? <><strong>This is what was left after a purchase or a payment.</strong> Taking it back shows everyone where that one went{kept.nest && ", so your vault too"}.</> : <><strong>The pool’s public index did not answer.</strong> If this was left after a purchase, taking it back shows everyone that the vault is yours.</>} {pool.relayer && note.state === "Cleared" && "Paying it out privately does not."}</p>
           <label className="agree">
             <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} disabled={busy} />
             <span>I accept that my wallet and where that money went will be linked for good.</span>

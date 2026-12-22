@@ -39,7 +39,7 @@ beforeAll(async () => {
   chain = a.client;
   stops.push(a.stop);
   vi.stubEnv("BSC_RPC_URL", "http://127.0.0.1:8651");
-  const rpc = await import("../api/rpc.ts");
+  const rpc = await import("../server/rpc.ts");
   let visitor = 0;
   const server = createServer(async (req, res) => {
     let body = "";
@@ -65,14 +65,14 @@ beforeAll(async () => {
 }, 40_000);
 afterAll(() => stops.forEach((s) => s()));
 
-let courier: typeof import("../api/courier.ts");
+let courier: typeof import("../server/courier.ts");
 let asked: string[] = [];
 beforeEach(async () => {
   snapshot = await chain.snapshot();
   sgovShares = one;
   asked = [];
   vi.resetModules();
-  courier = await import("../api/courier.ts");
+  courier = await import("../server/courier.ts");
   vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => {
     if (String(u) !== COURIER) return realFetch(u, i);
     asked.push(i?.method ?? "GET");
@@ -165,7 +165,7 @@ it("takes the time from the chain, so a wrong device clock changes nothing", asy
   }
 }, 30_000);
 
-it("tries the calls before it signs, whether the nest is built or not", async () => {
+it("tries the calls before it signs, whether the vault is built or not", async () => {
   const d = device();
   await mint(SGOV, d.nest, 5n * one);
   // The market gives less than agreed.
@@ -219,7 +219,7 @@ it("does not lock anybody in when the node cannot try the calls, and stops when 
   expect(d.used()).toHaveLength(first);
 }, 30_000);
 
-it("without the courier it signs and saves, and any wallet can send the order", async () => {
+it("without our server it signs and saves, and any wallet can send the order", async () => {
   const d = device();
   await mint(SGOV, d.nest, one);
   vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => (String(u) === COURIER ? Promise.reject(new TypeError("down")) : realFetch(u, i)));
@@ -238,7 +238,7 @@ it("without the courier it signs and saves, and any wallet can send the order", 
   expect(await held(SGOV, bob)).toBe(one);
 }, 30_000);
 
-it("only the courier's clear word counts as refused", async () => {
+it("only our server's clear word counts as refused", async () => {
   const d = device();
   await mint(SGOV, d.nest, one);
   const say = (r: () => Response | Promise<Response>) => vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => (String(u) !== COURIER ? realFetch(u, i) : i?.method === "POST" ? r() : Response.json({ open: true })));
@@ -253,7 +253,7 @@ it("only the courier's clear word counts as refused", async () => {
   expect(await again()).not.toHaveProperty("refused");
 }, 30_000);
 
-it("the courier tells the app itself when it sent nothing, and never says to sign again", async () => {
+it("our server tells the app itself when it sent nothing, and never says to sign again", async () => {
   const d = device();
   await mint(SGOV, d.nest, one);
   const signed = signedOf(await d.send(plain(d.nest), { alone: true }));
@@ -263,7 +263,7 @@ it("the courier tells the app itself when it sent nothing, and never says to sig
   await mint(USDT, d.nest, 2n * one);
   const r = await resend({ client, url: COURIER, order: signed, save: () => {} });
   expect(stateOf(r)).toMatchObject({ state: "open", why: expect.stringContaining("would fail"), refused: true });
-  expect(readFileSync("api/courier.ts", "utf8")).not.toMatch(/sign (it )?again|sign a new|new price/i);
+  expect(readFileSync("server/courier.ts", "utf8")).not.toMatch(/sign (it )?again|sign a new|new price/i);
 }, 30_000);
 
 /** An order signed by hand, with a deadline the app would not choose. */

@@ -16,7 +16,7 @@ import { fakeStorage } from "./fixtures/storage.ts";
 const FACTORY: Address = "0x00000000000000000000000000000000000000A1";
 const PASS = "correct horse battery";
 
-describe("nest file", () => {
+describe("vault file", () => {
   let file: NestFile;
   beforeAll(async () => void (file = parseNestFile(JSON.stringify(await createNest(FACTORY, PASS)))), 20_000);
   it("opens with its passphrase and with no other", async () => {
@@ -29,7 +29,7 @@ describe("nest file", () => {
   });
   it("refuses short passphrases and foreign files", async () => {
     await expect(createNest(FACTORY, "short")).rejects.toThrow("at least");
-    for (const t of ["", "null", "{}", '{"app":"hornbill","version":2}']) expect(() => parseNestFile(t)).toThrow("not a Hornbill nest file");
+    for (const t of ["", "null", "{}", '{"app":"hornbill","version":2}']) expect(() => parseNestFile(t)).toThrow("not a Hornbill vault file");
   });
 });
 
@@ -123,9 +123,9 @@ describe("privacy checks", () => {
     expect(run([...crowd.map((d) => ({ ...d, shares: 5000n })), mine]).crowd).toBe("weak");
     expect(run([...crowd.map((d) => ({ ...d, shares: 10n })), mine])).toEqual({ crowd: "weak", gap: "weak", amount: "weak" });
   });
-  it("counts only wallets that could have paid for the earlier buys into this nest too", () => {
+  it("counts only wallets that could have paid for the earlier buys into this vault too", () => {
     const earlier = [{ time: 82 * DAY, shares: 25n }];
-    expect(text([...crowd, mine], { earlier }).crowd).toContain("At most 7 other wallets could have paid for all your buys into this nest");
+    expect(text([...crowd, mine], { earlier }).crowd).toContain("At most 7 other wallets could have paid for all your buys into this vault");
     expect(run([...crowd, mine], { earlier }).crowd).toBe("weak");
     expect(run([...crowd, mine], { earlier: [{ time: 95 * DAY, shares: 26n }] }).crowd).toBe("weak");
   });
@@ -187,7 +187,7 @@ describe("this device's storage", () => {
   afterAll(() => void vi.unstubAllGlobals());
   const keys = () => Array.from({ length: box.length }, (_, i) => box.key(i)!);
 
-  it("keeps every nest, and knows the one in use", () => {
+  it("keeps every vault, and knows the one in use", () => {
     expect([store.nests(), store.activeNest()]).toEqual([[], null]);
     store.addNest(file);
     store.addNest(other);
@@ -198,7 +198,7 @@ describe("this device's storage", () => {
     expect(store.damagedNests()).toEqual([]);
     expect(() => store.setActiveNest(FACTORY)).toThrow("not on this device");
   });
-  it("a new nest does not hide a proven one until its own backup is proven", () => {
+  it("a new vault does not hide a proven one until its own backup is proven", () => {
     store.addNest(file);
     store.markBackupProven(file);
     store.addNest(other);
@@ -207,7 +207,7 @@ describe("this device's storage", () => {
     store.markBackupProven(other);
     expect(store.activeNest()).toEqual(other);
   });
-  it("one damaged nest does not take the others along, and its backup brings it back", () => {
+  it("one damaged vault does not take the others along, and its backup brings it back", () => {
     store.addNest(file);
     store.markBackupProven(file);
     store.addNest(other);
@@ -224,7 +224,7 @@ describe("this device's storage", () => {
     store.addNest(file);
     expect(store.activeNest()).toEqual(file);
   });
-  it("never writes over a nest file, and says so when one is damaged", () => {
+  it("never writes over a vault file, and says so when one is damaged", () => {
     store.addNest(file);
     const again = { ...file, salt: `0x${"00".repeat(16)}` as Hex };
     store.addNest(again);
@@ -326,7 +326,7 @@ describe("this device's storage", () => {
     a.dropUnreadablePlan();
     expect(a.plan.get()).toBeNull();
   });
-  it("keeps one open order per nest", () => {
+  it("keeps one open order per vault", () => {
     const slot = store.openOrder(FACTORY);
     const order: SignedOrder = { factory: FACTORY, nest: FACTORY, leaf: 3, since: "9", id: "0x01", root: "0x02", order: { calls: [{ to: FACTORY, value: "0", data: "0x" }], gains: [{ token: FACTORY, holder: FACTORY, least: "1" }], gas: "1", deadline: "2" }, sig: "0xaa" };
     expect(slot.get()).toBeNull();
@@ -334,7 +334,7 @@ describe("this device's storage", () => {
     slot.save({ ...order, txHash: hash });
     expect(store.openOrder(FACTORY).get()).toEqual({ ...order, txHash: hash });
     expect(() => slot.save({ ...order, sig: "0xbb" })).toThrow("still open");
-    expect(slot.forget).toThrow("may still land");
+    expect(slot.forget).toThrow("may still go through");
     slot.save(null);
     for (const bad of [{ ...order, sig: "aa" }, { ...order, nest: PP_USDT }, { ...order, leaf: -1 }, { ...order, order: { ...order.order, calls: [] } }, { ...order, order: { ...order.order, gas: 1 } }]) expect(() => slot.save(bad as SignedOrder)).toThrow("not sent");
     box.setItem(`hornbill:order:${FACTORY.toLowerCase()}`, "{}");

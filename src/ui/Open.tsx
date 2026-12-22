@@ -49,9 +49,9 @@ export function Open({ address, provider, onOpen, onClose, onNest, deep }: Who &
       {status}
       {stuck && !deep && !busy && (
         <div className="notice stack">
-          <p>Nothing is lost. Buying waits until the pool’s services answer. What is in your nest needs none of them, and deposits can go home in public.</p>
+          <p>Nothing is lost. Buying waits until the pool’s services answer. What is in your vault needs none of them, and deposits can go home in public.</p>
           <div className="pair">
-            <button className="plain" onClick={onNest}>Open my nest</button>
+            <button className="plain" onClick={onNest}>Open my vault</button>
             <button className="plain" disabled={!agreed} onClick={() => void open(true)}>Take deposits home</button>
           </div>
         </div>

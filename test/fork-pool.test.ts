@@ -40,7 +40,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => stops.forEach((s) => s()));
 
-it("USDT in, T-bills in a nest, a new device, everything out again", async () => {
+it("USDT in, T-bills in a vault, a new device, everything out again", async () => {
   const t0 = Date.now();
   const step = (m: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
   const account = privateKeyToAccount(generatePrivateKey());
@@ -90,7 +90,7 @@ it("USDT in, T-bills in a nest, a new device, everything out again", async () =>
   const purse = generatePrivateKey();
   await client.setBalance({ address: privateKeyToAccount(purse).address, value: parseEther("1") });
   Object.assign(process.env, { BSC_RPC_URL: "http://127.0.0.1:8668", COURIER_KEY: purse });
-  const courier = await import("../api/courier.ts");
+  const courier = await import("../server/courier.ts");
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;

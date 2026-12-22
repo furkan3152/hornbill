@@ -77,7 +77,7 @@ const lie = (about: (url: string) => boolean, change: (json: any) => unknown) =>
     return about(String(u)) && r.ok ? Response.json(change(await r.json())) : r;
   });
 
-it.each(ASSET_IDS)("buys %s into a nest", async (asset) => {
+it.each(ASSET_IDS)("buys %s into a vault", async (asset) => {
   const nest = someone();
   const token = ASSETS[asset].address;
   const before = await left();

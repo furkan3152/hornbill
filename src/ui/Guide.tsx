@@ -104,31 +104,31 @@ const PLATES: ((c: Ctx, t: number) => void)[] = [
 const LEAVES = [
   {
     tab: "Why",
-    title: "Why fly through a pool?",
+    title: "Why not just use a new wallet?",
     points: [
-      "A fresh wallet has to be filled from somewhere, and that payment points back to you.",
+      "A new wallet has to be filled from somewhere, and that payment points back to you.",
       "A mixer hides you among stolen money. An exchange knows your name and every amount.",
-      "Privacy Pools screens what comes in, breaks the trail, and leaves the keys with you.",
+      "Privacy Pools screens what comes in, breaks the open link, and leaves the keys with you.",
     ],
   },
   { tab: "Put in", title: "Put in", text: "USDT goes from your wallet into Privacy Pools and earns interest on Aave while it is screened. The pool keeps 20% of that interest.", see: "Your wallet, the amount, the time", not: "What you do with it next" },
-  { tab: "Nest", title: "Nest", text: "One private transaction buys what you save in and delivers it to a new address: your nest. A relayer sends it, so your wallet does not appear.", see: "That someone in the pool bought, how much, and what the nest holds", not: "Who it was. They can guess when few use the pool" },
-  { tab: "Take out", title: "Take out", text: "Sell for USDT or send the token itself, to any address. You sign, a courier delivers, and if too little would arrive, nothing moves.", see: "The nest’s address, how much leaves it, and where it goes", not: "Your first wallet, unless you send it there" },
+  { tab: "Vault", title: "Vault", text: "One private transaction buys what you save in and delivers it to a new address: your vault. A relayer sends it, so your wallet does not appear.", see: "That someone in the pool bought, how much, and what the vault holds", not: "Who it was. They can guess when few use the pool" },
+  { tab: "Take out", title: "Take out", text: "Sell for USDT or send the token itself, to any address. You sign, our server sends it and pays the network fee, and if too little would arrive, nothing moves.", see: "The vault’s address, how much leaves it, and where it goes", not: "Your first wallet, unless you send it there" },
   {
-    tab: "Thin mist",
-    title: "Where the mist is thin",
+    tab: "Limits",
+    title: "When it hides you badly",
     points: [
-      "The pool is young and small. Timing and amounts can give you away, so the app checks both before you nest.",
-      "Everything in one nest belongs to one person, and anyone can see that.",
-      "Our server and the node behind it answer for your wallet and your nest. 0xbow screens the deposit and relays the purchase. Each could link the two by IP address.",
+      "The pool is young and small. Timing and amounts can give you away, so the app checks both before you buy.",
+      "Everything in one vault belongs to one person, and anyone can see that.",
+      "Our server and the node behind it answer for your wallet and your vault. 0xbow screens the deposit and relays the purchase. Each could link the two by IP address.",
     ],
   },
   {
     tab: "Risks",
-    title: "Before you build a nest",
+    title: "Before you build a vault",
     points: [
-      "The nest contract is new and unaudited. Lose its file or passphrase and the money is gone.",
-      "In the pool you also trust Aave and BN254, a proof system now considered weak: a break could let someone take pooled money. A nest does not use it.",
+      "The vault contract is new and unaudited. Lose its file or passphrase and the money is gone.",
+      "In the pool you also trust Aave and BN254, a proof system now considered weak: a break could let someone take pooled money. A vault does not use it.",
       "SGOVon follows a T-bill fund. It is a claim on Ondo, not on the bills, and many countries are shut out. Gold and Bitcoin can fall hard.",
     ],
   },
@@ -166,7 +166,7 @@ export function Guide({ onClose }: { onClose: () => void }) {
   };
   const leaf = LEAVES[n]!;
   return (
-    <Sheet title="Field guide" className="book" onClose={onClose}>
+    <Sheet title="How it works" className="book" onClose={onClose}>
       <div className="book-in" onKeyDown={keys}>
         <nav className="tabs" aria-label="Leaves">
           {LEAVES.map((l, i) => <button key={l.tab} aria-current={i === n ? "page" : undefined} onClick={() => go(i)}>{l.tab}</button>)}
@@ -181,8 +181,8 @@ export function Guide({ onClose }: { onClose: () => void }) {
               <>
                 <p>{leaf.text}</p>
                 <dl>
-                  <div className="see"><dt>Birdwatchers see</dt><dd>{leaf.see}</dd></div>
-                  <div className="not"><dt>They don’t see</dt><dd>{leaf.not}</dd></div>
+                  <div className="see"><dt>Anyone can see</dt><dd>{leaf.see}</dd></div>
+                  <div className="not"><dt>The chain does not show</dt><dd>{leaf.not}</dd></div>
                 </dl>
               </>
             )}
@@ -190,7 +190,7 @@ export function Guide({ onClose }: { onClose: () => void }) {
         </div>
         <div className="story-nav">
           {n === 0 ? <button className="plain" onClick={onClose}>Close</button> : <button className="plain" onClick={() => go(n - 1)}>Back</button>}
-          {n < LEAVES.length - 1 ? <button className="go" onClick={() => go(n + 1)}>Turn the page</button> : <button className="go" onClick={onClose}>Close</button>}
+          {n < LEAVES.length - 1 ? <button className="go" onClick={() => go(n + 1)}>Next</button> : <button className="go" onClick={onClose}>Close</button>}
         </div>
       </div>
     </Sheet>

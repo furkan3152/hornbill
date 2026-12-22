@@ -50,7 +50,7 @@ export function Rescue({ address, onClose }: { address?: Address; onClose: () =>
   const go = (n: NestFile) => {
     setNest(n);
     setInside(null);
-    void run("Looking into the nest", () => look(n));
+    void run("Looking into the vault", () => look(n));
   };
   useEffect(() => void (list.length === 1 && go(list[0]!)), []);
 
@@ -61,7 +61,7 @@ export function Rescue({ address, onClose }: { address?: Address; onClose: () =>
   if (!nest)
     body = (
       <>
-        <p>No wallet and no pool needed: the nest opens with its own file and passphrase.</p>
+        <p>No wallet and no pool needed: the vault opens with its own file and passphrase.</p>
         {list.map((n) => <button key={n.nest} className="go" disabled={busy} onClick={() => go(n)}>Open {short(n.nest)}</button>)}
         <Build {...act} restore onNest={(n) => { setList(nests().filter(backupProven)); go(n); }} />
       </>
@@ -73,7 +73,7 @@ export function Rescue({ address, onClose }: { address?: Address; onClose: () =>
         <p className="error">{lost}</p>
         <label className="agree">
           <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} disabled={busy} />
-          <span>I looked at the nest on BscScan, and my last order was more than 10 minutes ago.</span>
+          <span>I looked at the vault on BscScan, and my last order was more than 10 minutes ago.</span>
         </label>
         <button className="go" disabled={!sure || busy} onClick={() => { openOrder(nest.nest).forget(); go(nest); }}>Forget that order</button>
       </div>
@@ -81,11 +81,11 @@ export function Rescue({ address, onClose }: { address?: Address; onClose: () =>
   else if (order) body = <OpenOrder {...act} address={address} nest={nest.nest} order={order} refresh={refresh} finish={async (_, line) => { setNote(line); await refresh(); }} />;
   else body = <FromNest key={JSON.stringify(inside, (_, v) => (typeof v === "bigint" ? String(v) : v))} {...act} address={address} nest={nest} held={{ nest: inside, prices }} reread={reread} finish={async (_, line) => { setNote(line); await refresh(); }} />;
   return (
-    <Sheet title={nest ? "Your nest" : "Open a nest"} onClose={onClose} busy={busy}>
+    <Sheet title={nest ? "Your vault" : "Open a vault"} onClose={onClose} busy={busy}>
       {note && <p className="notice" role="status">{note}</p>}
       {body}
       {status}
-      {nest && !busy && <p className="hint which">Nest <AddressLink address={nest.nest} /><button className="link" onClick={() => { setNest(null); setNote(null); }}>Another nest</button></p>}
+      {nest && !busy && <p className="hint which">Vault <AddressLink address={nest.nest} /><button className="link" onClick={() => { setNest(null); setNote(null); }}>Another vault</button></p>}
     </Sheet>
   );
 }

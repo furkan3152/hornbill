@@ -56,7 +56,7 @@ export function fly(o: { pool: Pool; store: AccountStore; offer: Offer; flight?:
   const { pool, store, offer } = o;
   return withLock("spend", async () => {
     const open = openMove(store);
-    if (open && !o.retry) throw new Error("The last move out of the pool is still open. Nothing else leaves until it lands.");
+    if (open && !o.retry) throw new Error("The last move out of the pool is still open. Nothing else leaves until it is confirmed.");
     if (o.retry && !open) throw new Error("That move is no longer open. Look at your balances before you go on.");
     const plan = store.plan.get();
     const planned = o.flight ?? (flightOf(plan) ? due(plan!, { now: now(), notes: [], prices: null, median30: {} }) : null);
@@ -112,10 +112,10 @@ export interface News {
   unreadable: Entry[];
 }
 export const ORDER_ENDED: Record<Exclude<Settled["state"], "open">, string> = {
-  done: "Your nest’s order has landed.",
-  failed: "Your nest’s last order did not go through. Nothing moved.",
-  expired: "Your nest’s last order ran out before it was sent. Nothing moved.",
-  settled: "Your nest’s last order has ended. Look at what is in the nest.",
+  done: "Your vault’s order went through.",
+  failed: "Your vault’s last order did not go through. Nothing moved.",
+  expired: "Your vault’s last order ran out before it was sent. Nothing moved.",
+  settled: "Your vault’s last order has ended. Look at what is in the vault.",
 };
 
 /** Throws away an entry that cannot be read, once the user has said so. What it was about may still land. */
@@ -159,10 +159,10 @@ export async function lookAfter({ pool, store, nest }: { pool: Pool; store: Acco
         const state = await settleAttempt({ session: pool.session, client: chain, attempt: a });
         if (state === "done") {
           landed(store, a);
-          news.line = a.kind === "buy" ? "Your last flight has landed in the nest." : "Your last payment has arrived.";
+          news.line = a.kind === "buy" ? "Your last purchase is in the vault." : "Your last payment has arrived.";
         } else if (state === "lost") {
           cancelled(store, a);
-          news.line = "Your last move did not happen. Another tab or device used that money for something else. Look at your balances and your nest.";
+          news.line = "Your last move did not happen. Another tab or device used that money for something else. Look at your balances and your vault.";
         } else if (state === "unspent") {
           // Taken back in public, so the open move can never spend it.
           if (await takenBack(pool.session, a.inputs)) cancelled(store, a);

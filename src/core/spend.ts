@@ -161,7 +161,7 @@ export function checkPurchase(quote: PreparedSwapQuote, want: { nest: Address; a
   const [r] = decodeAbiParameters(RELAY_SWAP_ROUTING_ABI, q.feeCommitment.data) as unknown as [
     Record<"swapTarget" | "approvalAddress" | "outputToken" | "recipient" | "feeRecipient" | "dustRecipient", Address> & Record<"feeAmount" | "minOutputAmount" | "nativeGas" | "swapValue" | "gasSwapMaxInput", bigint> & Record<"gasSwapCalldata" | "swapCalldata", Hex>,
   ];
-  if (!same(r.recipient, want.nest) || !same(r.dustRecipient, want.nest)) throw strange("another receiver than your nest");
+  if (!same(r.recipient, want.nest) || !same(r.dustRecipient, want.nest)) throw strange("another receiver than your vault");
   if (!same(r.outputToken, into)) throw strange("another token than the one asked for");
   if (!same(r.swapTarget, LIFI_DIAMOND) || !same(r.approvalAddress, LIFI_DIAMOND) || !same(quote.swapTarget, LIFI_DIAMOND) || !same(quote.approvalAddress, LIFI_DIAMOND)) throw strange("an unknown swap contract");
   if (r.nativeGas !== 0n || r.swapValue !== 0n || r.gasSwapMaxInput !== 0n || r.gasSwapCalldata !== "0x") throw strange("extra steps nobody asked for");
@@ -479,7 +479,7 @@ export async function settleAttempt({ session, client, attempt }: { session: Evm
  * list would make the crowd look larger than it is.
  */
 export async function boughtInto({ session, client, nest }: { session: EvmPoolSession; client: PoolReader; nest: Address }): Promise<Buy[]> {
-  const unread = (cause?: unknown) => new Error("Your earlier purchases into this nest could not be read in full.", { cause });
+  const unread = (cause?: unknown) => new Error("Your earlier purchases into this vault could not be read in full.", { cause });
   try {
     await session.discoverNotes();
     const mine = await poolNotes(session);

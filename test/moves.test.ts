@@ -144,7 +144,7 @@ it("settles a move although the plan cannot be read", async () => {
   store.attempt.save(attempt());
   for (const i of [...Array(disk.length).keys()]) if (disk.key(i)!.includes("plan")) disk.setItem(disk.key(i)!, "x");
   settleAttempt.mockResolvedValue("done");
-  expect(await lookAfter({ pool, store, nest: null })).toEqual({ line: expect.stringContaining("has landed"), unspent: false, unreadable: ["plan"] });
+  expect(await lookAfter({ pool, store, nest: null })).toEqual({ line: expect.stringContaining("is in the vault"), unspent: false, unreadable: ["plan"] });
   expect(store.attempt.get()).toBeNull();
 });
 
@@ -230,7 +230,7 @@ it("closes an order that ended without a trace", async () => {
   const order = { factory: NEST, nest: NEST, id: "0x01", root: "0x02", leaf: 0, since: "1", sig: "0x03", order: { gas: "1", deadline: "1", calls: [{ to: NEST, value: "0", data: "0x" }], gains: [] } };
   openOrder(NEST).save(order as never);
   settleOrder.mockResolvedValue({ state: "settled" });
-  expect((await lookAfter({ pool, store, nest: { nest: NEST } as never })).line).toBe("Your nest’s last order has ended. Look at what is in the nest.");
+  expect((await lookAfter({ pool, store, nest: { nest: NEST } as never })).line).toBe("Your vault’s last order has ended. Look at what is in the vault.");
   expect(openOrder(NEST).get()).toBeNull();
   disk.setItem(`hornbill:order:${NEST.toLowerCase()}`, "x");
   expect((await lookAfter({ pool, store, nest: { nest: NEST } as never })).unreadable).toEqual(["order"]);

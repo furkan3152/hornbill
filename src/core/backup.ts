@@ -49,11 +49,11 @@ export async function openNest(file: NestFile, passphrase: string): Promise<LmsK
   try {
     seed = gcm(secret, hexToBytes(file.iv), aad(file)).decrypt(hexToBytes(file.sealed));
   } catch {
-    throw new Error("That passphrase does not open this nest.");
+    throw new Error("That passphrase does not open this vault.");
   }
   const key = LmsKey.fromSeed(hexToBytes(file.id), seed);
   seed.fill(0);
-  if (nestKey(key).root.toLowerCase() !== file.root.toLowerCase() || nestAddress(file.factory, file).toLowerCase() !== file.nest.toLowerCase()) throw new Error("This file is damaged: its key does not belong to its nest.");
+  if (nestKey(key).root.toLowerCase() !== file.root.toLowerCase() || nestAddress(file.factory, file).toLowerCase() !== file.nest.toLowerCase()) throw new Error("This file is damaged: its key does not belong to its vault.");
   return key;
 }
 
@@ -66,7 +66,7 @@ export function parseNestFile(text: string): NestFile {
   }
   const hex = (v: unknown, bytes: number) => typeof v === "string" && new RegExp(`^0x[0-9a-fA-F]{${bytes * 2}}$`).test(v);
   if (f.app !== "hornbill" || f.version !== 2 || !hex(f.factory, 20) || !hex(f.nest, 20) || !hex(f.id, 16) || !hex(f.root, 32) || !hex(f.salt, 16) || !hex(f.iv, 12) || !hex(f.sealed, 48))
-    throw new Error("This is not a Hornbill nest file.");
+    throw new Error("This is not a Hornbill vault file.");
   const { factory, nest, id, root, salt, iv, sealed } = f as NestFile;
   return { app: "hornbill", version: 2, factory, nest, id, root, salt, iv, sealed };
 }

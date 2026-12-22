@@ -16,7 +16,7 @@ export function Plan(p: Built) {
     return (
       <div className="stack">
         <p>{describe({ kind: "unreadable" }, { plan: null, now: now(), usdt: null }).line}</p>
-        <p>Before you remove it, look at your nest: a flight that was in the air may still land.</p>
+        <p>Before you remove it, look at your vault: a purchase that was on its way may still arrive.</p>
         <button className="plain" disabled={busy} onClick={() => void run("Removing the plan", async () => { store.dropUnreadablePlan(); reread(); })}>Remove this plan</button>
       </div>
     );
@@ -35,12 +35,12 @@ function Running(p: Built & { due: Due }) {
   const steps = progress(plan);
   const keep = (next: typeof plan) => void run("Saving", async () => { store.plan.save(next); setEnding(false); reread(); });
   if (offer && due.kind === "ready") return <OfferReview {...p} offer={offer} onOffer={setOffer} flight={due} note={flightWords(crowdFor(p, [{ time: now(), shares: offer.shares, parts: offer.inputs.length }]), offer.inputs.length)} />;
-  if (plan.nest.toLowerCase() !== nest.nest.toLowerCase()) return <p>This plan flies to another nest, {plan.nest}. Go to that nest to continue it.</p>;
+  if (plan.nest.toLowerCase() !== nest.nest.toLowerCase()) return <p>This plan buys into another vault, {plan.nest}. Go to that vault to continue it.</p>;
   const press = () =>
     due.kind === "ready" ? void run(FLYING.quote, async () => setOffer(await priceFor(p, due.asset, due.shares))) : due.kind === "paused" ? keep(resume(plan, now())) : due.kind === "closed" ? void run("Looking at the market", p.refresh) : undefined;
   return (
     <div className="stack">
-      <p><strong>{W.shapes[plan.spec.shape]}</strong>, {W.every[plan.spec.every].toLowerCase()}, {amount(usdt)} USDT each time. {steps.landed} of {steps.total} landed.</p>
+      <p><strong>{W.shapes[plan.spec.shape]}</strong>, {W.every[plan.spec.every].toLowerCase()}, {amount(usdt)} USDT each time. {steps.landed} of {steps.total} done.</p>
       <Review rows={steps.assets.map((a) => [ASSETS[a.asset].name, `${a.landed} of ${a.planned}`])} />
       <p className="notice">{line}</p>
       {button && <button className="go" disabled={busy} onClick={press}>{button}</button>}
@@ -60,7 +60,7 @@ function Running(p: Built & { due: Due }) {
   );
 }
 const TWO = " This spends two deposits at once, and everyone can see that.";
-const flightWords = (crowd: number | null, parts: number) => (crowd === null ? "The pool’s public record could not be read, so the crowd was not checked." : `At most ${crowd} other ${crowd === 1 ? "wallet" : "wallets"} could have made all the buys in this nest, this one included.`) + (parts > 1 ? TWO : "");
+const flightWords = (crowd: number | null, parts: number) => (crowd === null ? "The pool’s public record could not be read, so the crowd was not checked." : `At most ${crowd} other ${crowd === 1 ? "wallet" : "wallets"} could have made all the buys in this vault, this one included.`) + (parts > 1 ? TWO : "");
 
 const SHAPES: Shape[] = ["careful", "balanced", "aggressive"];
 const EVERY: Every[] = ["day", "week", "month"];
@@ -86,7 +86,7 @@ function NewPlan(p: Built & { last: string | null }) {
     const crowd = crowdFor(p, Array.from({ length: spec.buys }, (_, i) => ({ time: now(), shares: parseEther(String(spec.size)), ...(i === 0 && { parts }) })));
     return (
       <div className="stack">
-        <Review rows={[["Mix", `${W.shapes[spec.shape]}: ${W.mix[spec.shape]}`], ["Flights", `${spec.buys}, ${W.every[spec.every].toLowerCase()}`], ["Each one", `${amount(usdt)} USDT, ${amount(usdt * BigInt(spec.buys))} in all`], ...(spec.dip ? [["Falls of 10%", "bring the next one forward"] as [string, string]] : [])]} />
+        <Review rows={[["Mix", `${W.shapes[spec.shape]}: ${W.mix[spec.shape]}`], ["Buys", `${spec.buys}, ${W.every[spec.every].toLowerCase()}`], ["Each one", `${amount(usdt)} USDT, ${amount(usdt * BigInt(spec.buys))} in all`], ...(spec.dip ? [["Falls of 10%", "bring the next one forward"] as [string, string]] : [])]} />
         {spec.shape === "careful" ? <p>{W.careful}</p> : <p className="notice">{riskWords(null)}</p>}
         <p>{crowd === null ? "The pool’s public record could not be read, so the crowd was not checked." : linkWords(crowd)}{parts > 1 && TWO}</p>
         <p>{W.press} {W.stays}</p>
@@ -115,7 +115,7 @@ function NewPlan(p: Built & { last: string | null }) {
             <span>{W.dip}<small className="hint">{W.dipHint}</small></span>
           </label>
         )}
-        {spec.buys > most && <p className="hint">{most < MIN_BUYS ? `A plan needs cleared money in the mist for at least ${MIN_BUYS + 1} flights of this size, because one always stays there.` : `Your cleared money pays for ${most} flights of this size. One more always stays in the mist.`}</p>}
+        {spec.buys > most && <p className="hint">{most < MIN_BUYS ? `A plan needs cleared money in the pool for at least ${MIN_BUYS + 1} buys of this size, because one always stays there.` : `Your cleared money pays for ${most} buys of this size. One more always stays in the pool.`}</p>}
         <div className="pair">
           <button className="plain" onClick={() => setStep("mix")}>Back</button>
           <button className="go" disabled={spec.buys > most} onClick={() => setStep("check")}>Check the plan</button>

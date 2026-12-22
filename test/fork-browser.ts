@@ -1,8 +1,8 @@
 /**
  * Clicks through the built app in Chromium on a BNB Chain mainnet fork, served
- * by the production server: put in, wait for approval, build a nest and prove its
- * backup, buy, let a plan's flight go, swap in the nest, take out through the
- * courier, pay out privately, then take the rest back in public with one step
+ * by the production server: put in, wait for approval, build a vault and prove its
+ * backup, buy, let a plan buy once, swap in the vault, take out through our
+ * server, pay out privately, then take the rest back in public with one step
  * cancelled halfway.
  * `npm run test:browser -- [screenshot folder]`
  */
@@ -13,8 +13,8 @@ import { type Address, type Hex, createWalletClient, erc20Abi, http, parseEther 
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bsc } from "viem/chains";
 import { build } from "vite";
-import { HEADERS } from "../headers.ts";
-import { app } from "../server.ts";
+import { HEADERS } from "../server/headers.ts";
+import { app } from "../server/index.ts";
 import { ASSETS, SGOV, USDT } from "../src/core/config.ts";
 import { createSession, openKeys, readRegistration } from "../src/core/pool.ts";
 import { deployFactory, startAnvil } from "./support/anvil.ts";
@@ -84,13 +84,13 @@ try {
   /** The fork's market stands still while quotes are live, so a swap may miss. Then the app's own way on is used. */
   const lands = async () => {
     for (let i = 0; ; i++) {
-      const line = page.locator(".hud-note, .told, [role=status]").filter({ hasText: /It is in the nest\.|It was handed over/ }).first();
+      const line = page.locator(".hud-note, .told, [role=status]").filter({ hasText: /It is in the vault\.|It was handed over/ }).first();
       await line.waitFor({ timeout: 90_000 });
-      if (/in the nest/.test((await line.textContent())!)) return;
+      if (/in the vault/.test((await line.textContent())!)) return;
       if (i === 3) throw new Error("four tries, and none landed on the fork");
       log("missed on the fork; trying the same again");
       await press("OK");
-      await press(/^Nest/);
+      await press(/^Vault/);
       await press("Look again");
       await press("Try the same again");
       await page.getByText("This repeats your last try").waitFor({ timeout: 30_000 });
@@ -108,13 +108,13 @@ try {
       if (said.includes("Ask for a new price")) {
         log("the price had moved; asking again");
         await at.getByRole("button", { name: /^See the price/ }).click();
-        await at.getByLabel("Nest passphrase").fill(pass, { timeout: 30_000 });
+        await at.getByLabel("Vault passphrase").fill(pass, { timeout: 30_000 });
         await at.getByRole("button", { name: "Sign and send" }).click();
         continue;
       }
-      log("the courier gave up; sending the same order again");
-      await at.getByRole("button", { name: "Hand it to the courier again" }).click();
-      await at.getByText("Handing it to the courier").waitFor();
+      log("our server gave up; sending the same order again");
+      await at.getByRole("button", { name: "Send it to our server again" }).click();
+      await at.getByText("Sending it to our server").waitFor();
     }
   };
   const holds = (token: Address, owner: Address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] });
@@ -136,12 +136,12 @@ try {
   await page.getByText("330.0000").waitFor();
   await shot("2-lookup");
   await press("Close");
-  await press("Watch the story");
+  await press("See how it works");
   for (let i = 0; i < 4; i++) await press("Next");
-  await page.getByRole("heading", { name: "The nest" }).waitFor();
+  await page.getByRole("heading", { name: "Your savings sit in a separate vault" }).waitFor();
   await open();
   await page.getByText("where anyone can count it").waitFor({ timeout: 40_000 });
-  await shot("3-clearing");
+  await shot("3-wallet");
   log("account open");
 
   await press(/^Put in/);
@@ -150,11 +150,11 @@ try {
   await page.getByText("Leaves your wallet").waitFor();
   await shot("4-put-in");
   await press(/^Put in 25/);
-  await page.getByText("You are in the mist.").waitFor({ timeout: 60_000 });
+  await page.getByText("Your USDT is in the pool.").waitFor({ timeout: 60_000 });
   await page.waitForTimeout(3000);
   await press("OK");
   await page.getByText("The pool is checking your deposit.").waitFor();
-  await shot("5-mist");
+  await shot("5-pool");
   log("deposited");
 
   // The ASP's own part: it learns the label from the encrypted opening; here a second session of the same wallet tells it.
@@ -163,22 +163,22 @@ try {
   const { session } = await createSession({ address: user.address, keys, chain: client, rpcUrl: fork.rpcUrl, send, circuits: localCircuits, services: fork.services });
   await fork.approve((await session.exportAccount()).notes[0]!.label as Hex);
 
-  await press(/^Nest/);
+  await press(/^Vault/);
   await page.getByLabel(/^Passphrase/).fill(pass);
   await page.getByLabel("Type it again").fill(pass);
   const saved = page.waitForEvent("download");
-  await press("Build my nest");
+  await press("Build my vault");
   const file = await (await saved).path();
-  await page.getByText("are the only way to what is in this nest").waitFor();
+  await page.getByText("are the only way to what is in this vault").waitFor();
   await page.locator('input[type="file"]').setInputFiles(file);
-  await page.getByLabel("Nest passphrase").fill("not the right one");
+  await page.getByLabel("Vault passphrase").fill("not the right one");
   await press("Check my copy");
-  await page.getByText("That passphrase does not open this nest.").waitFor({ timeout: 30_000 });
-  await page.getByLabel("Nest passphrase").fill(pass);
+  await page.getByText("That passphrase does not open this vault.").waitFor({ timeout: 30_000 });
+  await page.getByLabel("Vault passphrase").fill(pass);
   await shot("6-backup");
   await press("Check my copy");
   await page.getByText("When the pool has cleared your deposit").waitFor({ timeout: 30_000 });
-  log("nest built and its copy opened");
+  log("vault built and its copy opened");
 
   await page.reload();
   await open();
@@ -187,7 +187,7 @@ try {
   const nest = (await page.evaluate("localStorage.getItem('hornbill:active')")) as Address;
   const wallet0 = asked.length;
 
-  await press(/^Nest/);
+  await press(/^Vault/);
   await page.getByRole("radio", { name: ASSETS.sgov.name }).check();
   await page.getByRole("radio", { name: /^25\.\d\d USDT/ }).check();
   await press("Check how private it is");
@@ -198,15 +198,15 @@ try {
   await shot("8-review");
   await press("Buy privately");
   await lands();
-  if ((await holds(SGOV, nest)) < parseEther("0.2")) throw new Error("the T-bill token is not in the nest");
+  if ((await holds(SGOV, nest)) < parseEther("0.2")) throw new Error("the T-bill token is not in the vault");
   await page.waitForTimeout(3500);
   await shot("9-nest");
   await press("OK");
   log("bought privately");
 
-  await press(/^Nest/);
+  await press(/^Vault/);
   await press("Plan");
-  await page.getByLabel("Say it in your words").fill("aggressive, 50 every week, 2 flights");
+  await page.getByLabel("Say it in your words").fill("aggressive, 50 every week, 2 buys");
   await press("Read it");
   await page.getByText(/^Understood:/).waitFor();
   await shot("10-plan");
@@ -215,48 +215,48 @@ try {
   await press("Check the plan");
   await shot("11-plan-check");
   await press("Save the plan");
-  await press("Let it fly");
+  await press("See the price");
   await press("Buy privately");
   await lands();
-  if ((await holds(ASSETS.btcb.address, nest)) === 0n) throw new Error("the plan's Bitcoin is not in the nest");
+  if ((await holds(ASSETS.btcb.address, nest)) === 0n) throw new Error("the plan's Bitcoin is not in the vault");
   await page.waitForTimeout(3500);
   await press("OK");
-  await page.getByText(/^Next flight around .* 1 of 2 done\./).waitFor();
+  await page.getByText(/^Next buy around .* 1 of 2 done\./).waitFor();
   await shot("12-plan-running");
-  log("one flight of a plan has landed, the next one waits");
+  log("one buy of a plan went through, the next one waits");
 
-  await press(/^Nest/);
+  await press(/^Vault/);
   await press("Swap");
   await page.getByLabel("From").selectOption({ label: ASSETS.btcb.name });
   await page.getByRole("radio", { name: "Half" }).check();
   await page.getByLabel("Into").selectOption({ label: ASSETS.xaut.name });
   await shot("13-swap");
   await press(/^See the price for/);
-  await page.getByLabel("Nest passphrase").fill(pass);
+  await page.getByLabel("Vault passphrase").fill(pass);
   await shot("14-swap-review");
   await press("Sign and send");
-  await settles(/Swapped inside the nest\.|order has landed/);
-  if ((await holds(ASSETS.xaut.address, nest)) === 0n) throw new Error("no gold in the nest");
+  await settles(/Swapped inside the vault\.|order went through/);
+  if ((await holds(ASSETS.xaut.address, nest)) === 0n) throw new Error("no gold in the vault");
   await press("OK");
-  log("swapped inside the nest");
+  log("swapped inside the vault");
 
   const to = privateKeyToAccount(generatePrivateKey()).address;
   await press(/^Take out/);
   await page.getByRole("radio", { name: /SGOVon$/ }).first().check();
   await page.getByLabel("Send to").fill(user.address);
   await page.getByText("This is the wallet you deposited from.").waitFor();
-  if (await page.getByRole("button", { name: "See the price" }).isEnabled()) throw new Error("the link to the nest needs a yes first");
+  if (await page.getByRole("button", { name: "See the price" }).isEnabled()) throw new Error("the link to the vault needs a yes first");
   await page.getByLabel("Send to").fill(to);
   await press("See the price");
   await page.getByText("has never sent anything").waitFor({ timeout: 30_000 });
-  await page.getByLabel("Nest passphrase").fill(pass);
+  await page.getByLabel("Vault passphrase").fill(pass);
   await shot("15-take-out");
   await press("Sign and send");
-  await settles(/^Sent to|order has landed/);
+  await settles(/^Sent to|order went through/);
   const got = await holds(USDT, to);
   if (got < parseEther("24")) throw new Error(`only ${got} USDT arrived`);
   await press("OK");
-  log("sold and taken out through the courier");
+  log("sold and taken out through our server");
 
   // Another device, with no wallet, no pool and no relayer: the file and the passphrase are enough.
   const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -265,19 +265,19 @@ try {
   await bare.route(`${new URL(fork.services.asp).origin}/**`, (r) => r.abort());
   await bare.goto("http://127.0.0.1:8655/");
   await bare.getByRole("button", { name: "Start saving" }).click();
-  await bare.getByRole("button", { name: "Open a nest file" }).click();
+  await bare.getByRole("button", { name: "Open a vault file" }).click();
   await bare.locator('input[type="file"]').setInputFiles(file);
   await bare.getByLabel("Its passphrase").fill(pass);
-  await bare.getByRole("button", { name: "Open this nest" }).click();
+  await bare.getByRole("button", { name: "Open this vault" }).click();
   await bare.getByRole("radio", { name: /XAUt$/ }).first().check({ timeout: 60_000 });
   await bare.getByRole("radio", { name: ASSETS.xaut.symbol, exact: true }).check();
   await bare.getByLabel("Send to").fill(to);
   await bare.getByRole("button", { name: "Check it" }).click();
-  await bare.getByLabel("Nest passphrase").fill(pass, { timeout: 30_000 });
+  await bare.getByLabel("Vault passphrase").fill(pass, { timeout: 30_000 });
   if (shots) await bare.screenshot({ path: `${shots}/15-bare-nest.png` });
   await bare.getByRole("button", { name: "Sign and send" }).click();
-  await settles(/^Sent to|order has landed/, bare);
-  if ((await holds(ASSETS.xaut.address, to)) === 0n) throw new Error("the gold did not leave the nest");
+  await settles(/^Sent to|order went through/, bare);
+  if ((await holds(ASSETS.xaut.address, to)) === 0n) throw new Error("the gold did not leave the vault");
   await other.close();
   log("took gold out on another device, without a wallet or the pool");
 
@@ -287,7 +287,7 @@ try {
   await page.getByRole("radio", { name: /^25\.\d\d USDT/ }).check();
   await page.getByLabel("Send to").fill(friend);
   await press("See the fee");
-  await page.getByText("Leaves the mist").waitFor({ timeout: 30_000 });
+  await page.getByText("Leaves the pool").waitFor({ timeout: 30_000 });
   await shot("16-pay-out");
   await press("Pay out privately");
   await page.getByText(/arrived at/).waitFor({ timeout: 90_000 });
@@ -299,7 +299,7 @@ try {
   await press(/^Take out/);
   await press("In public");
   await page.getByText("This is what was left after a purchase or a payment.").waitFor();
-  if (await page.getByRole("button", { name: "Take back in public" }).isEnabled()) throw new Error("the link to the nest needs a yes first");
+  if (await page.getByRole("button", { name: "Take back in public" }).isEnabled()) throw new Error("the link to the vault needs a yes first");
   await shot("17-back-warning");
   await page.getByText("will be linked for good.").click();
   refuseApproval = true;

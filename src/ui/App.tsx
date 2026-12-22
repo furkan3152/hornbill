@@ -65,20 +65,21 @@ export function App() {
             <Creatures scene={scene} onGuide={() => setOpen("guide")} />
             <header className="hero">
               <h1 aria-label="Hornbill">{[..."Hornbill"].map((l, i) => <span key={i} aria-hidden="true" className={i > 3 ? "bill" : ""} style={{ animationDelay: `${0.25 + i * 0.07}s` }}>{l}</span>)}</h1>
-              <p className="tagline">Private money needs a private place to rest.</p>
-              {isOpen() ? <p>Save in T-bill tokens, gold or Bitcoin, through Privacy Pools.</p> : <p className="unfinished">Not open yet: we are still testing. Look around, but do not put money in.</p>}
+              <p className="tagline">Anyone who knows your wallet can see what you own.</p>
+              <p>Put USDT into a pool many people share. Your savings come out in a separate vault that is not openly tied to your wallet.</p>
+              {!isOpen() && <p className="unfinished">Still in testing: please do not put money in yet.</p>}
             </header>
-            <button className="guide-tag" onClick={() => setOpen("guide")}><i aria-hidden="true" />How it works</button>
+            <button className="guide-tag" onClick={() => setOpen("guide")}><i aria-hidden="true" />Details and risks</button>
             <nav className="plank" aria-label="Start">
-              <button className="next" onClick={start}>Start saving</button>
-              <button id="watch" onClick={story}>Watch the story</button>
-              <button onClick={() => setOpen("lookup")}>Look up a wallet</button>
+              <button id="watch" className={isOpen() ? "" : "next"} onClick={story}>See how it works<small>one minute, no wallet</small></button>
+              <button onClick={() => setOpen("lookup")}>Look up a wallet<small>see what anyone sees</small></button>
+              <button className={isOpen() ? "next" : ""} onClick={start}>Start saving<small>needs a wallet</small></button>
             </nav>
           </>
         )}
       </Stage>
       {open === "guide" && <Guide onClose={() => setOpen(null)} />}
-      {open === "lookup" && <Lookup onClose={() => setOpen(null)} />}
+      {open === "lookup" && <Lookup onClose={() => setOpen(null)} onStory={story} />}
       {open === "wallets" && <Wallets onClose={() => setOpen(null)} onStory={story} onLookup={() => setOpen("lookup")} onPick={(w) => { setWho(w); setOpen(null); }} onNest={() => setOpen("nest")} />}
       {rescue}
     </Net>
@@ -93,14 +94,14 @@ class Net extends Component<{ children: ReactNode }, { broken: boolean }> {
     if (!this.state.broken) return this.props.children;
     return (
       <div className="fallen" role="alert">
-        <p><strong>This screen broke. Your money did not move.</strong> It is on BNB Chain, in the pool and in your nest, not in this page.</p>
+        <p><strong>This screen broke. Your money did not move.</strong> It is on BNB Chain, in the pool and in your vault, not in this page.</p>
         <button className="go" onClick={() => location.reload()}>Load the page again</button>
       </div>
     );
   }
 }
 
-const CRIES = ["Kraa! Everyone down here heard that.", "In the mist I am only a shape.", "Every new bird makes the mist thicker.", "I wall up my nest and leave one slit."];
+const CRIES = ["Kraa! Everyone down here heard that.", "In a crowd I am hard to pick out.", "The more of us, the harder it gets.", "I wall up my nest and leave one slit."];
 
 /** The parts of the forest that answer when pressed: your bird, the light in the sky, the birdwatchers. */
 function Creatures({ scene, onGuide }: { scene: RefObject<Scene | null>; onGuide?: () => void }) {
@@ -115,7 +116,7 @@ function Creatures({ scene, onGuide }: { scene: RefObject<Scene | null>; onGuide
     <div className="creatures">
       <button className="spot sun" aria-label="Change the time of day" title="Change the time of day" onClick={() => scene.current?.turn()} />
       <button className="spot bird" aria-label="Your bird" onClick={() => { scene.current?.squawk(); setSaid((n) => (n + 1) % CRIES.length); setOn(true); }} />
-      {onGuide && <button className="spot deck" tabIndex={-1} aria-hidden="true" title="The birdwatchers’ notebook" onClick={onGuide} />}
+      {onGuide && <button className="spot deck" tabIndex={-1} aria-hidden="true" title="Details and risks" onClick={onGuide} />}
       <p className="says" role="status">{on && <span key={said}>{CRIES[said]}</span>}</p>
     </div>
   );
@@ -147,7 +148,7 @@ function Wallets({ onPick, onClose, onStory, onLookup, onNest }: { onNest: () =>
           <p>No wallet found in this browser. On a computer, add a wallet extension and reload. On a phone, open this page inside your wallet’s own browser.</p>
           <button className="go" onClick={() => void navigator.clipboard.writeText(location.href).then(() => setCopied(true), () => {})}>{copied ? "Copied" : "Copy this page’s link"}</button>
           <p>You need no wallet for these:</p>
-          <button className="plain" onClick={onStory}>Watch the story</button>
+          <button className="plain" onClick={onStory}>See how it works</button>
           <button className="plain" onClick={onLookup}>Look up a wallet</button>
         </div>
       )}
@@ -159,7 +160,7 @@ function Wallets({ onPick, onClose, onStory, onLookup, onNest }: { onNest: () =>
           </button>
         ))}
       </div>
-      <p className="hint">Only here for what is in your nest? That needs no wallet.<button className="link" disabled={busy} onClick={onNest}>Open a nest file</button></p>
+      <p className="hint">Only here for what is in your vault? That needs no wallet.<button className="link" disabled={busy} onClick={onNest}>Open a vault file</button></p>
       {status}
     </Sheet>
   );

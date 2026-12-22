@@ -58,6 +58,9 @@ button:disabled { cursor: default; }
 .hero { position: absolute; pointer-events: none; inset: 5svh 0 auto; text-align: center; padding-inline: 1rem; text-shadow: 0 var(--p) 0 var(--ink); }
 .hero h1 { font-size: var(--f4); line-height: 1; letter-spacing: 0.01em; text-shadow: 0 var(--u) 0 var(--ink); }
 .hero .tagline { font-size: var(--f2); line-height: 1.2; margin-block: 0.6rem 0.4rem; text-wrap: balance; }
+/* Two lines in the middle, so the moon stays clear of them. */
+.hero .tagline + p { max-width: 34rem; margin-inline: auto; text-wrap: balance; }
+.hero .unfinished { margin-top: 0.5rem; }
 .unfinished { width: fit-content; max-width: 34rem; margin-inline: auto; padding: 0.3rem 0.8rem; background: var(--paper); color: var(--text); text-shadow: none; text-wrap: balance; }
 
 /* A bamboo rail that carries the buttons. */
@@ -244,6 +247,7 @@ legend { padding: 0; font-weight: 700; margin-bottom: 0.4rem; }
   .hero { inset: max(5svh, 3.6rem) 0 auto; }
   .sheet.book { max-height: 96svh; }
   .plank { height: calc(var(--u) * 22); width: calc(100% - 1rem); }
+  .plank[aria-label="Start"] small { display: none; }
   .bar { inset: 0.6rem 0.75rem auto; }
   .hud { inset: 3.4rem 0 auto; }
   .places { gap: 0.35rem; }
@@ -283,12 +287,6 @@ legend { padding: 0; font-weight: 700; margin-bottom: 0.4rem; }
   .places .who-sees { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
-
-/* ---------- /factory.html ---------- */
-.factory { background: var(--deep); color: var(--cream); display: grid; place-items: center; min-height: 100svh; }
-.factory main { max-width: 34rem; padding: 1.4rem; display: grid; gap: 1rem; }
-.factory a { color: inherit; overflow-wrap: anywhere; }
-.factory #wallets { display: grid; gap: 0.7rem; }
 
 /* Fingers need more room than a mouse. */
 @media (pointer: coarse) {

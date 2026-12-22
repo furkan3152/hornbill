@@ -11,7 +11,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "start": "tsx server.ts",
+    "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "circuits": "tsx scripts/fetch-circuits.ts",
     "compile": "node node_modules/@foundry-rs/forge/bin.mjs build",

@@ -67,7 +67,7 @@ export function assertReceiver(to: Address, nest?: Address) {
     // The factory's first contract is the one all nests share.
     ...(factory ? [factory, getContractAddress({ from: factory, nonce: 1n })] : []),
   ] as Address[];
-  if (nest && isAddressEqual(to, nest)) throw new Error("That is the nest itself. Nothing was sent. Choose another address.");
+  if (nest && isAddressEqual(to, nest)) throw new Error("That is the vault itself. Nothing was sent. Choose another address.");
   // The lowest addresses belong to BNB Chain's own contracts.
   if (BigInt(to) < 0x10000n || never.some((a) => isAddressEqual(a, to))) throw new Error("That address belongs to a contract and nobody could take the money out again. Nothing was sent. Choose another address.");
 }
@@ -78,8 +78,8 @@ async function fairSwap(o: { client: NestReader; nest: Address; from: Token; int
   const [prices, swap] = await Promise.all([readPrices(o.client), quoteSwap({ from: addressOf(from), into: addressOf(into), amount, holder: o.nest, receiver: o.receiver })]);
   const give = { token: from, amount };
   const least = leastFor(prices, give, into, mostCost(from, into));
-  if (least === null) throw new Error("There is no independent price to check this swap against right now, so nothing was signed. Your money is still in the nest. You can take out the token itself, or try again later.");
-  if (swap.expected < least) throw new Error("The best offer is too far below the market price, so nothing was signed. Your money is still in the nest. Try again later.");
+  if (least === null) throw new Error("There is no independent price to check this swap against right now, so nothing was signed. Your money is still in the vault. You can take out the token itself, or try again later.");
+  if (swap.expected < least) throw new Error("The best offer is too far below the market price, so nothing was signed. Your money is still in the vault. Try again later.");
   const minimum = swap.minimum > least ? swap.minimum : least;
   const token = addressOf(from);
   const calls: Call[] = [approveCall(token, LIFI_DIAMOND, amount), { to: LIFI_DIAMOND, value: 0n, data: swap.data }, approveCall(token, LIFI_DIAMOND, 0n)];
@@ -114,7 +114,7 @@ export async function takeOut({ client, nest, to, asset, as }: { client: NestRea
     calls.push({ to, value: held.bnb, data: "0x" });
     arrive(BNB, { symbol: "BNB", decimals: 18 }, held.bnb, held.bnb);
   }
-  if (calls.length === 0) throw new Error("There is nothing of this in the nest.");
+  if (calls.length === 0) throw new Error("There is nothing of this in the vault.");
   return { nest, calls, gains, gas: gasFor(calls.length - (sale ? 1 : 0), sale?.gas), arrives, costBps: sale?.costBps ?? null, quotedAt: sale?.quotedAt ?? Date.now(), ...(sale && { swap: sale.swap }) };
 }
 
@@ -122,7 +122,7 @@ export async function takeOut({ client, nest, to, asset, as }: { client: NestRea
 export async function swapInNest({ client, nest, from, into, amount }: { client: NestReader; nest: Address; from: Token; into: Token; amount: bigint }): Promise<Exit> {
   if (from === into) throw new Error("Choose two different assets.");
   const held = await nestBalances(client, nest);
-  if (amount <= 0n || amount > (from === "usdt" ? held.usdt : held.asset[from])) throw new Error("The nest does not hold that much.");
+  if (amount <= 0n || amount > (from === "usdt" ? held.usdt : held.asset[from])) throw new Error("The vault does not hold that much.");
   const { calls, expected, minimum, gas, ...rest } = await fairSwap({ client, nest, from, into, amount, receiver: nest });
   return { nest, calls, gains: [{ token: addressOf(into), holder: nest, least: minimum }], gas: gasFor(2, gas), arrives: [{ ...nameOf(into), expected, minimum }], ...rest };
 }
@@ -143,9 +143,9 @@ export async function assertNest(client: Pick<NestReader, "getCode" | "readContr
   const { factory, nest, id, root } = file;
   const implementation = getContractAddress({ from: factory, nonce: 1n });
   const [factoryCode, nestCode] = await Promise.all([client.getCode({ address: factory }), client.getCode({ address: implementation })]);
-  if (!factoryCode || !nestCode || codeOf(factoryCode, implementation, nestCode) !== NEST_CODE) throw new Error("The contract that builds this nest is not the one Hornbill knows, so nothing was sent to it.");
+  if (!factoryCode || !nestCode || codeOf(factoryCode, implementation, nestCode) !== NEST_CODE) throw new Error("The contract that builds this vault is not the one Hornbill knows, so nothing was sent to it.");
   const onChain = await client.readContract({ address: factory, abi: factoryAbi, functionName: "nestOf", args: [id, root] });
-  if (!isAddressEqual(onChain, nest) || !isAddressEqual(nestAddress(factory, { id, root }), nest)) throw new Error("This nest's address does not belong to its key, so nothing was sent to it.");
+  if (!isAddressEqual(onChain, nest) || !isAddressEqual(nestAddress(factory, { id, root }), nest)) throw new Error("This vault's address does not belong to its key, so nothing was sent to it.");
 }
 
 /** What goes to the courier. Plain strings, so it can be saved and sent again byte for byte. */
@@ -170,7 +170,7 @@ export type SubmitStage = "sign" | "send" | "wait";
 const VALID_SECONDS = 600n;
 const SWAP_VALID_SECONDS = 180n;
 const PRICE_MS = 90_000;
-/** As many blocks as api/rpc.ts reads logs of at once. */
+/** As many blocks as server/rpc.ts reads logs of at once. */
 const PAGE = 10_000n;
 /** A deadline counts as passed only this many seconds later, when no reorganised block can be older. */
 const FINAL_SECONDS = 10n;
@@ -227,7 +227,7 @@ export async function settleOrder({ client, order: signed }: { client: NestReade
   return { state: over(timestamp) ? "settled" : "open" };
 }
 
-const NO_COURIER = "The courier that pays the network fee is not working right now, so nothing was signed. Your money is still in the nest. Try again later.";
+const NO_COURIER = "Our server, which pays the network fee, is not working right now, so nothing was signed. Your money is still in the vault. Try again later.";
 /** Whether the courier can serve an order now. */
 export async function courierOpen(url: string): Promise<boolean> {
   const answer = await fetch(url, { signal: AbortSignal.timeout(15_000) })
@@ -263,9 +263,9 @@ export async function resend({ client, url, order: signed, save, onStage }: Send
       // An earlier try may be out, whatever the courier says of this one.
       refused = answer.sent === false && !signed.txHash;
       wait = 0;
-    } else why = "The courier gave no clear answer.";
+    } else why = "Our server gave no clear answer.";
   } catch {
-    why = "The courier did not answer.";
+    why = "Our server did not answer.";
   }
   onStage?.("wait");
   const until = Date.now() + wait;
@@ -281,7 +281,7 @@ export async function resend({ client, url, order: signed, save, onStage }: Send
   return { state: "open", order, ...(why && { why }), ...(refused && { refused }) };
 }
 
-const PRICE_MOVED = "The price has moved since you asked for it, so nothing was signed. Your money is still in the nest. Ask for a new price.";
+const PRICE_MOVED = "The price has moved since you asked for it, so nothing was signed. Your money is still in the vault. Ask for a new price.";
 
 /** The price feeds must still agree to what the swap brings at the least. */
 async function assertFairStill(client: NestReader, swap: Exit["swap"]) {
@@ -308,11 +308,11 @@ async function rehearse(client: NestReader, { factory, id, root }: NestFile, exi
       await client.call({ ...run, gas: gas + intrinsicGas(run.data) });
       return gas;
     } catch (e) {
-      if (e instanceof BaseError && e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError)) throw new Error("BNB Chain did not answer, so nothing was signed. Your money is still in the nest. Try again in a minute.");
+      if (e instanceof BaseError && e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError)) throw new Error("BNB Chain did not answer, so nothing was signed. Your money is still in the vault. Try again in a minute.");
     }
   }
   if (exit.swap) throw new StalePrice(PRICE_MOVED);
-  throw new Error("BNB Chain would refuse this order now, so nothing was signed. Your money is still in the nest. Check the address and try again.");
+  throw new Error("BNB Chain would refuse this order now, so nothing was signed. Your money is still in the vault. Check the address and try again.");
 }
 
 /**
@@ -322,10 +322,10 @@ async function rehearse(client: NestReader, { factory, id, root }: NestFile, exi
  */
 export async function submit({ client, url, file, key, leaves, exit, alone, save, onStage }: Sending & { file: NestFile; key: LmsKey; leaves: LeafStore; exit: Exit; alone?: boolean }): Promise<Sent> {
   const { factory, nest, id, root } = file;
-  if (!isAddressEqual(exit.nest, nest)) throw new Error("This order was made for another nest. Nothing was signed.");
+  if (!isAddressEqual(exit.nest, nest)) throw new Error("This order was made for another vault. Nothing was signed.");
   const age = Date.now() - exit.quotedAt;
   // Below zero: the clock was set back meanwhile, so the age is not known.
-  if (exit.swap && !(age >= 0 && age <= PRICE_MS)) throw new StalePrice("This price is too old, so nothing was signed. Your money is still in the nest. Ask for a new price.");
+  if (exit.swap && !(age >= 0 && age <= PRICE_MS)) throw new StalePrice("This price is too old, so nothing was signed. Your money is still in the vault. Ask for a new price.");
   if (!alone && !(await courierOpen(url))) throw new Error(NO_COURIER);
   const [gas] = await Promise.all([rehearse(client, file, exit), assertFairStill(client, exit.swap)]);
   const leaf = await takeLeaf(leaves, nest, (l) => leafUsed(client, nest, l));

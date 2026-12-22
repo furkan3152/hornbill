@@ -12,7 +12,7 @@ import { type SheetProps, worth } from "./Account.tsx";
 import { type Act, AddressLink, Review, TxLink, Whole, amount, paint, parseAddress, short, tokens, useStep } from "./bits.tsx";
 
 const COURIER = "/api/courier";
-const SIGNING: Record<SubmitStage, string> = { sign: "Signing with a fresh one-time key", send: "Handing it to the courier", wait: "Waiting for BNB Chain" };
+const SIGNING: Record<SubmitStage, string> = { sign: "Signing with a fresh one-time key", send: "Sending it to our server", wait: "Waiting for BNB Chain" };
 export const FLYING: Record<SpendStage, string> = {
   quote: "Asking for a price",
   prove: "Making the private proof in this browser. This takes up to a minute",
@@ -31,7 +31,7 @@ const isOver = (o: SignedOrder) => ahead !== null && Date.now() > ends(o);
 const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 /** The signature exists, so the order could still land until it runs out. Nothing new is signed before that. */
 const waits = (r: { order: SignedOrder; why?: string; refused?: true }) =>
-  r.refused ? `${r.why ?? "The courier did not send this order."} Nothing moved. You can ask for a new price from ${clock(ends(r.order) + 60_000)}.` : `${r.why ?? "BNB Chain has not shown it yet."} The nest signs nothing new until this order lands or runs out, at ${clock(ends(r.order))}.`;
+  r.refused ? `${r.why ?? "Our server did not send this order."} Nothing moved. You can ask for a new price from ${clock(ends(r.order) + 60_000)}.` : `${r.why ?? "BNB Chain has not shown it yet."} The vault signs nothing new until this order goes through or runs out, at ${clock(ends(r.order))}.`;
 /** What a screen needs to sign for a nest, inside an account or without one. */
 export interface Signing extends Act {
   nest: NestFile;
@@ -48,9 +48,9 @@ export function Sign({ nest, exit, to, warn, done, onBack, finish, reread, busy,
   useEffect(() => void courierOpen(COURIER).then((open) => setAlone(!open), () => setAlone(true)), []);
   useStep(exit);
   const go = () =>
-    run("Opening your nest key. This takes a few seconds", (say) =>
+    run("Opening your vault key. This takes a few seconds", (say) =>
       withLock("nest", async () => {
-        if (openOrder(nest.nest).get()) throw new Error("The last order of this nest is still open. Wait until it lands or runs out.");
+        if (openOrder(nest.nest).get()) throw new Error("The last order of this vault is still open. Wait until it goes through or runs out.");
         await paint();
         const key = await openNest(nest, pass);
         await paint();
@@ -60,7 +60,7 @@ export function Sign({ nest, exit, to, warn, done, onBack, finish, reread, busy,
         });
         if (r.state === "failed") {
           onBack();
-          throw new Error("It did not go through, most likely because the price moved. Nothing left the nest. Ask for a new price.");
+          throw new Error("It did not go through, most likely because the price moved. Nothing left the vault. Ask for a new price.");
         }
         if (r.state === "open") {
           reread();
@@ -78,12 +78,12 @@ export function Sign({ nest, exit, to, warn, done, onBack, finish, reread, busy,
             a.expected === a.minimum ? [["Arrives", `${tokens(a.expected, a.decimals)} ${a.symbol}`]] : [["Arrives, about", `${tokens(a.expected, a.decimals)} ${a.symbol}`], ["At the very least", `${tokens(a.minimum, a.decimals)} ${a.symbol}`]],
           ),
           ...(exit.costBps === null ? [] : [["Cost, at worst", percent(exit.costBps)] as [string, ReactNode]]),
-          ["Goes to", to ? <Whole address={to} /> : "the nest"],
+          ["Goes to", to ? <Whole address={to} /> : "the vault"],
         ]}
       />
       {warn && <p className="notice">{warn}</p>}
-      {alone ? <p className="notice">The courier that pays the network fee is not answering. You can sign now and send the order yourself, from a wallet that is not the one you put money in with.</p> : <p className="hint">If less than that would arrive, the nest undoes everything. The courier pays the network fee.</p>}
-      <label>Nest passphrase
+      {alone ? <p className="notice">Our server, which pays the network fee, is not answering. You can sign now and send the order yourself, from a wallet that is not the one you put money in with.</p> : <p className="hint">If less than that would arrive, the vault undoes everything. Our server pays the network fee.</p>}
+      <label>Vault passphrase
         <input type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} required />
       </label>
       <div className="pair">
@@ -109,29 +109,29 @@ export function OpenOrder({ nest, order, address, refresh, finish, busy, run }: 
   // Sending it takes another account, and the page would reload itself on that change.
   useEffect(() => (own ? stayOpen() : undefined), [own]);
   const again = () =>
-    run("Handing it to the courier", (say) =>
+    run("Sending it to our server", (say) =>
       withLock("nest", async () => {
         const r = await resend({ client: nestChain, url: COURIER, order, save: openOrder(nest).save, onStage: (s) => say(SIGNING[s]) });
         if (r.state === "open") throw new Error(waits(r));
-        await finish(null, r.state === "done" ? <>Your nest’s order has landed. <TxLink hash={r.txHash}>See it on BscScan</TxLink></> : "That order did not go through. Nothing moved.");
+        await finish(null, r.state === "done" ? <>Your vault’s order went through. <TxLink hash={r.txHash}>See it on BscScan</TxLink></> : "That order did not go through. Nothing moved.");
       }),
     );
   const send = (w: Wallet) =>
     run("Waiting for your wallet", async () => {
       const from = await connect(w);
-      if ((address && from.toLowerCase() === address.toLowerCase()) || (await readRegistration(nestChain, from))) throw new Error(`This wallet has put money into the pool. Sending from it would show everyone that the nest is yours. Switch to another account in your wallet, then press again. The order can be sent until ${clock(ends(order))}.`);
+      if ((address && from.toLowerCase() === address.toLowerCase()) || (await readRegistration(nestChain, from))) throw new Error(`This wallet has put money into the pool. Sending from it would show everyone that the vault is yours. Switch to another account in your wallet, then press again. The order can be sent until ${clock(ends(order))}.`);
       await sender(w.provider, from)(orderTx(order));
       await refresh();
     });
   return (
     <div className="stack">
-      <p><strong>An order from your nest is signed, and BNB Chain does not show it.</strong> {over ? "Its time is over. Look again: once BNB Chain confirms that, you can start anew." : `It can still land until ${clock(ends(order))}. Until then the nest signs nothing else.`}</p>
+      <p><strong>An order from your vault is signed, and BNB Chain does not show it.</strong> {over ? "Its time is over. Look again: once BNB Chain confirms that, you can start anew." : `It can still go through until ${clock(ends(order))}. Until then the vault signs nothing else.`}</p>
       <button className={over ? "go" : "plain"} disabled={busy} onClick={() => void run("Looking at BNB Chain", refresh)}>Look again</button>
-      {!over && <button className="plain" disabled={busy} onClick={() => void again()}>Hand it to the courier again</button>}
+      {!over && <button className="plain" disabled={busy} onClick={() => void again()}>Send it to our server again</button>}
       {!over && !wallets && <button className="link" onClick={() => { setWallets([]); findWallets(setWallets); }}>Send it myself</button>}
       {!over && wallets && (
         <div className="notice stack">
-          <p><strong>The wallet that sends this is tied to your nest for everyone to see, for good.</strong> Never use the one you put money in with. It needs a little BNB.</p>
+          <p><strong>The wallet that sends this is tied to your vault for everyone to see, for good.</strong> Never use the one you put money in with. It needs a little BNB.</p>
           {wallets.map((w) => <button key={w.name} className="go" disabled={busy} onClick={() => void send(w)}>Send from {w.name}</button>)}
           <button className="link" onClick={() => void navigator.clipboard.writeText(JSON.stringify(orderTx(order))).then(() => setCopied(true), () => {})}>{copied ? "Copied" : "Copy the transaction"}</button>
         </div>
@@ -156,7 +156,7 @@ export function OfferReview({ offer, onOffer, note, pool, store, finish, reread,
         const r = await fly({ pool, store, offer, flight, retry, onStage: (s) => say(FLYING[s]) });
         await finish(
           r.state === "done" ? (buy ? "nest" : "out") : null,
-          r.state === "done" ? <>{buy ? "It is in the nest." : `${amount(r.received)} USDT arrived at ${short(offer.to)}.`} <TxLink hash={r.txHash}>See what the birdwatchers see</TxLink></> : "It was handed over, but BNB Chain does not show it yet. Nothing else leaves until it lands.",
+          r.state === "done" ? <>{buy ? "It is in the vault." : `${amount(r.received)} USDT arrived at ${short(offer.to)}.`} <TxLink hash={r.txHash}>See what everyone can see</TxLink></> : "It was handed over, but BNB Chain does not show it yet. Nothing else leaves until it does.",
         );
       } catch (e) {
         const changed = (e as { offer?: Offer }).offer;
@@ -169,12 +169,12 @@ export function OfferReview({ offer, onOffer, note, pool, store, finish, reread,
     <>
       <Review
         rows={[
-          ["Leaves the mist", `${amount(offer.paidUsdt)} USDT`],
+          ["Leaves the pool", `${amount(offer.paidUsdt)} USDT`],
           ["Relayer’s fee, included", `${amount(offer.feeUsdt, 3)} USDT`],
           [buy ? "You get, about" : "Arrives, about", assetAmount(offer.asset, offer.expected)],
           ["At the very least", assetAmount(offer.asset, offer.minimum)],
           ["All costs, at worst", percent(offer.costBps)],
-          ["Goes to", buy ? <>your nest <AddressLink address={offer.to} /></> : <Whole address={offer.to} />],
+          ["Goes to", buy ? <>your vault <AddressLink address={offer.to} /></> : <Whole address={offer.to} />],
         ]}
       />
       {note && <p className="notice">{note}</p>}
@@ -200,9 +200,9 @@ export function OpenMove(p: SheetProps & Act & { attempt: Attempt }) {
   if (offer) return <OfferReview {...p} offer={offer} onOffer={setOffer} retry note="This repeats your last try with the same money, so only one of the two can arrive." />;
   return (
     <div className="stack">
-      <p><strong>{a.kind === "buy" ? "Your last flight" : "Your last payment"} is still in the air:</strong> {amount(worth(BigInt(a.shares), held.rate))} USDT to {a.kind === "buy" ? "your nest" : short(a.to)}.</p>
+      <p><strong>{a.kind === "buy" ? "Your last purchase" : "Your last payment"} is not confirmed yet:</strong> {amount(worth(BigInt(a.shares), held.rate))} USDT to {a.kind === "buy" ? "your vault" : short(a.to)}.</p>
       {a.txHash && <p><TxLink hash={a.txHash}>Open the transaction</TxLink></p>}
-      <p>{p.unspent ? "It has taken nothing from the mist so far. Trying again uses the same money, so only one of the two can arrive." : "Nothing else leaves until it lands."}</p>
+      <p>{p.unspent ? "It has taken nothing from the pool so far. Trying again uses the same money, so only one of the two can arrive." : "Nothing else leaves until it is confirmed."}</p>
       <button className={p.unspent ? "plain" : "go"} disabled={busy} onClick={() => void run("Looking at BNB Chain", p.refresh)}>Look again</button>
       {p.unspent && pool.relayer && <button className="go" disabled={busy} onClick={() => void again()}>Try the same again</button>}
       <p className="hint">Did it stay stuck? Taking that money back in public, under Take out, also ends it.</p>

@@ -148,10 +148,10 @@ function parse(b: any) {
 type Signed = NonNullable<ReturnType<typeof parse>>;
 
 function check({ factory, id, root, sig, order }: Signed) {
-  if (!knownFactory(factory)) throw new No(400, `The courier does not know this kind of nest. ${STAYS}`);
-  if (!order.calls.every(allowed)) throw new No(400, `The courier only moves the listed tokens and BNB, or swaps them. ${STAYS}`);
-  if (!order.gains.every((g) => g.token === BNB || TOKENS.has(g.token.toLowerCase())) || !order.gains.some((g) => g.least > 0n)) throw new No(400, `The order does not say what must arrive, so the courier will not send it. ${STAYS}`);
-  if (order.gas > MAX_ORDER_GAS) throw new No(400, `This order needs too much gas for the courier. ${STAYS}`);
+  if (!knownFactory(factory)) throw new No(400, `Our server does not know this kind of vault. ${STAYS}`);
+  if (!order.calls.every(allowed)) throw new No(400, `Our server only moves the listed tokens and BNB, or swaps them. ${STAYS}`);
+  if (!order.gains.every((g) => g.token === BNB || TOKENS.has(g.token.toLowerCase())) || !order.gains.some((g) => g.least > 0n)) throw new No(400, `The order does not say what must arrive, so our server will not send it. ${STAYS}`);
+  if (order.gas > MAX_ORDER_GAS) throw new No(400, `This order needs too much gas for our server. ${STAYS}`);
   const nest = nestAddress(factory, { id, root });
   const digest = orderDigest(nest, CHAIN_ID, order);
   const key = hexToBytes(`0x${[LMS_TYPE, LMOTS_TYPE].map((n) => n.toString(16).padStart(8, "0")).join("")}${id.slice(2)}${root.slice(2)}`);
@@ -215,18 +215,18 @@ async function deliver(client: Client, account: PrivateKeyAccount, s: Signed, ne
   const before = await already(client, digest);
   if (before) return before;
   checkTime(s.order.deadline);
-  if (!perNest.room(nest)) throw new No(429, `The courier has served this nest several times in the last hour. ${STAYS} Try again in an hour.`);
+  if (!perNest.room(nest)) throw new No(429, `Our server has served this vault several times in the last hour. ${STAYS} Try again in an hour.`);
   const [cents, price, balance] = await Promise.all([centsIn(client, nest), client.getGasPrice(), client.getBalance({ address: account.address }), book(client)]);
-  if (cents < 100n) throw new No(400, "This nest holds too little for the courier to serve, so nothing was sent.");
+  if (cents < 100n) throw new No(400, "This vault holds too little for our server to serve, so nothing was sent.");
   warnIfLow(balance, price);
 
   const args = [s.id, s.root, s.order, s.sig] as const;
   const call = { account: account.address, address: s.factory, abi: factoryAbi, functionName: "deployAndExecute", args, gasPrice: price } as const;
-  const empty = new No(503, `The courier has run out of BNB for gas. ${STAYS} Try again later.`);
+  const empty = new No(503, `Our server has run out of BNB for gas. ${STAYS} Try again later.`);
   if (balance < MAX_GAS * price) throw empty;
   // The estimate is the least gas that gets past the nest's own gas check. The rest is headroom for the calls.
   const least = await client.estimateContractGas(call);
-  if (least > MAX_GAS) throw new No(400, `This order needs too much gas for the courier. ${STAYS}`);
+  if (least > MAX_GAS) throw new No(400, `This order needs too much gas for our server. ${STAYS}`);
   const gas = (least * 13n) / 10n < MAX_GAS ? (least * 13n) / 10n : MAX_GAS;
   const cost = gas * price;
   // The nest uses up a signature even when the calls fail, so an order that would fail must not go out.
@@ -237,7 +237,7 @@ async function deliver(client: Client, account: PrivateKeyAccount, s: Signed, ne
   const uses = await client.estimateGas(rehearsal(s.factory, s, s.order.calls, s.order.gains).run).catch(() => null);
   if (uses !== null && s.order.gas > 3n * uses + 300_000n) throw new No(400, `This order asks for far more gas than it needs. ${STAYS}`);
   const saver = await isSaver(client, nest, cents);
-  if (!affordable(inGwei(cost), saver)) throw new No(503, `The courier has spent its gas money for today. ${STAYS} Try again tomorrow.`);
+  if (!affordable(inGwei(cost), saver)) throw new No(503, `Our server has spent its gas money for today. ${STAYS} Try again tomorrow.`);
 
   const hash = await broadcast(client, account, { to: s.factory, data: encodeFunctionData({ abi: factoryAbi, functionName: "deployAndExecute", args }), gas, gasPrice: price }, empty);
   reserved.set(hash, { gwei: inGwei(cost), saver, at: Date.now() });
@@ -282,10 +282,10 @@ const REFUSED: Record<string, string> = {
 
 function explain(e: unknown): No {
   if (e instanceof No) return e;
-  if (unanswered(e)) return new No(502, `BNB Chain did not answer the courier. ${STAYS} Try again in a minute.`);
+  if (unanswered(e)) return new No(502, `BNB Chain did not answer our server. ${STAYS} Try again in a minute.`);
   const revert = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : null;
   const name = revert instanceof ContractFunctionRevertedError ? revert.data?.errorName : undefined;
-  if (name === "LeafAlreadyUsed") return new No(422, "This signature was used before. The order may already have run, so look at what is in the nest.", false);
+  if (name === "LeafAlreadyUsed") return new No(422, "This signature was used before. The order may already have run, so look at what is in the vault.", false);
   return new No(422, (name && REFUSED[name]) || `BNB Chain refused the order. ${STAYS}`);
 }
 
@@ -293,9 +293,9 @@ export async function POST(req: Request): Promise<Response> {
   let known: Hex | null = null;
   try {
     const account = purse();
-    if (!account || !factory()) throw new No(503, `The courier is not running. ${STAYS}`);
+    if (!account || !factory()) throw new No(503, `Our server is not running. ${STAYS}`);
     const s = parse(await req.json().catch(() => null));
-    if (!s) throw new No(400, `This is not an order for a nest. ${STAYS}`);
+    if (!s) throw new No(400, `This is not an order for a vault. ${STAYS}`);
     const { nest, digest } = check(s);
     known = digest;
     const client = connect();
@@ -303,7 +303,7 @@ export async function POST(req: Request): Promise<Response> {
     if (before) return Response.json({ hash: before });
     // Counted only now, so nobody can use up the turns of others with junk.
     if (!perVisitor.take(req.headers.get("x-client-ip") || "unknown")) throw new No(429, `Too many orders from your network. ${STAYS} Try again in an hour.`);
-    if (waiting >= MAX_WAITING) throw new No(503, `The courier is busy. ${STAYS} Try again in a minute.`);
+    if (waiting >= MAX_WAITING) throw new No(503, `Our server is busy. ${STAYS} Try again in a minute.`);
     return Response.json({ hash: await inTurn(() => deliver(client, account, s, nest, digest)) });
   } catch (e) {
     const { status, message, clear } = explain(e);

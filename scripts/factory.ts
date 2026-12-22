@@ -1,7 +1,8 @@
 /**
  * How NestFactory gets to BNB Chain. The usual CREATE2 deployer puts it at an
  * address that follows from its code alone: whoever sends the transaction, the
- * result is this contract at this address or nothing.
+ * result is this contract at this address or nothing. It is there since 22 December 2026;
+ * test/factory.test.ts repeats the deployment on a local chain.
  */
 import { type Address, type Hex, concatHex, getCreate2Address } from "viem";
 

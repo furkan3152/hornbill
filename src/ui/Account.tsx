@@ -131,7 +131,8 @@ export function mistFor(h: Holdings, me: string): 1 | 2 | 3 {
   const good = checksFor(h, me, parseEther(String(BUCKETS[0]))).filter((c) => c.verdict === "good").length;
   return good === 3 ? 3 : good === 2 ? 2 : 1;
 }
-const MIST = { 1: "thin today", 2: "patchy today", 3: "thick" };
+/** The same outcome in words, under the pool's amount. */
+const CROWD = { 1: "easy to guess", 2: "partly hidden", 3: "good crowd" };
 
 type Sheets = "in" | "nest" | "out";
 /** What to do next, in one sentence, and which button does it. */
@@ -141,10 +142,10 @@ function nextStep(h: Holdings, k: Kept, planDue: Due | null, pool: Pool): [strin
   const holds = inNest(h).length > 0;
   const lost = k.broken[0];
   if (lost) return [lost.text, lost.what === "deposit" ? "in" : "nest"];
-  if (k.nest && !h.nest) return ["Looking into your nest.", null];
+  if (k.nest && !h.nest) return ["Looking into your vault.", null];
   if (loose > DUST) return ["A deposit left the pool, but the last step is missing: it is in your wallet as ppUSDT, not USDT.", "out"];
-  if (k.attempt) return ["Your last move out of the pool is still in the air. Nothing else leaves until it lands.", k.attempt.kind === "buy" ? "nest" : "out"];
-  if (k.order) return ["Your nest’s last order is still open. It lands, or it runs out within minutes.", "out"];
+  if (k.attempt) return ["Your last move out of the pool is not confirmed yet. Nothing else leaves until it is.", k.attempt.kind === "buy" ? "nest" : "out"];
+  if (k.order) return ["Your vault’s last order is still open. It goes through or runs out within minutes.", "out"];
   if (k.deposit) return ["Your deposit was sent and is not confirmed yet.", null];
   if (!pool.relayer) return mine > 0 ? ["This account was opened to take money home. Take out returns it in public.", "out"] : ["There is nothing of yours in the pool.", null];
   if (!isOpen() && mine === 0 && !holds) return ["Hornbill is not open yet. Please do not put money in.", null];
@@ -154,16 +155,16 @@ function nextStep(h: Holdings, k: Kept, planDue: Due | null, pool: Pool): [strin
     return [describe(planDue, { plan: k.plan, now: now(), usdt: usd }).line, planDue.kind === "wait" || planDue.kind === "short" || planDue.kind === "closed" ? null : "nest"];
   }
   const enough = reach(notes.ready) >= parseEther(String(BUCKETS[0]));
-  if (enough && !factory()) return ["The pool has cleared your deposit. The nest is not on BNB Chain yet, so it stays here and earns interest.", null];
-  if (enough) return [holds ? "There is cleared money in the mist. Nest more, or let it earn interest." : "The pool has cleared your deposit. You can nest it now, or wait for a thicker mist.", "nest"];
+  if (enough && !factory()) return ["The pool has cleared your deposit. The vault is not on BNB Chain yet, so it stays here and earns interest.", null];
+  if (enough) return [holds ? "There is cleared money in the pool. Buy more, or let it earn interest." : "The pool has cleared your deposit. You can buy with it now, or wait until more people have joined.", "nest"];
   if (notes.refused.length > 0) return ["The pool did not accept a deposit. You can take it back, in public.", "out"];
   if (notes.waiting.some((n) => n.asks)) return ["The pool asks for more proof about a deposit. See privacypools.com, or take it back, in public.", "out"];
   if (notes.waiting.some((n) => overdue(n, h.deposits))) return ["The pool is taking longer than the 7 days it promises. You can wait, or take the deposit back, in public.", "out"];
-  if (notes.waiting.length > 0) return [k.nest && k.proven ? "The pool is checking your deposit. Often within an hour, 7 days at most. Nothing is lost if you close this." : "The pool is checking your deposit. Meanwhile, build your nest.", k.nest && k.proven ? null : "nest"];
-  if (notes.ready.length > 0 && !holds) return ["What is left in the pool is too little to nest. It keeps earning interest.", null];
-  if (holds) return ["Your savings are in the nest.", null];
+  if (notes.waiting.length > 0) return [k.nest && k.proven ? "The pool is checking your deposit. Often within an hour, 7 days at most. Nothing is lost if you close this." : "The pool is checking your deposit. Meanwhile, build your vault.", k.nest && k.proven ? null : "nest"];
+  if (notes.ready.length > 0 && !holds) return ["What is left in the pool is too little for a purchase. It keeps earning interest.", null];
+  if (holds) return ["Your savings are in the vault.", null];
   if (usdt >= smallest(rate) && h.bnb < GAS_BNB) return ["Your wallet needs a little BNB for network fees before you can put in. 0.001 BNB is enough.", null];
-  if (usdt >= smallest(rate)) return ["Your USDT sits in the clearing, where anyone can count it.", "in"];
+  if (usdt >= smallest(rate)) return ["Your USDT sits in your wallet, where anyone can count it.", "in"];
   return [`Send at least ${atLeast(smallest(rate))} USDT on BNB Chain to your wallet, plus 0.001 BNB for fees. Press your address above to copy it.`, null];
 }
 
@@ -319,9 +320,9 @@ function Home({ address, provider, scene, setOwn, pool, store, onNest, deep }: W
 
   if (!held)
     return trouble ? (
-      <p className="hud-note" role="alert">The pool could not be read. Your money is still there. <button className="link" onClick={() => void refresh()}>Try again</button> <button className="link" onClick={onNest}>Open my nest</button></p>
+      <p className="hud-note" role="alert">The pool could not be read. Your money is still there. <button className="link" onClick={() => void refresh()}>Try again</button> <button className="link" onClick={onNest}>Open my vault</button></p>
     ) : (
-      <p className="busy hud-note" role="status">Looking for your birds</p>
+      <p className="busy hud-note" role="status">Reading your balances</p>
     );
 
   const { notes, rate } = held;
@@ -338,26 +339,26 @@ function Home({ address, provider, scene, setOwn, pool, store, onNest, deep }: W
     <>
       <div className="spots" aria-hidden="true">
         <button tabIndex={-1} title="Put in" disabled={settling} onClick={() => setSheet("in")} />
-        <button tabIndex={-1} title="Nest" disabled={settling} onClick={() => setSheet("nest")} />
+        <button tabIndex={-1} title="Vault" disabled={settling} onClick={() => setSheet("nest")} />
       </div>
       <header className="bar">
         <span className="wordmark"><Name /></span>
         <button className="chip" title="Copy your address" onClick={() => void navigator.clipboard.writeText(address).then(() => setNote("Your address is copied."), () => {})}>{short(address)}</button>
       </header>
       <section className="hud" aria-label="Your savings">
-        <p className="total"><strong>{nestUsd === null ? `${amount(inPool)} USDT` : money(nestUsd + Number(formatEther(inPool)))}</strong> <span>{nestUsd === null ? "in the pool, plus your nest" : "saved"}</span></p>
+        <p className="total"><strong>{nestUsd === null ? `${amount(inPool)} USDT` : money(nestUsd + Number(formatEther(inPool)))}</strong> <span>{nestUsd === null ? "in the pool, plus your vault" : "saved"}</span></p>
         <dl className="places">
-          <div><dt>Clearing</dt><dd>{amount(held.usdt)} <small>USDT</small></dd><dd className="who-sees">anyone can see</dd></div>
-          <div><dt>Mist</dt><dd>{amount(inPool)} <small>USDT</small></dd><dd className="who-sees">{inPool > 0n ? MIST[mistFor(held, address)] : "in the pool"}</dd></div>
-          <div><dt>Nest</dt><dd>{!nest ? "–" : !held.nest ? "–" : nestUsd === null ? "no price now" : money(nestUsd)}</dd><dd className="who-sees">{!nest ? "no nest file here" : !held.nest ? "looking inside" : names.length === 0 ? "empty" : names.length > 2 ? `${names.length} kinds of savings` : names.join(" and ")}{more > 0 && `, ${more} more ${more === 1 ? "nest" : "nests"} here`}</dd></div>
+          <div><dt>Wallet</dt><dd>{amount(held.usdt)} <small>USDT</small></dd><dd className="who-sees">anyone can see</dd></div>
+          <div><dt>Pool</dt><dd>{amount(inPool)} <small>USDT</small></dd><dd className="who-sees">{inPool > 0n ? CROWD[mistFor(held, address)] : "nothing yet"}</dd></div>
+          <div><dt>Vault</dt><dd>{!nest ? "–" : !held.nest ? "–" : nestUsd === null ? "no price now" : money(nestUsd)}</dd><dd className="who-sees">{!nest ? "no vault file here" : !held.nest ? "looking inside" : names.length === 0 ? "empty" : names.length > 2 ? `${names.length} kinds of savings` : names.join(" and ")}{more > 0 && `, ${more} more ${more === 1 ? "nest" : "nests"} here`}</dd></div>
         </dl>
-        {held.earned !== null && held.earned > 0n && <p className="earned">{amount(held.earned, 4)} USDT earned in the mist</p>}
+        {held.earned !== null && held.earned > 0n && <p className="earned">{amount(held.earned, 4)} USDT interest earned</p>}
         <p className="line" role="status">{note ?? line}{note && <button className="link" onClick={() => setNote(null)}>OK</button>}</p>
         {trouble && <p className="line" role="alert">The last update failed, so these numbers may be old. <button className="link" onClick={() => void refresh()}>Try again</button></p>}
       </section>
       <nav className="plank" aria-label="Actions">
-        <button className={next === "in" ? "next" : ""} {...hint("in")} disabled={settling} onClick={() => setSheet("in")}>Put in<small>into the mist</small></button>
-        <button className={next === "nest" ? "next" : ""} {...hint("nest")} disabled={settling} onClick={() => setSheet("nest")}>Nest<small>{nestLine}</small></button>
+        <button className={next === "in" ? "next" : ""} {...hint("in")} disabled={settling} onClick={() => setSheet("in")}>Put in<small>into the pool</small></button>
+        <button className={next === "nest" ? "next" : ""} {...hint("nest")} disabled={settling} onClick={() => setSheet("nest")}>Vault<small>{nestLine}</small></button>
         <button className={next === "out" ? "next" : ""} {...hint("out")} disabled={settling} onClick={() => setSheet("out")}>Take out<small>any time</small></button>
       </nav>
       {sheet === "in" && <PutIn {...props} />}

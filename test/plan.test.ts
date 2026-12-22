@@ -115,8 +115,8 @@ describe("schedule", () => {
     const p = plan();
     const d = P.due(p, facts(T0));
     for (const bad of [{ to: vk.slice(0, 42) as Address }, { shares: String(e(51)) }, { asset: "btcb" as const }, { kind: "send" as const, asset: "usdt" as const }, { inputs: [] }]) expect(() => P.begin(p, d, attempt("sgov", bad), T0)).toThrow("does not match");
-    expect(() => P.begin(buy(p, T0), { kind: "ready", asset: "xaut", shares: 50, fall: 0 }, attempt("xaut"), T0 + 1)).toThrow("No flight is due");
-    expect(() => P.begin(p, { kind: "wait", until: 1 }, attempt("sgov"), T0)).toThrow("No flight is due");
+    expect(() => P.begin(buy(p, T0), { kind: "ready", asset: "xaut", shares: 50, fall: 0 }, attempt("xaut"), T0 + 1)).toThrow("No buy is due");
+    expect(() => P.begin(p, { kind: "wait", until: 1 }, attempt("sgov"), T0)).toThrow("No buy is due");
   });
   it("stops after three failures until the user goes on", () => {
     let p = plan();
@@ -254,7 +254,7 @@ describe("random histories", () => {
         act(stale ? other! : store.plan.get()!);
       } catch (x) {
         // Only the simulated crash, or a stale page being turned away, may stop a step.
-        if (!(x instanceof Crash) && !(stale && /open|another tab|No flight|not part/.test((x as Error).message))) throw x;
+        if (!(x instanceof Crash) && !(stale && /open|another tab|No buy|not part/.test((x as Error).message))) throw x;
       }
       const p = store.plan.get()!;
       const open = p.runs.filter((x) => x.state === "sent");
@@ -289,7 +289,7 @@ describe("random histories", () => {
 
 describe("storage", () => {
   const p = start(plan(), T0);
-  it("is sealed, and names neither wallet nor nest", () => {
+  it("is sealed, and names neither wallet nor vault", () => {
     const t = P.sealPlan(p, vk);
     expect(t.toLowerCase()).not.toContain(nest.slice(2).toLowerCase());
     expect(P.openPlan(t, vk)).toEqual(p);
@@ -313,10 +313,10 @@ describe("words", () => {
     { kind: "check", run: p.runs[0]! }, { kind: "retry" }, { kind: "cost", costBps: 234 }, { kind: "closed", opens: T0 }, { kind: "no price" }, { kind: "short" }, { kind: "paused", why: "you" }, { kind: "paused", why: "fails" }, { kind: "unreadable" }, { kind: "ended" }, { kind: "done" },
   ];
   it("says what the design says", () => {
-    expect(P.describe(states[0]!, o).line).toMatch(/^Next flight around \w+day\. 1 of 4 done\.$/);
-    expect(P.describe(states[3]!, o)).toEqual({ line: "A flight is ready: 50.32 USDT into Bitcoin.", button: "Let it fly" });
-    expect(P.describe(states[4]!, o).line).toBe("Gold is 12% below its 30-day middle price. The next flight can leave now: 50.32 USDT.");
-    expect(P.describe(states[7]!, { ...o, usdt: null }).line).toBe("The price is 2.3% worse than the market. This flight stays in the mist.");
+    expect(P.describe(states[0]!, o).line).toMatch(/^Next buy around \w+day\. 1 of 4 done\.$/);
+    expect(P.describe(states[3]!, o)).toEqual({ line: "A buy is ready: 50.32 USDT into Bitcoin.", button: "See the price" });
+    expect(P.describe(states[4]!, o).line).toBe("Gold is 12% below its 30-day middle price. The next buy can go now: 50.32 USDT.");
+    expect(P.describe(states[7]!, { ...o, usdt: null }).line).toBe("The price is 2.3% worse than the market. This buy waits.");
     expect(P.riskWords(48.2)).toBe("This can lose a lot. Bitcoin fell about 48% in the last 90 days.");
     expect(P.riskWords(null)).toBe("This can lose a lot.");
     expect(P.linkWords(1)).toContain("At most 1 other wallet could");
@@ -370,7 +370,7 @@ describe("wish", () => {
   ];
   it.each(cases)("%s", (text, want) => expect(P.readWish(text).spec).toEqual(want));
   it("says what it heard, and nothing else", () => {
-    expect(P.readWish("aggressive, 100 weekly for 2 months, buy the dip").heard).toEqual(["Aggressive: mostly Bitcoin and BNB", "100 shares each flight, a little over 100 USDT", "a flight every week", "8 flights", "flying sooner if the price falls 10%"]);
+    expect(P.readWish("aggressive, 100 weekly for 2 months, buy the dip").heard).toEqual(["Aggressive: mostly Bitcoin and BNB", "100 shares each buy, a little over 100 USDT", "a buy every week", "8 buys", "buying sooner if the price falls 10%"]);
     expect(P.readWish("hello").heard).toEqual([]);
   });
   it("gives hostile text no way past the choices", () => {

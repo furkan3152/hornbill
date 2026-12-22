@@ -1,96 +1,105 @@
 # Hornbill
 
-**Private money needs a private place to rest.** Hornbill is a savings app on BNB Chain built on [Privacy Pools v2](https://docs.privacypools.com). Live page: [hornbill.onrender.com](https://hornbill.onrender.com)
+**Anyone who knows your wallet address can see how much you own. Hornbill moves your savings through a shared pool into a separate vault that is not openly tied to your wallet.**
 
-![The clearing, the mist and the hollow tree](docs/img/landing.png)
+![Hornbill's front page](docs/img/landing.png)
 
-Savings are the balance you keep longest and add to from the same wallet. On a public chain every top-up tells everyone who ever paid you what you own.
+**[Open the app](https://hornbill.onrender.com)** · [How it works](docs/how-it-works.md) · [Threat model](docs/threat-model.md) · [Vault contract](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3)
 
-In Hornbill your wallet sits in a **clearing**, where birdwatchers count what you have. You put USDT into Privacy Pools and fly into the **mist**, among the other birds. Later one bird leaves the mist and settles in a hollow tree. The watchers see that it happened; the chain does not say whose bird it was. That is your **nest**: a new address, never funded by your wallet, that holds a T-bill token, gold or Bitcoin and opens only with its own key.
+BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
-A real hornbill walls itself into its nest and leaves a slit. The name also has a bill in it.
+> **Status, 22 December 2026: not open for money yet.** The vault contract is on BNB Chain mainnet. The full path has run only on a fork, a local copy of BNB Chain mainnet, with no real money. No mainnet deposit, no users and no audit so far.
 
-**Status: not open yet.** The nest contract is on BNB Chain mainnet, and the live page takes no deposits until we have walked the whole way with our own money. So far everything below has run against a fork of BNB Chain mainnet: real Privacy Pools contracts, real proofs, real relayer quotes and real swap routes, with no real money. Nothing has been audited. Built for the BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
+## Try it in one minute, without a wallet
+
+1. [Open the app](https://hornbill.onrender.com) and press **See how it works**: five short pictures.
+2. Press **Look up a wallet**, then **Try one of Binance’s**. That is what a stranger sees of any wallet, yours too.
+3. Press **Details and risks** for what stays visible.
+
+The free server sleeps when nobody visits, so the first load can take a minute.
+
+## The problem
+
+Maya keeps savings in USDT. On Friday she splits a dinner bill and sends a friend 20 USDT. From that day the friend can open a block explorer and see her whole balance, and every time she adds to it. So can anyone that friend shows it to.
+
+A new wallet does not fix this: she has to fill it from the old one, and that payment is the link. Savings make it worse, because she tops up again and again.
+
+(Maya is an example, not a user.)
+
+## What Hornbill does
+
+| Step | What you do | What Privacy Pools v2 does | Code |
+| --- | --- | --- | --- |
+| **1. Put in** | Move USDT from your wallet into the pool | Yield deposit: USDT becomes ppUSDT and earns Aave interest. `prepareYieldDeposit` | [`flows.ts`](src/core/flows.ts) |
+| **2. Wait** | Nothing. It often takes an hour, 7 days at most | 0xbow screens the deposit; the SDK finds your notes and their status. `discoverNotes`, `yieldFor().earned` | [`pool.ts`](src/core/pool.ts) |
+| **3. Buy** | Pick T-bill tokens, gold, Bitcoin or BNB | One relayed transaction leaves the pool, swaps and delivers to your vault. Your wallet signs nothing. `relayWithdrawAndSwap` | [`spend.ts`](src/core/spend.ts) |
+| **4. Take out** | Sell or send from the vault, to any address | Not used: this is Hornbill's own [contract](contracts/src/Nest.sol) | [`exit.ts`](src/core/exit.ts) |
+
+Two more ways out of the pool: a private payout in USDT (`prepareYieldWithdrawRelay`), and taking a deposit back in public if it is refused or a service is down (`prepareRageQuit`). You can also spread buys over weeks with a [plan](docs/how-it-works.md#buying-plans).
+
+![The app after a private purchase, on the fork](docs/img/vault.png)
 
 ## Why it needs Privacy Pools
 
-| Without it | What goes wrong |
+| Instead of it | What goes wrong |
 | --- | --- |
-| A fresh wallet | Something has to fund it. That payment is the link, and every top-up repeats it. |
-| A mixer | It hides the link but puts you in a crowd with stolen money, which token issuers can block. |
-| An exchange | It hides you from the public, but holds your money and knows your name and every amount. |
+| A new wallet | Something has to fill it, and that payment points back to you |
+| A mixer | Your money sits with stolen money, which token issuers can block |
+| An exchange | It holds your money and knows your name and every amount |
 
-Privacy Pools v2 is the piece that does all of it at once: you keep the keys, 0xbow screens what comes in, the deposit earns interest while it waits, and one relayed transaction buys the asset at an address your wallet never touched. Interest makes waiting cheap, and waiting is what makes the crowd bigger. Take the pool away and Hornbill is a public wallet with a nice picture.
+Privacy Pools screens deposits, leaves the keys with you and pays interest while you wait. Waiting is what makes the crowd bigger. Without the pool, Hornbill would be an ordinary public wallet.
 
-## The steps
-
-| Step | What happens | Privacy Pools v2 SDK |
-| --- | --- | --- |
-| **Put in** | USDT becomes ppUSDT, one of four fixed share amounts, and earns Aave interest | key derivation, keystore registration, yield deposit |
-| **Wait in the mist** | 0xbow screens the deposit, up to 7 days, while others arrive | note discovery, association-set status, interest earned |
-| **Nest** | One relayed transaction spends pool money, buys the asset and delivers it to the nest | withdraw-and-swap with a signed fee quote; the change stays in the pool as a new note |
-| **Fly out privately** | A relayer pays out plain USDT to any address, so your wallet does not appear | relayed yield withdrawal, unwrapped to USDT |
-| **Take back in public** | The way home when a deposit is refused, or when nothing else answers | ragequit, then redeem |
-| **Take out of the nest** | The nest sells for USDT, or sends the token, to any address | none: Hornbill's own contract |
-
-A **flight plan** splits one deposit into 2 to 12 buys, daily, weekly or monthly, over a careful, balanced or aggressive mix. Nothing is bought while the page is closed: when a flight is due, the app prepares it, shows you the price, and you confirm. Keys that could buy on their own would have to live on a server, and we do not want them. You can type a plan as a sentence; fixed rules in the page read it, and nothing is sent. The mixes are presets, not advice.
-
-You can also swap one asset for another inside the nest.
-
-![The app after a private purchase](docs/img/nest.png)
-
-The picture is not decoration. There is one bird in the mist for every four wallets that have deposited, on your account page the mist is thick only when all three privacy checks pass for the smallest purchase, and the nest closes when something arrives in it.
+**Why a separate vault?** The pool cannot hold T-bill tokens, gold or Bitcoin. The vault can, and it opens only with its own key, which has nothing to do with your wallet.
 
 ## What stays private, and what does not
 
-| | Anyone can see | What the chain does not prove |
+| | Everyone can see | The chain does not show |
 | --- | --- | --- |
 | **Put in** | your wallet, the amount, the time | what you do with it next |
-| **Nest** | that someone in the pool bought, what, how much, and the nest's address | that it was you, though time and amount can point to you |
-| **Hold** | what the nest holds, and that all of it belongs to one person | whose it is |
-| **Take out** | the nest, the amount, the destination | your first wallet, unless you send it there |
+| **Buy** | that someone in the pool bought, what, how much, and the vault's address | that it was you |
+| **Hold** | what the vault holds, and that it all belongs to one person | whose it is |
+| **Take out** | the vault, the amount, the destination | your first wallet, unless you send it there |
 
-What can still leak, and what the design does about it:
+What can still give you away, and what we do about it:
 
-- **A small crowd.** On 22 Dec 2026, 51 wallets had ever deposited ppUSDT, and the pool held about 5,350 USDT. Before every purchase the app counts, from public data, how many others could have made it and every earlier purchase into the same nest, which it reads back from the chain, so a second device knows them too. It leaves out deposits already taken back, and says "Weak" or "Unknown" in plain words.
-- **Amounts.** Deposits come in four fixed share amounts, as the Privacy Pools docs ask apps to do. That helps only once several people use the same one. So far nobody else has, so the first Hornbill deposits stand out, and the app shows the count next to each amount.
-- **Two deposits at once.** A purchase paid from two deposits shows that on chain, so only wallets with two deposits can hide you. The app counts just those and says so.
-- **Change.** A purchase leaves the rest as a new note. Taking that note back in public shows which purchase it came from and links your wallet to your nest. The app offers the private way out first and asks before the public one.
-- **The services in between.** None of them gets your keys. 0xbow runs the screener and the relayer, so it could match your IP address across a deposit and a purchase. Our server and the node behind it answer for both your wallet and your nest. Running the app yourself with your own node removes those two, not 0xbow or LI.FI.
-- **Cryptography.** The pool's proofs use BN254, which the Ethereum Foundation [said in December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) should be treated as insecure. A break would let someone forge a proof and take pooled money; [0xbow says](https://0xbow.io/blog/pqai-update-for-privacy-pools) it would not reveal past proofs, and is adding a second verifier. Money in a nest does not depend on it.
+- **A small crowd.** About 50 wallets had ever deposited ppUSDT by 22 December 2026. Amount and time can point to you. Before each purchase the app counts, from public data, how many others could have made it, and says "Weak" when it is few.
+- **Unusual amounts.** Deposits come in four fixed sizes. That helps only once several people use the same one, so the first Hornbill users stand out.
+- **The services.** 0xbow, our server and its node could match your IP address across steps. None of them gets your keys. Running the app yourself removes our server, not 0xbow.
+- **BN254.** The Ethereum Foundation [said in December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that this curve, which the pool's proofs use, should be treated as insecure. A break could let someone take money that is in the pool. [0xbow says](https://0xbow.io/blog/pqai-update-for-privacy-pools) past proofs would not be revealed, and is adding a second verifier. The vault does not use BN254: its lock is a hash-based signature.
 
-More in [THREAT_MODEL.md](THREAT_MODEL.md).
+Everyone who could try, and what each one learns: [threat model](docs/threat-model.md).
 
-## How your money is guarded
+## What works today
 
-- **The nest says no.** Every order carries the least that must arrive and where. [`Nest.sol`](contracts/src/Nest.sol) measures the balance before and after and undoes everything if it is short, whatever the swap service answered.
-- **Prices come from somewhere else.** Quotes come from LI.FI. Bitcoin, gold, BNB and USDT are checked against Chainlink, and without a fresh price there is no trade. No feed on BNB Chain prices the T-bill token, so the app uses a fixed fund price near 100.5 USD, from two years of closes, times the share count that Ondo publishes on chain.
-- **Nothing is taken on trust.** Contract addresses are fixed in the code, so a relayer cannot swap in another router. Swap instructions are decoded and must name the right receiver, tokens, amount and minimum. Relayer fees have a ceiling.
-- **You see it first.** Every purchase, sale and private payout shows what you pay, the fees, what you should get and the least you will accept, before anything is signed.
-- **Never twice.** An attempt is written down before it leaves. If the answer gets lost, a retry can only spend the same notes, and the pool accepts them once.
-- **There is always a way out.** The nest opens with its file and passphrase alone, without a wallet, the pool or the relayer. If our courier is down, you sign the order and send it from another wallet.
-- **The backup has to work.** A nest cannot be used until you have opened its saved file with your passphrase.
+| Part | State |
+| --- | --- |
+| Front page, wallet lookup, public pool data | live |
+| Vault contract | on mainnet, source [verified](https://repo.sourcify.dev/56/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3), not yet used with real money |
+| Deposit, private purchase, private payout, public way back | tested on a mainnet fork |
+| Sale, swap and withdrawal from the vault | tested on a mainnet fork |
+| Buying plans | tested on a fork; none has run for real weeks |
+| Real users, audit | none |
 
-## The nest contract
+On the fork the pool contracts, proofs, relayer quotes and swap routes are the real ones. Two things are stood in for: the pool's approval of a new deposit, and the relayer's own transaction.
 
-[`Nest`](contracts/src/Nest.sol) moves tokens only with a hash-based signature: two-level LMS, called HSS in [RFC 8554](https://www.rfc-editor.org/rfc/rfc8554), SHA-256 only, checked on chain by [`LMS.sol`](contracts/src/LMS.sol). No owner, no admin, no upgrade, no ordinary-key path. Its address is computed from the key, so assets can arrive before the contract exists, and it is deployed on its first use.
+## For the judges
 
-Each signature uses one of about a million leaves, drawn at random, and may never use it again. The contract marks a leaf as used even when the order fails, and the app writes it down before signing. So the same nest can be opened from two devices: with 50 signatures between them, the chance that any two share a leaf is about 1 in 850, and one repeat alone rarely gives a key away.
+| Criterion | Where to look |
+| --- | --- |
+| Real-world usefulness, 30% | [The problem](#the-problem); **Look up a wallet** in the app |
+| Use of v2 features, 25% | [What Hornbill does](#what-hornbill-does): yield deposit, screening status, interest, withdraw-and-swap, private payout, ragequit |
+| User experience, 20% | One screen, three buttons, and the next step is lit. After the deposit, buying and paying out need no wallet signature and no BNB |
+| Privacy design, 15% | [What stays private](#what-stays-private-and-what-does-not); the checks in [`checks.ts`](src/core/checks.ts); [threat model](docs/threat-model.md) |
+| Technical execution, 10% | [`contracts`](contracts), [`test`](test), and how [money is guarded](docs/how-it-works.md#how-your-money-is-guarded) |
 
-The key is random and unrelated to your wallet. It lives in a file you keep, encrypted with your passphrase (scrypt, AES-256-GCM). Lose the file or the passphrase and what is in the nest is gone.
+## Contracts on BNB Chain
 
-This lock is of a kind quantum computers are not known to break. That covers the nest's own lock only: the tokens, BNB Chain and the pool use today's cryptography.
+| Contract | Address |
+| --- | --- |
+| Vault factory, `NestFactory` | [`0xbCa5414F5A69efbdaf46482a6425105420fDDBd3`](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3) |
+| Vault code, `Nest` | [`0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a`](https://bscscan.com/address/0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a) |
 
-## What a nest can hold
-
-| Token | Follows | Note |
-| --- | --- | --- |
-| [SGOVon](https://bscscan.com/token/0xc008c5F579ec1450F20099c39F587547e27c7523) | iShares 0-3 Month Treasury Bond ETF | A claim on Ondo, not on the bills. Trades on US working days, day and night |
-| [XAUt](https://bscscan.com/token/0x21cAef8A43163Eea865baeE23b9C2E327696A3bf) | Gold | Sells a little under the gold price |
-| [BTCB](https://bscscan.com/token/0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c) | Bitcoin | Binance-pegged |
-| [WBNB](https://bscscan.com/token/0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c) | BNB | |
-
-Ondo does not allow US persons or residents of a [list of other countries](https://docs.ondo.finance/ondo-stocks/eligibility.md), and in several more only professional or qualified investors may buy. The app asks you to confirm that you qualify.
+Neither has an owner or an upgrade path.
 
 ## Run it
 
@@ -104,12 +113,12 @@ npm run dev        # http://localhost:5173
 
 The front page works as is. Opening an account needs a BNB Chain RPC that answers log queries: copy `.env.example` to `.env` and set `BSC_RPC_URL`. The fork tests need no key.
 
-`npm run build && npm start` runs the production server ([`server.ts`](server.ts)); [`render.yaml`](render.yaml) describes the same for Render.
+`npm run build && npm start` runs the production server ([`server/index.ts`](server/index.ts)); [`render.yaml`](render.yaml) describes the same for Render.
 
 ## Check it
 
 ```sh
-npm test               # nest contract on a local chain, keys, plans, privacy checks, server
+npm test               # vault contract on a local chain, keys, plans, privacy checks, server
 npm run test:contracts # LMS against the RFC 8554 vector, HSS, fuzzing
 npm run test:fork      # deposits, purchases, private payout and attacks on a BNB Chain mainnet fork
 npm run test:browser   # the whole path clicked through in Chromium
@@ -117,38 +126,19 @@ npm run test:browser   # the whole path clicked through in Chromium
 
 The fork tests stand in for two things a fork cannot have: the pool's approval of a brand-new deposit, and the relayer's own transaction, which is sent by impersonating it. Everything else is the live service. The T-bill route needs Ondo's market to be open, normally Sunday evening to Friday evening, New York time.
 
-## Contracts on BNB Chain
+## Folders
 
-| Contract | Address |
+| Folder | What is in it |
 | --- | --- |
-| `NestFactory` | [`0xbCa5414F5A69efbdaf46482a6425105420fDDBd3`](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3) |
-| `Nest`, the code every nest runs | [`0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a`](https://bscscan.com/address/0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a) |
-
-The source of both is [verified on Sourcify](https://repo.sourcify.dev/56/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3) as an exact match. Neither has an owner.
-
-## What is real, what is not finished
-
-| Part | State |
-| --- | --- |
-| Deposit, note recovery, private purchase, private payout, ragequit | works on a mainnet fork; not yet done with real money |
-| Nest, sale to USDT, swap in the nest, courier | works on a mainnet fork; contracts on mainnet, not yet used with real money |
-| Flight plans | tested as rules and on a fork; no plan has run for real weeks |
-| "Interest earned" line | reads the live feeds; not yet seen with a real deposit |
-| Real users | none yet |
-| Audit | none |
-
-## Where to look
-
-| Criterion | Where |
-| --- | --- |
-| Real-world usefulness | "Look up a wallet" and "Watch the story" on the front page |
-| Use of v2 features | [`pool.ts`](src/core/pool.ts), [`flows.ts`](src/core/flows.ts), [`spend.ts`](src/core/spend.ts) |
-| User experience | [`src/ui`](src/ui), [`src/scene`](src/scene); one screen, and the next step is lit. Buying and paying out privately need no BNB from you; putting in and taking back in public do |
-| Privacy design | [`checks.ts`](src/core/checks.ts), [THREAT_MODEL.md](THREAT_MODEL.md) |
-| Technical execution | [`contracts`](contracts/src), [`test`](test) |
+| [`src/core`](src/core) | pool, purchases, privacy checks, vault keys, plans; no interface code |
+| [`src/ui`](src/ui), [`src/scene`](src/scene) | the screens and the forest |
+| [`contracts`](contracts) | the vault and its tests |
+| [`server`](server) | serves the page, reads the chain, and sends signed vault orders |
+| [`test`](test) | unit, local-chain, fork and browser tests |
+| [`docs`](docs) | how it works, threat model |
 
 ## Built on
 
-[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, LI.FI for routes, OpenZeppelin `Clones`, viem, noble. The LMS signer, its test vectors and the digits of the pixel font come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire); the Solidity verifier, the scene and everything else is new. Letters are [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (SIL OFL 1.1).
+[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, LI.FI for routes, OpenZeppelin `Clones`, viem, noble. The LMS signer, its test vectors and the digits of the pixel font come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire); everything else was built for this hackathon. Letters are [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (SIL OFL 1.1).
 
 MIT licensed.

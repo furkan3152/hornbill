@@ -28,21 +28,21 @@ export function Nest(p: SheetProps) {
   /** Another nest: to be built or loaded, or built and not yet proven. */
   const [adding, setAdding] = useState<"build" | "load" | NestFile | null>(null);
   const lost = (w: string) => p.kept.broken.some((b) => b.what === w);
-  let title = "Nest";
+  let title = "Vault";
   let body;
   if (lost("nest") && !adding) {
-    title = "Load your nest file";
+    title = "Load your vault file";
     body = <><p className="error">{p.kept.broken.find((b) => b.what === "nest")!.text}</p><Build {...act} restore onNest={p.reread} />
       {!busy && <p className="hint which">
         {nests().filter(backupProven).map((n) => <button key={n.nest} className="link" onClick={() => { setActiveNest(n.nest); p.reread(); }}>Go to {short(n.nest)}</button>)}
         <button className="link" onClick={() => setAdding("build")}>Build a new one</button>
       </p>}</>;
-  } else if (!factory()) body = <p>The nest contract is not on BNB Chain yet, so this step is closed. A deposit keeps earning interest in the pool, and you can take it back in public.</p>;
+  } else if (!factory()) body = <p>The vault contract is not on BNB Chain yet, so this step is closed. A deposit keeps earning interest in the pool, and you can take it back in public.</p>;
   else if (adding && typeof adding !== "string") {
     title = "Keep the way back in";
     body = <><Prove {...act} key={adding.nest} nest={adding} onNest={() => { setAdding(null); p.reread(); }} />{!busy && <button className="link" onClick={() => setAdding(null)}>Back to {short(nest?.nest ?? adding.nest)}</button>}</>;
   } else if (!nest || adding) {
-    title = adding ? "Another nest" : "Build your nest";
+    title = adding ? "Another vault" : "Build your vault";
     body = <><Build {...act} restore={adding === "load"} onNest={(n) => { setAdding((nest || lost("nest")) && !backupProven(n) ? n : null); p.reread(); }} />{adding && !busy && <button className="link" onClick={() => setAdding(null)}>Back</button>}</>;
   } else if (!proven) {
     title = "Keep the way back in";
@@ -53,7 +53,7 @@ export function Nest(p: SheetProps) {
     body = (
       <>
         <Tabs options={[["buy", "Buy now"], ["plan", "Plan"], ["swap", "Swap"]]} value={tab} onChange={setTab} disabled={busy} />
-        {tab === "swap" ? lost("order") ? <Broken {...p} {...act} what="order" /> : <Swap {...built} /> : tab === "plan" && p.kept.planLost ? <Plan {...built} /> : lost("move") ? <Broken {...p} {...act} what="move" /> : open ? open.kind === "buy" ? <OpenMove {...built} attempt={open} /> : <p>Your last payment out of the mist is still in the air. Nothing else leaves until it lands. Look under Take out.</p> : tab === "plan" ? <Plan {...built} /> : <Buy {...built} />}
+        {tab === "swap" ? lost("order") ? <Broken {...p} {...act} what="order" /> : <Swap {...built} /> : tab === "plan" && p.kept.planLost ? <Plan {...built} /> : lost("move") ? <Broken {...p} {...act} what="move" /> : open ? open.kind === "buy" ? <OpenMove {...built} attempt={open} /> : <p>Your last payment out of the pool is not confirmed yet. Nothing else leaves until it is. Look under Take out.</p> : tab === "plan" ? <Plan {...built} /> : <Buy {...built} />}
         {!busy && <Which nest={nest} reread={p.reread} onAdd={setAdding} />}
       </>
     );
@@ -71,11 +71,11 @@ function Which({ nest, reread, onAdd }: { nest: NestFile; reread: () => void; on
   const others = nests().filter((n) => n.nest !== nest.nest);
   return (
     <p className="hint which">
-      Nest <AddressLink address={nest.nest} />
+      Vault <AddressLink address={nest.nest} />
       <button className="link" onClick={() => download(nest)}>Save its file</button>
       {others.map((n) => backupProven(n) ? <button key={n.nest} className="link" onClick={() => { setActiveNest(n.nest); reread(); }}>Go to {short(n.nest)}</button> : <button key={n.nest} className="link" onClick={() => onAdd(n)}>Finish {short(n.nest)}</button>)}
       {damagedNests().map((a: Address) => <button key={a} className="link" onClick={() => onAdd("load")}>{short(a)} is damaged here: load its file</button>)}
-      <button className="link" onClick={() => onAdd("build")}>Another nest</button>
+      <button className="link" onClick={() => onAdd("build")}>Another vault</button>
     </p>
   );
 }
@@ -112,7 +112,7 @@ function Buy(p: Built) {
   useStep(checking);
   if (!pool.relayer) return <p>This account was opened only to take money home. Reload the page and open it the normal way to buy.</p>;
   if (options.length === 0)
-    return <p>{held.notes.waiting.length > 0 ? "Your nest is ready. When the pool has cleared your deposit, you can buy here." : held.notes.ready.length > 0 ? `What is left in the pool is less than the smallest purchase, ${amount(worth(parseEther(String(BUCKETS[0])), held.rate))} USDT.` : "Your nest is ready. Put in USDT first, then buy here."}</p>;
+    return <p>{held.notes.waiting.length > 0 ? "Your vault is ready. When the pool has cleared your deposit, you can buy here." : held.notes.ready.length > 0 ? `What is left in the pool is less than the smallest purchase, ${amount(worth(parseEther(String(BUCKETS[0])), held.rate))} USDT.` : "Your vault is ready. Put in USDT first, then buy here."}</p>;
   if (offer) return <OfferReview {...p} offer={offer} onOffer={setOffer} />;
 
   const checks = checksFor(held, address, parseEther(String(shares)));
@@ -130,7 +130,7 @@ function Buy(p: Built) {
     );
   return (
     <>
-      <h3>Could a birdwatcher guess it was you?</h3>
+      <h3>Could someone guess it was you?</h3>
       <ul className="checks">
         {checks.map((c) => <li key={c.id} className={c.verdict}><strong>{MARK[c.verdict]}</strong><span>{c.text}</span></li>)}
       </ul>
@@ -156,9 +156,9 @@ function Swap(p: Built) {
   const [part, setPart] = useState<number>(100);
   const [exit, setExit] = useState<Exit | null>(null);
   if (kept.order) return <OpenOrder {...p} nest={nest.nest} order={kept.order} />;
-  if (!held.nest) return <p>Looking into this nest.</p>;
-  if (has.length === 0) return <p>There is nothing in this nest to swap yet.</p>;
-  if (exit) return <Sign {...p} exit={exit} to={null} done={(link) => <>Swapped inside the nest. {link}</>} onBack={() => setExit(null)} />;
+  if (!held.nest) return <p>Looking into this vault.</p>;
+  if (has.length === 0) return <p>There is nothing in this vault to swap yet.</p>;
+  if (exit) return <Sign {...p} exit={exit} to={null} done={(link) => <>Swapped inside the vault. {link}</>} onBack={() => setExit(null)} />;
   const own = has.find((x) => x.id === from) ?? has[0]!;
   const n = (own.n * BigInt(part)) / 100n;
   const goals = (["usdt", ...ASSET_IDS] as const).filter((id) => id !== own.id);
@@ -169,7 +169,7 @@ function Swap(p: Built) {
       <Select label="From" options={has.map((x) => ({ value: x.id, label: name(x.id) }))} value={own.id} onChange={setFrom} disabled={busy} />
       <Choices legend="How much" name="part" options={PARTS} value={part as 100} onChange={setPart} disabled={busy} />
       <Select label="Into" options={goals.map((id) => ({ value: id, label: name(id) }))} value={goal} onChange={setInto} disabled={busy} />
-      <p className="hint">{goal !== "usdt" && ABOUT[goal]} Everyone sees this nest trade; the chain does not say it is yours.</p>
+      <p className="hint">{goal !== "usdt" && ABOUT[goal]} Everyone sees this vault trade; the chain does not say it is yours.</p>
       <button className="go" disabled={busy} onClick={() => void run("Asking for a price", async () => { await assertNest(nestChain, nest); setExit(await swapInNest({ client: nestChain, nest: nest.nest, from: own.id, into: goal, amount: n })); })}>See the price for {assetAmount(own.id, n)}</button>
     </>
   );

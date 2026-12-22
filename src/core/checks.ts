@@ -127,11 +127,11 @@ export function moveChecks({ deposits, me, asset, shares, usual, parts, poolShar
 
   return [
     earlier === null
-      ? { id: "crowd", verdict: "unknown", text: "Your earlier buys into this nest could not be read, so this was not checked." }
+      ? { id: "crowd", verdict: "unknown", text: "Your earlier buys into this vault could not be read, so this was not checked." }
       : {
           id: "crowd",
           verdict: fresh >= ENOUGH_OTHERS ? "good" : "weak",
-          text: `${parts > 1 ? "This spends two deposits. " : ""}${wallets(crowd)} could have paid for ${earlier.length > 0 ? "all your buys into this nest" : "this"}.${crowd > 0 ? ` ${fresh > 0 ? `At most ${fresh}` : "None"} of them put in a similar amount in the last 30 days.` : ""}`,
+          text: `${parts > 1 ? "This spends two deposits. " : ""}${wallets(crowd)} could have paid for ${earlier.length > 0 ? "all your buys into this vault" : "this"}.${crowd > 0 ? ` ${fresh > 0 ? `At most ${fresh}` : "None"} of them put in a similar amount in the last 30 days.` : ""}`,
         },
     mine.length === 0
       ? { id: "gap", verdict: "unknown", text: "Your deposit is not in the public record yet." }
@@ -147,7 +147,7 @@ export function moveChecks({ deposits, me, asset, shares, usual, parts, poolShar
         : flock < ENOUGH_SINCE
           ? { id: "amount", verdict: "weak", text: `${wallets(flock)} lately put in one of Hornbill's amounts this large. Someone who knows Hornbill would look at you first.` }
           : earlier === null
-            ? { id: "amount", verdict: "unknown", text: "Your earlier buys into this nest could not be read, so the amounts cannot be compared." }
+            ? { id: "amount", verdict: "unknown", text: "Your earlier buys into this vault could not be read, so the amounts cannot be compared." }
             : { id: "amount", verdict: "good", text: copiesMine ? `${wallets(twins)} put in this exact amount in the last 30 days.` : `This is not what you put in, and ${lower(wallets(flock))} lately used one of Hornbill's amounts this large.` },
   ];
 }

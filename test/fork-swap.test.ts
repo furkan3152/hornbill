@@ -61,7 +61,7 @@ beforeAll(async () => {
     const all = JSON.parse(text);
     return Response.json(Array.isArray(all) ? all.map(fix) : fix(all));
   }), COURIER_KEY: purse });
-  const courier = await import("../api/courier.ts");
+  const courier = await import("../server/courier.ts");
   let visitor = 0;
   url = await serve(stops, async (method, body) => {
     const r = method === "GET" ? await courier.GET() : await courier.POST(new Request("http://x/", { method: "POST", body, headers: { "x-client-ip": String(visitor++) } }));
@@ -144,7 +144,7 @@ it.each(ASSET_IDS)("takes %s out as USDT and as itself, with the loose USDT and 
   console.log(`${symbol}: sale costs at most ${sale.costBps} bps, signed ${sale.gas} gas, used ${gasSale}; move signed ${move.gas}, used ${gasMove}`);
 }, 90_000);
 
-it("changes one asset into another and USDT into an asset, inside the nest", async () => {
+it("changes one asset into another and USDT into an asset, inside the vault", async () => {
   const n = newNest();
   await give(USDT, n.nest, parseEther("60"));
   const first = await swapInNest({ client, nest: n.nest, from: "usdt", into: "sgov", amount: parseEther("40") });
@@ -193,7 +193,7 @@ it("signs nothing when LI.FI names a thief, half the amount, no real minimum or 
   expect(n.saved).toEqual([]);
 }, 60_000);
 
-it("the nest itself stops a swap that pays someone else, and says so", async () => {
+it("the vault itself stops a swap that pays someone else, and says so", async () => {
   const n = newNest();
   await buyFor(n.nest, "wbnb", parseEther("40"));
   const before = await held(ASSETS.wbnb.address, n.nest);
@@ -220,7 +220,7 @@ it("the nest itself stops a swap that pays someone else, and says so", async () 
   expect([await held(ASSETS.wbnb.address, n.nest), await held(USDT, THIEF)]).toEqual([before, 0n]);
 }, 60_000);
 
-it("a lost answer from the courier is looked up on the chain, and sending again moves nothing twice", async () => {
+it("a lost answer from our server is looked up on the chain, and sending again moves nothing twice", async () => {
   const n = newNest();
   await give(USDT, n.nest, parseEther("5"));
   const to = someone();
@@ -249,7 +249,7 @@ it("leaves the BNB behind for a receiver that refuses it, and knows when an orde
 
   vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => (String(u) === url && i?.method === "POST" ? Promise.reject(new Error("cut")) : fetchForFork(u, i)));
   const r = await n.send(exit);
-  expect(r).toMatchObject({ state: "open", why: "The courier did not answer." });
+  expect(r).toMatchObject({ state: "open", why: "Our server did not answer." });
   vi.stubGlobal("fetch", fetchForFork);
   const { order } = r as { order: SignedOrder };
   await client.increaseTime({ seconds: 700 });

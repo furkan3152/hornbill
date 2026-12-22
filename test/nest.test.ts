@@ -43,7 +43,7 @@ beforeEach(async () => {
   snapshot = await client.snapshot();
 });
 
-describe("nest address", () => {
+describe("vault address", () => {
   it("is the same offline and on chain", async () => {
     expect(await client.readContract({ address: factory, abi: factoryAbi, functionName: "nestOf", args: [k.id, k.root] })).toBe(nest);
   });
@@ -70,7 +70,7 @@ describe("signatures", () => {
     const o = pay(5n);
     for (const bad of [pay(6n), pay(5n, factory), { ...o, gains: [] }, { ...o, gains: [{ ...o.gains[0]!, least: 4n }] }, { ...o, gas: 1n }, { ...o, deadline: LATER + 1n }]) await expect(run(bad, sig)).rejects.toThrow(/InvalidSignature/);
   });
-  it("reject another key, another nest and another chain", async () => {
+  it("reject another key, another vault and another chain", async () => {
     for (const sig of [signOrder(other, 0, nest, 56, pay(5n)), signOrder(key, 0, factory, 56, pay(5n)), signOrder(key, 0, nest, 1, pay(5n))]) await expect(run(pay(5n), sig)).rejects.toThrow(/InvalidSignature/);
   }, 30_000);
   it("reject a lower key the top key never signed", async () => {

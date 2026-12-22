@@ -12,9 +12,9 @@ import { extname, join, relative } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import * as courier from "./api/courier.ts";
-import { Limiter, visitor } from "./api/limit.ts";
-import * as rpc from "./api/rpc.ts";
+import * as courier from "./courier.ts";
+import { Limiter, visitor } from "./limit.ts";
+import * as rpc from "./rpc.ts";
 import { HEADERS } from "./headers.ts";
 
 type Run = (r: Request) => Promise<Response>;
@@ -173,7 +173,7 @@ export async function app(root: string) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const { server, compressed } = await app(join(import.meta.dirname, "dist"));
+  const { server, compressed } = await app(join(import.meta.dirname, "../dist"));
   compressed.catch((e: Error) => console.error(`No compressed copies: ${e.name}`));
   server.listen(Number(process.env.PORT ?? 3000), "0.0.0.0", () => {
     console.log("Hornbill is up");

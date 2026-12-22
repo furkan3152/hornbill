@@ -50,7 +50,7 @@ function nestAt(address: string): NestFile | null {
   } catch {
     /* reported below */
   }
-  throw new Error(`The saved file of nest ${address} is damaged on this device. It was not deleted. Load your backup of that nest file to go on.`);
+  throw new Error(`The saved file of vault ${address} is damaged on this device. It was not deleted. Load your backup of that vault file to go on.`);
 }
 
 /** Every nest entry on this device, and its file where it can be read. */
@@ -102,7 +102,7 @@ export function addNest(f: NestFile): void {
 }
 
 export function setActiveNest(nest: Address): void {
-  if (!nestAt(nest)) throw new Error("This nest is not on this device.");
+  if (!nestAt(nest)) throw new Error("This vault is not on this device.");
   write(ACTIVE, low(nest));
 }
 
@@ -130,7 +130,7 @@ export const leaves: LeafStore = {
     const text = read(leafKey(nest));
     if (text === null) return [];
     const l = parsed(text);
-    if (!Array.isArray(l) || !l.every((n) => Number.isInteger(n) && n >= 0 && n < HSS_LEAVES)) throw new Error("The list of signatures this nest has used could not be read, so nothing was signed. Your money is still in the nest: open its file in another browser to reach it.");
+    if (!Array.isArray(l) || !l.every((n) => Number.isInteger(n) && n >= 0 && n < HSS_LEAVES)) throw new Error("The list of signatures this vault has used could not be read, so nothing was signed. Your money is still in the vault: open its file in another browser to reach it.");
     return l as number[];
   },
   /** Only ever grows, whatever another tab has added meanwhile. */
@@ -155,7 +155,7 @@ function forgetAt(key: string, get: () => unknown) {
   } catch {
     return localStorage.removeItem(key);
   }
-  throw new Error("This entry can be read, so it was not forgotten. What it describes may still land.");
+  throw new Error("This entry can be read, so it was not forgotten. What it describes may still go through.");
 }
 
 function parseSignedOrder(x: unknown): SignedOrder | null {
@@ -178,7 +178,7 @@ export function openOrder(nest: Address): Slot<SignedOrder> {
     const text = read(key);
     if (text === null) return null;
     const o = parseSignedOrder(parsed(text));
-    if (!o || low(o.nest) !== low(nest)) throw new Error("The last signed order of this nest could not be read. Look at the nest on BscScan before you sign another one.");
+    if (!o || low(o.nest) !== low(nest)) throw new Error("The last signed order of this vault could not be read. Look at the vault on BscScan before you sign another one.");
     return o;
   };
   return {
@@ -186,8 +186,8 @@ export function openOrder(nest: Address): Slot<SignedOrder> {
     save(o) {
       if (o === null) return localStorage.removeItem(key);
       const old = get();
-      if (old && old.sig !== o.sig) throw new Error("An order from this nest is still open. Wait until it lands or runs out.");
-      if (!parseSignedOrder(o) || low(o.nest) !== low(nest)) throw new Error("This order could not be saved, so it was not sent. Your money is still in the nest.");
+      if (old && old.sig !== o.sig) throw new Error("An order from this vault is still open. Wait until it goes through or runs out.");
+      if (!parseSignedOrder(o) || low(o.nest) !== low(nest)) throw new Error("This order could not be saved, so it was not sent. Your money is still in the vault.");
       write(key, JSON.stringify(o));
     },
     forget: () => forgetAt(key, get),
@@ -227,7 +227,7 @@ export function accountStore(viewingKey: Hex) {
     };
   };
 
-  const attempt = sealed<Attempt>("spend", parseAttempt, "The last move out of the pool could not be read. Check your nest and the pool before you try again. Nothing was sent now.");
+  const attempt = sealed<Attempt>("spend", parseAttempt, "The last move out of the pool could not be read. Check your vault and the pool before you try again. Nothing was sent now.");
   const bought = sealed<{ nest: string; time: number; shares: string }[]>(
     "bought",
     (x) => (Array.isArray(x) && x.every((b) => b && typeof b.nest === "string" && Number.isFinite(b.time) && /^\d{1,78}$/.test(b.shares)) ? x : null),
@@ -244,7 +244,7 @@ export function accountStore(viewingKey: Hex) {
       get: attempt.get,
       save(a: Attempt | null) {
         const old = a && attempt.get();
-        if (old && !sameNotes(old.inputs, a.inputs)) throw new Error("The last move out of the pool is still open. Nothing else leaves until it lands.");
+        if (old && !sameNotes(old.inputs, a.inputs)) throw new Error("The last move out of the pool is still open. Nothing else leaves until it is confirmed.");
         attempt.save(a);
       },
       forget: attempt.forget,
@@ -254,7 +254,7 @@ export function accountStore(viewingKey: Hex) {
       get: getPlan,
       save(p: Plan | null) {
         const old = getPlan();
-        if (old && !follows(old, p)) throw new Error("The plan has changed in another tab, or a flight is still open. Reload the page and look again.");
+        if (old && !follows(old, p)) throw new Error("The plan has changed in another tab, or a buy is still open. Reload the page and look again.");
         if (p === null) return localStorage.removeItem(planKey);
         write(planKey, sealPlan(p, viewingKey));
       },

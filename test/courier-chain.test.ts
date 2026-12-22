@@ -23,7 +23,7 @@ let factory: Address;
 let nests: Address[];
 let snapshot: Hex;
 let proxy: Server;
-let courier: typeof import("../api/courier.ts");
+let courier: typeof import("../server/courier.ts");
 let asked: any[] = [];
 /** Set to drop the answer after the node has taken the transaction, as a cut connection does. */
 let loseAnswer = false;
@@ -98,18 +98,18 @@ beforeEach(async () => {
   vi.stubEnv("COURIER_KEY", purseKey);
   vi.stubEnv("VITE_NEST_FACTORY", factory);
   vi.stubEnv("BSC_RPC_URL", `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
-  courier = await import("../api/courier.ts");
+  courier = await import("../server/courier.ts");
 });
 
 describe("serving", () => {
-  it("builds the nest, moves the token and pays the gas", async () => {
+  it("builds the vault, moves the token and pays the gas", async () => {
     expect(await isOpen()).toBe(true);
     const { status, hash } = await raw(body(send()));
     expect(status).toBe(200);
     expect(await events(hash!)).toContain("Executed");
     expect(await balance(SGOV, bob)).toBe(one);
   });
-  it("sends the largest order it takes with enough gas for the nest's own check, and never more than the cap", async () => {
+  it("sends the largest order it takes with enough gas for the vault's own check, and never more than the cap", async () => {
     // The swap contract's place is taken by code that uses about 1.1 million gas.
     await client.setCode({ address: LIFI_DIAMOND, bytecode: "0x620abe005f2000" });
     const heavy = send(one, { gas: 2_500_000n, calls: [transferCall(SGOV, bob, one), { to: LIFI_DIAMOND, value: 0n, data: "0x12345678" }] });
@@ -123,7 +123,7 @@ describe("serving", () => {
     const least = await client.estimateContractGas({ address: factory, abi: factoryAbi, functionName: "deployAndExecute", args: [args.id, args.root, args.order, args.sig] });
     expect(least).toBeLessThan(tx.gas);
     const { hash: small } = await raw(body(send(), { key: 1 }));
-    console.log(`plain transfer with a new nest: used ${(await mined(client, small!)).gasUsed}`);
+    console.log(`plain transfer with a new vault: used ${(await mined(client, small!)).gasUsed}`);
   });
   it("sends BNB and allows the swap contract", async () => {
     await client.setBalance({ address: nests[0]!, value: one });
@@ -161,12 +161,12 @@ describe("attacks on the purse", () => {
     const b = body(send());
     await mined(client, (await raw(b)).hash!);
     vi.resetModules();
-    courier = await import("../api/courier.ts");
+    courier = await import("../server/courier.ts");
     expect(await raw(b)).toMatchObject({ status: 422, error: expect.stringMatching(/used before/) });
     expect((await raw(b)).sent).toBeUndefined();
     expect(await spent()).toBe(1);
   });
-  it("a nest gets 6 an hour, from any number of addresses", async () => {
+  it("a vault gets 6 an hour, from any number of addresses", async () => {
     const got = [];
     for (let leaf = 0; leaf < 8; leaf++) got.push((await raw(body(send(10n ** 15n, { deadline: soon(1800 + leaf) }), { leaf }), `10.0.${leaf}.1`)).status);
     expect(got).toEqual([200, 200, 200, 200, 200, 200, 429, 429]);
@@ -183,7 +183,7 @@ describe("attacks on the purse", () => {
     expect(got.slice(12)).toEqual([429, 429]);
   }, 20_000);
   const NO_MONEY = { status: 503, error: expect.stringMatching(/gas money for today/), sent: false };
-  it("spends half of the day's money on anyone, counts what receipts say, and keeps the rest for savings that have lain in a nest for a day", async () => {
+  it("spends half of the day's money on anyone, counts what receipts say, and keeps the rest for savings that have lain in a vault for a day", async () => {
     await client.setBalance({ address: purse, value: one });
     // 20 times the usual price, so the day's 0.01 BNB is soon used up.
     const price = parseGwei("1");
@@ -266,7 +266,7 @@ describe("what it refuses to look at", () => {
       ["too much gas", { gas: 2_500_001n }],
     ];
     for (const [what, o] of no) expect([what, (await raw(body({ ...good, ...o }))).status]).toEqual([what, 400]);
-    expect((await raw(body(good, { factory: other }))).error).toMatch(/does not know this kind of nest/);
+    expect((await raw(body(good, { factory: other }))).error).toMatch(/does not know this kind of vault/);
     for (const bad of [{ id: "0x" }, { root: 5 }, { sig: "0x00" }, { order: null }, { order: { ...good, gas: 200000 } }, { order: { ...good, gas: "0x10" } }, { order: { ...good, deadline: "-1" } }, { order: { ...good, calls: [null] } }]) expect((await raw(body(good, bad))).status).toBe(400);
     expect(asked).toEqual([]);
   }, 20_000);
@@ -282,7 +282,7 @@ describe("what it refuses to look at", () => {
 });
 
 describe("trouble on the way", () => {
-  it("three nests at the same moment all get served", async () => {
+  it("three vaults at the same moment all get served", async () => {
     const all = await Promise.all(keys.map(async (_, key) => raw(body(send(), { key }))));
     expect(all.map((r) => r.status)).toEqual([200, 200, 200]);
     for (const r of all) expect(await events(r.hash!)).toContain("Executed");
@@ -290,7 +290,7 @@ describe("trouble on the way", () => {
   it("a node that names an old nonce does not stop the next order", async () => {
     await mined(client, (await raw(body(send(), { key: 0 }))).hash!);
     vi.resetModules();
-    courier = await import("../api/courier.ts");
+    courier = await import("../server/courier.ts");
     pendingNonce = `0x${baseNonce.toString(16)}`;
     const r = await raw(body(send(), { key: 1 }));
     expect(await events(r.hash!)).toContain("Executed");

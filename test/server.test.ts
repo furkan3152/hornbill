@@ -7,8 +7,8 @@ import { gunzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { keccak256, stringToBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { Limiter, visitor } from "../api/limit.ts";
-import { HEADERS } from "../headers.ts";
+import { Limiter, visitor } from "../server/limit.ts";
+import { HEADERS } from "../server/headers.ts";
 import { POOL, SGOV } from "../src/core/config.ts";
 
 const at = (s: Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
@@ -46,7 +46,7 @@ afterEach(() => {
 const post = (f: (r: Request) => Promise<Response>, body: unknown, ip = "1.2.3.4") => f(new Request("http://x/", { method: "POST", headers: { "x-client-ip": ip }, body: typeof body === "string" ? body : JSON.stringify(body) }));
 const call = (method: string, params: unknown[] = [], id: unknown = 1) => ({ jsonrpc: "2.0", id, method, params });
 const logs = (o: object = {}) => call("eth_getLogs", [{ address: POOL.poolVault, topics: [], fromBlock: "0x7000000", toBlock: "0x700270f", ...o }]);
-const loadRpc = async () => (await import("../api/rpc.ts")).POST;
+const loadRpc = async () => (await import("../server/rpc.ts")).POST;
 
 describe("visitors", () => {
   it("one IPv6 /64 is one visitor, and an IPv4 address is itself however it is written", () => {
@@ -127,7 +127,7 @@ describe("the RPC endpoint", () => {
     for (let i = 0; i < 700; i++) if ((await (await post(rpc, batch, `10.0.${i % 250}.1`)).json()).length === 10) passed++;
     expect(passed).toBe(600);
   });
-  it("reads logs of the pool and of a nest's own events only, 10,000 blocks at a time", async () => {
+  it("reads logs of the pool and of a vault's own events only, 10,000 blocks at a time", async () => {
     const rpc = await loadRpc();
     const { encodeEventTopics } = await import("viem");
     const { nestAbi } = await import("../src/core/nest.ts");
@@ -147,7 +147,7 @@ describe("the RPC endpoint", () => {
     for (const params of [[{ to: SGOV }, "latest", { [SGOV]: { balance: "0x1" } }], [{ data: "0x60" }, "latest"], [{ to: SGOV, foo: "0x" }], [{ to: SGOV, data: 5 }], [null], []]) expect((await (await post(rpc, call("eth_call", params))).json()).error.code).toBe(-32602);
     expect(seen).toEqual([]);
   });
-  it("lets a nest bring its own code to try an order before it is built, and nothing else", async () => {
+  it("lets a vault bring its own code to try an order before it is built, and nothing else", async () => {
     const rpc = await loadRpc();
     const { nestCode } = await import("../src/core/nest.ts");
     const code = nestCode(POOL.poolVault, { id: `0x${"ab".repeat(16)}`, root: `0x${"cd".repeat(32)}` });
@@ -237,9 +237,9 @@ describe("the RPC endpoint", () => {
   });
 });
 
-describe("the courier without a purse", () => {
+describe("our server without a purse", () => {
   it("says it is closed and serves nothing", async () => {
-    const { GET, POST, purseAddress } = await import("../api/courier.ts");
+    const { GET, POST, purseAddress } = await import("../server/courier.ts");
     expect(await (await GET()).json()).toEqual({ open: false });
     expect((await post(POST, {})).status).toBe(503);
     expect(purseAddress()).toBeNull();
@@ -250,7 +250,7 @@ describe("the courier without a purse", () => {
   });
 
   it("takes a private key, or a long random secret from the host, and no guessable one", async () => {
-    const { purseAddress } = await import("../api/courier.ts");
+    const { purseAddress } = await import("../server/courier.ts");
     const of = (text: string) => (vi.stubEnv("COURIER_KEY", text), purseAddress());
     const key = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
     expect([of(`0x${key}`), of(key), of(` ${key}\n`)]).toEqual(Array(3).fill("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"));
@@ -280,7 +280,7 @@ describe("the web server", () => {
   });
   beforeEach(async () => {
     vi.stubEnv("RENDER", "true");
-    const made = await (await import("../server.ts")).app(join(root, "dist"));
+    const made = await (await import("../server/index.ts")).app(join(root, "dist"));
     server = made.server;
     await listen(server);
     url = at(server);

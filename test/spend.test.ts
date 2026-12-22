@@ -401,7 +401,7 @@ describe("handing it over", () => {
     await expect(at("2026-12-22T12:00:00Z")).rejects.toThrow("may be closed");
   });
 
-  describe("purchases into a nest, from the chain alone", () => {
+  describe("purchases into a vault, from the chain alone", () => {
     /** NOTE was spent into the nest, and the change of it elsewhere. */
     const history = () => {
       const { session, notes, note } = account([]);
@@ -452,7 +452,7 @@ it("empty notes pay for nothing, and partsFor counts what pickNotes would spend"
 
 it("reach: two notes at most", () => expect(reach([1n, 5n, 3n].map((shares) => ({ shares })))).toBe(8n));
 
-describe("the nest", () => {
+describe("the vault", () => {
   const artifact = (n: string) => (JSON.parse(readFileSync(`contracts/out/${n}.sol/${n}.json`, "utf8")) as { deployedBytecode: { object: Hex } }).deployedBytecode.object;
   it("NEST_CODE belongs to the compiled contracts", () => {
     // The compiler leaves zeros where the factory's code names its implementation.
@@ -467,7 +467,7 @@ describe("the nest", () => {
     for (const a of [zeroAddress, "0x0000000000000000000000000000000000001000", USDT, PP_USDT, SGOV, ASSETS.xaut.address, POOL.poolVault, POOL.relaySwaps, LIFI_DIAMOND, NEST.replace("b0b01", "B0B01")] as Address[]) expect(() => assertReceiver(a, NEST)).toThrow("Nothing was sent");
     expect(() => assertReceiver("0x00000000000000000000000000000000000b0b02", NEST)).not.toThrow();
   });
-  it("signs nothing while the courier is closed", async () => {
+  it("signs nothing while our server is closed", async () => {
     vi.stubGlobal("fetch", async () => Response.json({ open: false }));
     const exit = { nest: NEST, calls: [], gains: [], gas: 0n, arrives: [], costBps: null, quotedAt: Date.now() };
     const leaves = { get: () => { throw new Error("no leaf"); }, set: () => {} };

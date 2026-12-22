@@ -159,7 +159,7 @@ export function due(p: Plan, f: Facts): Due {
 
 /** `random` is in [0, 1). */
 export function nextTime(every: Every, from: number, random: number): number {
-  if (!(random >= 0 && random < 1)) throw new Error("The next flight could not be timed.");
+  if (!(random >= 0 && random < 1)) throw new Error("The next buy could not be timed.");
   const [least, most] = GAPS[every];
   return Math.round(from + least + random * (most - least));
 }
@@ -175,14 +175,14 @@ export const sameNotes = (a: readonly Hex[], b: readonly Hex[]) => listed(a) ===
 export function begin(p: Plan, d: Due, attempt: Attempt, now: number): Plan {
   const open = openRun(p);
   const asset = open ? open.asset : d.kind === "ready" ? d.asset : null;
-  if (!asset) throw new Error("No flight is due.");
-  if (open && !sameNotes(open.attempt.inputs, attempt.inputs)) throw new Error("The last flight is still open. Nothing else leaves until it lands.");
-  if (!open && (live(p).length >= p.spec.buys || p.ended || asset !== nextAsset(p))) throw new Error("This flight is not part of the plan.");
+  if (!asset) throw new Error("No buy is due.");
+  if (open && !sameNotes(open.attempt.inputs, attempt.inputs)) throw new Error("The last buy is still open. Nothing else leaves until it is confirmed.");
+  if (!open && (live(p).length >= p.spec.buys || p.ended || asset !== nextAsset(p))) throw new Error("This buy is not part of the plan.");
   // The page may have been open since before the last flight.
   const early = d.kind === "ready" && d.fall >= DIP_PERCENT && p.spec.dip && now - p.lastDip >= DIP_PAUSE;
-  if (!open && now < p.next && !early) throw new Error("No flight is due.");
+  if (!open && now < p.next && !early) throw new Error("No buy is due.");
   if (!parseAttempt(attempt) || attempt.kind !== "buy" || attempt.asset !== asset || attempt.to.toLowerCase() !== p.nest.toLowerCase() || BigInt(attempt.shares) !== parseEther(String(p.spec.size)))
-    throw new Error("This flight does not match the plan. Nothing was sent.");
+    throw new Error("This buy does not match the plan. Nothing was sent.");
   if (open) return { ...p, runs: p.runs.map((r) => (r === open ? { ...r, attempt } : r)) };
   return { ...p, runs: [...p.runs, { asset, at: now, state: "sent", attempt }], lastDip: d.kind === "ready" && d.fall > 0 ? now : p.lastDip };
 }
@@ -190,7 +190,7 @@ export function begin(p: Plan, d: Due, attempt: Attempt, now: number): Plan {
 /** `void` only when the buy can never land: nothing was handed to the relayer, or one of its notes was taken out in public. */
 export function settle(p: Plan, state: "done" | "void", now: number, random: number, txHash?: Hex): Plan {
   const open = openRun(p);
-  if (!open) throw new Error("No flight is open.");
+  if (!open) throw new Error("No buy is open.");
   const runs = p.runs.map((r) => (r === open ? { ...r, state, attempt: txHash ? { ...r.attempt, txHash } : r.attempt } : r));
   return state === "done" ? { ...p, runs, fails: 0, next: nextTime(p.spec.every, now, random) } : { ...p, runs, fails: p.fails + 1 };
 }
@@ -232,7 +232,7 @@ const EVERY: Record<Every, string> = { day: "Daily", week: "Weekly", month: "Mon
 const SHAPE_NAMES: Record<Shape, string> = { careful: "Careful", balanced: "Balanced", aggressive: "Aggressive" };
 
 export const PLAN_WORDS = {
-  title: "Set a flight plan",
+  title: "Set a buying plan",
   wish: "Say it in your words",
   wishExample: "balanced, 50 every week",
   wishHint: "Fixed rules on this page read it. Nothing is sent.",
@@ -241,14 +241,14 @@ export const PLAN_WORDS = {
   mix: MIX,
   every: EVERY,
   mixLabel: "Mix",
-  sizeLabel: "Each flight",
+  sizeLabel: "Each buy",
   everyLabel: "How often",
-  buysLabel: "Flights",
-  dip: `Fly sooner if the price falls ${DIP_PERCENT}%`,
-  dipHint: "It moves the next flight forward and never adds one. In our test on past prices it did not lower the average price for Bitcoin or BNB.",
-  careful: "T-bill prices barely move. One larger flight costs less than many small ones.",
-  press: "Nothing flies while this page is closed. When a flight is due, the app prepares it, shows you the price, and you confirm.",
-  stays: "One flight's worth stays in the mist, so the nest never shows all you put in.",
+  buysLabel: "Buys",
+  dip: `Buy sooner if the price falls ${DIP_PERCENT}%`,
+  dipHint: "It moves the next buy forward and never adds one. In our test on past prices it did not lower the average price for Bitcoin or BNB.",
+  careful: "T-bill prices barely move. One larger buy costs less than many small ones.",
+  press: "Nothing is bought while this page is closed. When a buy is due, the app prepares it, shows you the price, and you confirm.",
+  stays: "One buy's worth stays in the pool, so the vault never shows all you put in.",
   save: "Save the plan",
   footer: "These are presets, not advice.",
   device: "The plan is kept on this device only. Losing it loses the schedule, not your money.",
@@ -256,7 +256,7 @@ export const PLAN_WORDS = {
 /** `fall90`: how many percent Bitcoin fell in the last 90 days, or null when unread or not a fall. */
 export const riskWords = (fall90: number | null) => `This can lose a lot.${fall90 !== null && fall90 > 0 ? ` Bitcoin fell about ${Math.round(fall90)}% in the last 90 days.` : ""}`;
 export const linkWords = (crowd: number) =>
-  `All flights land in one nest, so watchers can tie them together. At most ${crowd} other ${crowd === 1 ? "wallet" : "wallets"} could have made them all. Waiting before the first flight can raise that number. Flying often does not.`;
+  `All buys go into one vault, so anyone can tie them together. At most ${crowd} other ${crowd === 1 ? "wallet" : "wallets"} could have made them all. Waiting before the first buy can raise that number. Buying often does not.`;
 
 export type PlanState = Due | { kind: "retry" } | { kind: "cost"; costBps: number } | { kind: "no price" } | { kind: "unreadable" };
 
@@ -272,32 +272,32 @@ export function describe(s: PlanState, o: { plan: Plan | null; now: number; usdt
   const count = o.plan ? ` ${progress(o.plan).landed} of ${o.plan.spec.buys} done.` : "";
   switch (s.kind) {
     case "wait":
-      return say(`Next flight ${whenWords(s.until, o.now)}.${count}`);
+      return say(`Next buy ${whenWords(s.until, o.now)}.${count}`);
     case "ready": {
       const what = o.usdt === null ? `${s.shares} pool shares` : `${Number(formatEther(o.usdt)).toFixed(2)} USDT`;
-      if (s.fall > 0) return say(`${NAMES[s.asset][0]!.toUpperCase()}${NAMES[s.asset].slice(1)} is ${s.fall}% below its 30-day middle price. The next flight can leave now: ${what}.`, "Let it fly");
-      return say(`A flight is ready: ${what} into ${NAMES[s.asset]}.`, "Let it fly");
+      if (s.fall > 0) return say(`${NAMES[s.asset][0]!.toUpperCase()}${NAMES[s.asset].slice(1)} is ${s.fall}% below its 30-day middle price. The next buy can go now: ${what}.`, "See the price");
+      return say(`A buy is ready: ${what} into ${NAMES[s.asset]}.`, "See the price");
     }
     case "check":
-      return say("The last flight is still in the air. Nothing else leaves until it lands.", "Look again");
+      return say("The last buy is not confirmed yet. Nothing else leaves until it is confirmed.", "Look again");
     case "retry":
-      return say("It has not landed. Trying again uses the same money, so only one can arrive.", "Try the same flight again");
+      return say("It has not gone through. Trying again uses the same money, so only one can arrive.", "Try the same buy again");
     case "cost":
-      return say(`The price is ${(s.costBps / 100).toFixed(1)}% worse than the market. This flight stays in the mist.`, "Look again");
+      return say(`The price is ${(s.costBps / 100).toFixed(1)}% worse than the market. This buy waits.`, "Look again");
     case "closed":
-      return say(`The T-bill market is closed${untilWords(s.opens)}. Your money keeps earning in the mist.`, "Look again");
+      return say(`The T-bill market is closed${untilWords(s.opens)}. Your money keeps earning in the pool.`, "Look again");
     case "no price":
-      return say("No independent price right now, so nothing flies.", "Look again");
+      return say("No independent price right now, so nothing is bought.", "Look again");
     case "short":
-      return say("Too little cleared money is in the mist for the next flight.");
+      return say("Too little cleared money is in the pool for the next buy.");
     case "paused":
-      return s.why === "fails" ? say("Three flights failed. The plan is on hold. Your money is in the mist.", "Go on") : say(`The plan is paused.${count}`, "Go on");
+      return s.why === "fails" ? say("Three buys failed. The plan is on hold. Your money is in the pool.", "Go on") : say(`The plan is paused.${count}`, "Go on");
     case "unreadable":
       return say(UNREADABLE);
     case "ended":
-      return say(`You ended this plan.${count} The rest of your money is in the mist.`);
+      return say(`You ended this plan.${count} The rest of your money is in the pool.`);
     case "done":
-      return say("All flights have landed.");
+      return say("The plan is done: every buy went through.");
   }
 }
 
@@ -478,24 +478,24 @@ export function readWish(text: string): Wish {
   const size = amounts.length === 1 ? PLAN_SIZES.find((x) => x === amounts[0]) : undefined;
   if (size) {
     spec.size = size;
-    heard.push(`${size} shares each flight, a little over ${size} USDT`);
+    heard.push(`${size} shares each buy, a little over ${size} USDT`);
   }
   if (every) {
     spec.every = every;
-    heard.push({ day: "a flight every day", week: "a flight every week", month: "a flight every month" }[every]);
+    heard.push({ day: "a buy every day", week: "a buy every week", month: "a buy every month" }[every]);
   }
   if (buys !== undefined && buys >= MIN_BUYS && buys <= MAX_BUYS) {
     spec.buys = buys;
-    heard.push(`${buys} flights`);
+    heard.push(`${buys} buys`);
   }
 
   const dip = wanted(/\b(dips?|falls?|drops?|crash(es)?|goes down|cheaper)\b/g);
   if (dip.no && !dip.yes) {
     spec.dip = false;
-    heard.push("no flying sooner when the price falls");
+    heard.push("no buying sooner when the price falls");
   } else if (dip.yes && !dip.no && shape && shape !== "careful") {
     spec.dip = true;
-    heard.push(`flying sooner if the price falls ${DIP_PERCENT}%`);
+    heard.push(`buying sooner if the price falls ${DIP_PERCENT}%`);
   }
   return { spec, heard };
 }

@@ -11,17 +11,17 @@ export const storyScene = (page: number, flock: number | null): SceneState => ({
 });
 
 const pages = (others: string) => [
-  ["The clearing", "This is your wallet. Birdwatchers stand here all day, and anyone can be one. They see what you have and where it goes."],
-  ["The mist", `Privacy Pools is a pool that many people share. You put in USDT and fly into the mist. ${others} The watchers saw you go in. From here on the chain shows them only shapes.`],
-  ["The wait", "0xbow, who run the pool, screen every deposit against sanctions and blocklists. It can take up to 7 days, and you earn interest meanwhile. Each new bird makes the mist thicker. A bird that is turned away can always fly home, in the open."],
-  ["The hollow tree", "One bird leaves the mist and settles in a hollow tree. Watchers see that it happened. The chain does not say whose bird it was. With few birds about, someone could still guess."],
-  ["The nest", "Hornbills wall up their nest and leave only a slit. Yours holds what you save: a token that follows US Treasury bills, gold or Bitcoin. Nothing opens it but its own key, which your wallet has never met."],
+  ["Your wallet is open to everyone", "Say you paid someone once. They now know your address, so they can look up what you own today and every time you add to it. The people on the platform are anyone with a browser."],
+  ["Your USDT joins a shared pool", `The pool is Privacy Pools. ${others} Everyone sees that you put money in, how much and when. From here on the chain does not show which money in the pool is yours.`],
+  ["It waits, and earns", "0xbow, who run the pool, check every deposit against sanctions and blocklists. That can take up to 7 days, and you earn interest meanwhile. The more people join, the harder you are to pick out. A refused deposit can always be taken back, in public."],
+  ["Someone in the pool buys", "One transaction takes USDT from the pool, buys what you save in and sends it to a new address. Everyone sees the purchase. The chain does not say who made it. With few people in the pool, amount and time can still give you away."],
+  ["Your savings sit in a separate vault", "It holds a token that follows US Treasury bills, gold, Bitcoin or BNB. It opens with its own key, which has nothing to do with your wallet. Someone who knows your wallet no longer finds your savings there."],
 ] as const;
 
 export function Story({ flock, scene, onPage, onStart, onClose }: { flock: number | null; scene: RefObject<Scene | null>; onPage: (n: number) => void; onStart: () => void; onClose: () => void }) {
   const [page, setPage] = useState(0);
   const [flying, setFlying] = useState(false);
-  const all = pages(flock === null ? "Other birds are already there." : `${flock} other wallets have been here already.`);
+  const all = pages(flock === null ? "Other people already use it." : `${flock} wallets have put in USDT before.`);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => panel.current?.focus(), []);
   const go = async (n: number) => {
@@ -37,7 +37,7 @@ export function Story({ flock, scene, onPage, onStart, onClose }: { flock: numbe
     onPage(n);
   };
   return (
-    <section className="story" aria-label="The story" ref={panel} tabIndex={-1} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <section className="story" aria-label="How it works" ref={panel} tabIndex={-1} onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="pages" aria-live="polite">
         {all.map(([title, text], i) => (
           <div key={i} className={i === page ? "on" : ""}>

@@ -66,7 +66,7 @@ export function PutIn(p: SheetProps) {
           void refresh();
           throw e;
         }
-        await finish("in", "You are in the mist. The pool now checks your deposit.");
+        await finish("in", "Your USDT is in the pool. The pool now checks your deposit.");
       }),
     );
 
