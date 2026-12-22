@@ -19,8 +19,30 @@ const TYPES: Record<string, string> = {
   ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8",
 };
 
+/** The node behind /api/rpc is paid for: this app's own pages only, and a ceiling per visitor. */
+const PER_MINUTE = 600;
+let minute = 0;
+const calls = new Map<string, number>();
+function welcome(req: IncomingMessage, who: string) {
+  const site = req.headers["sec-fetch-site"];
+  if (site !== undefined && site !== "same-origin") return 403;
+  const now = Math.floor(Date.now() / 60_000);
+  if (now !== minute) {
+    minute = now;
+    calls.clear();
+  }
+  const n = (calls.get(who) ?? 0) + 1;
+  calls.set(who, n);
+  return n > PER_MINUTE ? 429 : null;
+}
+
 async function api(run: (r: Request) => Promise<Response>, req: IncomingMessage, res: ServerResponse) {
   if (req.method !== "POST") return void res.writeHead(405).end();
+  // Set by the host's own edge, so a client cannot choose it.
+  const ip = req.headers["cf-connecting-ip"];
+  const who = typeof ip === "string" ? ip : (req.socket.remoteAddress ?? "");
+  const no = welcome(req, who);
+  if (no) return void res.writeHead(no, { connection: "close" }).end();
   const parts: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
@@ -28,9 +50,7 @@ async function api(run: (r: Request) => Promise<Response>, req: IncomingMessage,
     if (size > MAX_BODY) return void res.writeHead(413, { connection: "close" }).end();
     parts.push(c as Buffer);
   }
-  // Set by the host's own edge, so a client cannot choose it.
-  const who = req.headers["cf-connecting-ip"];
-  const r = await run(new Request("http://localhost/", { method: "POST", body: Buffer.concat(parts), headers: { "x-client-ip": typeof who === "string" ? who : (req.socket.remoteAddress ?? "") } }));
+  const r = await run(new Request("http://localhost/", { method: "POST", body: Buffer.concat(parts), headers: { "x-client-ip": who } }));
   res.writeHead(r.status, { "content-type": "application/json", "cache-control": "no-store" }).end(await r.text());
 }
 
