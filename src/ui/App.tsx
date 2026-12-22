@@ -148,6 +148,7 @@ function Wallets({ onPick, onClose, onStory, onLookup, onNest }: { onNest: () =>
           <p>No wallet found in this browser. On a computer, add a wallet extension and reload. On a phone, open this page inside your wallet’s own browser.</p>
           <button className="go" onClick={() => void navigator.clipboard.writeText(location.href).then(() => setCopied(true), () => {})}>{copied ? "Copied" : "Copy this page’s link"}</button>
           <p>You need no wallet for these:</p>
+          <a className="plain" href="/demo.mp4" target="_blank" rel="noreferrer">Watch the app in use</a>
           <button className="plain" onClick={onStory}>See how it works</button>
           <button className="plain" onClick={onLookup}>Look up a wallet</button>
         </div>

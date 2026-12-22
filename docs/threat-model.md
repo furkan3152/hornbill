@@ -47,10 +47,11 @@ Someone who knows your everyday wallet can see that you put money into the pool.
 | The index answers but leaves a deposit out | "Search BNB Chain itself", under Take out, finds it without the index |
 | The answer to a purchase gets lost | the app marks it as open, looks at the chain, and can only repeat it with the same notes |
 | Somebody uses up our server's daily gas money | half of it is kept for vaults that held 20 USD a day before; past that, the row below applies |
-| Our server is down or out of BNB | you sign the order anyway and send it from another wallet. That wallet is tied to the vault for good, so it must not be the one you deposit with |
+| Our server cannot send orders, or is out of BNB | you sign the order anyway and send it from another wallet. That wallet is tied to the vault for good, so it must not be the one you deposit with |
+| Our server is gone altogether | your vault file still works in your own copy of the app, which needs a BNB Chain node |
 | An order fails on chain | nothing moves, its leaf is used up, and the app draws another |
 | No buyer for the T-bill token | selling waits until Ondo's market opens; sending the token itself still works |
-| A Chainlink price is stale | no trade in that asset through the app; sending the token itself still works |
+| A Chainlink price is stale | no trade in that asset through the app, and no trade at all if it is the USDT price; sending the token itself still works |
 | The fund behind the T-bill token leaves its usual price | the app does not notice by itself: it uses a fixed price near 100.5 USD, because BNB Chain has no feed for it. Quotes far from it are refused |
 | Ondo pauses or blocks the token | the vault cannot move it; Hornbill has no power over the token |
 | The vault file or passphrase is lost | what is in the vault is gone; there is no reset |

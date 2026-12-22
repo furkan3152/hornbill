@@ -56,6 +56,7 @@ button:disabled { cursor: default; }
 .stage { position: relative; height: 100svh; overflow: hidden; background: var(--night); }
 .stage canvas { position: absolute; inset: 0 auto auto 0; image-rendering: pixelated; }
 .hero { position: absolute; pointer-events: none; inset: 5svh 0 auto; text-align: center; padding-inline: 1rem; text-shadow: 0 var(--p) 0 var(--ink); }
+.hero p:not(.unfinished) { text-shadow: 0 var(--p) 0 var(--ink), 0 0 6px #071a33, 0 0 6px #071a33, 0 0 12px #071a33, 0 0 12px #071a33; }
 .hero h1 { font-size: var(--f4); line-height: 1; letter-spacing: 0.01em; text-shadow: 0 var(--u) 0 var(--ink); }
 .hero .tagline { font-size: var(--f2); line-height: 1.2; margin-block: 0.6rem 0.4rem; text-wrap: balance; }
 /* Two lines in the middle, so the moon stays clear of them. */
@@ -75,6 +76,7 @@ button:disabled { cursor: default; }
 /* ---------- the story ---------- */
 .story { position: absolute; left: 50%; top: 4svh; transform: translateX(-50%); width: min(40rem, 100% - 1.5rem); padding: 1rem 1.2rem; background: var(--paper); color: var(--text); box-shadow: 0 0 0 var(--p) var(--ink), 0 0 0 calc(var(--p) * 2) var(--bam), 0 0 0 calc(var(--p) * 3) var(--ink); }
 .story:focus { outline: none; }
+.story .close { position: absolute; top: 0.5rem; right: 0.9rem; margin: 0; }
 .story p { margin-top: 0.4rem; }
 /* All pages share one cell, so the panel keeps its height. */
 .pages { display: grid; }
@@ -131,6 +133,7 @@ button:disabled { cursor: default; }
 .go:active:not(:disabled) { box-shadow: inset 0 var(--p) 0 var(--billD), 0 0 0 var(--p) var(--ink); }
 .go:disabled { background: var(--paper2); color: var(--soft); box-shadow: 0 0 0 var(--p) var(--soft); }
 .plain { box-shadow: 0 0 0 var(--p) var(--text); }
+a.go, a.plain { display: grid; place-items: center; text-decoration: none; color: var(--ink); text-align: center; }
 @media (hover: hover) { .plain:hover:not(:disabled) { background: var(--paper2); } }
 .link { min-height: 1.8rem; padding: 0.15rem 0; margin-left: 0.4rem; text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
 .wallet { display: flex; justify-content: center; align-items: center; gap: 0.6rem; }

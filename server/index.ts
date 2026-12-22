@@ -25,10 +25,10 @@ const API = new Map<string, Record<string, Run>>([
 const MAX_BODY = 200_000;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
-  ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8",
+  ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".mp4": "video/mp4",
 };
 /** Already compressed. */
-const PACKED = new Set([".woff2", ".png"]);
+const PACKED = new Set([".woff2", ".png", ".mp4"]);
 
 const requests = new Limiter(1200, 60_000);
 /** The proof files are 113 MB, and traffic is paid for. */
@@ -37,6 +37,8 @@ const proofBytes = new Limiter(1_000_000_000, DAY);
 const allProofBytes = new Limiter(10_000_000_000, DAY);
 /** The way out of the pool has traffic of its own, so other downloads cannot use it up. */
 const wayOutBytes = new Limiter(5_000_000_000, DAY);
+const filmBytes = new Limiter(300_000_000, DAY);
+const allFilmBytes = new Limiter(3_000_000_000, DAY);
 
 interface File {
   at: string;
@@ -125,6 +127,7 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   // The edge may turn our tag into a weak one or unpack the file, so the content's own hash decides.
   if (req.headers["if-none-match"]?.includes(f.etag)) return void res.writeHead(304, head).end();
   const { at, size } = packed ?? f;
+  if (f.type === "video/mp4") return film(f, head, req, res);
   let meter: Transform | null = null;
   if (req.method === "GET" && path.startsWith("/circuits/")) {
     const total = path.startsWith("/circuits/ragequit/") ? wayOutBytes : allProofBytes;
@@ -145,6 +148,20 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   if (req.method === "HEAD") return void res.end();
   // Closes the file too when the visitor leaves halfway.
   await (meter ? pipeline(createReadStream(at), meter, res) : pipeline(createReadStream(at), res));
+}
+
+/** Players ask for a film piece by piece, and Safari shows nothing without that. */
+async function film({ at, size }: File, head: Record<string, string>, req: IncomingMessage, res: ServerResponse) {
+  const asked = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+  const from = asked ? Number(asked[1]) : 0;
+  const to = asked?.[2] ? Math.min(Number(asked[2]), size - 1) : size - 1;
+  if (from > to) return void res.writeHead(416, { "content-range": `bytes */${size}` }).end();
+  const who = whois(req);
+  if (!filmBytes.room(who, to - from + 1) || !allFilmBytes.room("all", to - from + 1)) return say(res, 429, "The film was watched too often today. It is also on GitHub.", { "retry-after": allFilmBytes.wait });
+  res.writeHead(asked ? 206 : 200, { ...head, "accept-ranges": "bytes", "content-length": to - from + 1, ...(asked && { "content-range": `bytes ${from}-${to}/${size}` }) });
+  if (req.method === "HEAD") return void res.end();
+  const meter = new Transform({ transform: (part: Buffer, _, next) => next(filmBytes.take(who, part.length) && allFilmBytes.take("all", part.length) ? null : new Error("limit"), part) });
+  await pipeline(createReadStream(at, { start: from, end: to }), meter, res);
 }
 
 export async function app(root: string) {

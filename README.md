@@ -4,7 +4,7 @@
 
 ![Hornbill's front page](docs/img/landing.png)
 
-**[Open the app](https://hornbill.onrender.com)** · [How it works](docs/how-it-works.md) · [Threat model](docs/threat-model.md) · [Vault contract](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3)
+**[Open the app](https://hornbill.onrender.com)** · **[Watch the 3-minute film](https://hornbill.onrender.com/demo.mp4)** · [How it works](docs/how-it-works.md) · [Threat model](docs/threat-model.md) · [Vault contract](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3)
 
 BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
@@ -14,7 +14,8 @@ BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_
 
 1. [Open the app](https://hornbill.onrender.com) and press **See how it works**: five short pictures.
 2. Press **Look up a wallet**, then **Try one of Binance’s**. That is what a stranger sees of any wallet, yours too.
-3. Press **Details and risks** for what stays visible.
+3. Watch the [film](https://hornbill.onrender.com/demo.mp4) for the part that needs a wallet.
+4. Press **Details and risks** for what stays visible.
 
 The free server sleeps when nobody visits, so the first load can take a minute.
 
@@ -30,8 +31,8 @@ A new wallet does not fix this: she has to fill it from the old one, and that pa
 
 | Step | What you do | What Privacy Pools v2 does | Code |
 | --- | --- | --- | --- |
-| **1. Put in** | Move USDT from your wallet into the pool | Yield deposit: USDT becomes ppUSDT and earns Aave interest. `prepareYieldDeposit` | [`flows.ts`](src/core/flows.ts) |
-| **2. Wait** | Nothing. It often takes an hour, 7 days at most | 0xbow screens the deposit; the SDK finds your notes and their status. `discoverNotes`, `yieldFor().earned` | [`pool.ts`](src/core/pool.ts) |
+| **1. Put in** | Move USDT from your wallet into the pool | Yield deposit: USDT becomes ppUSDT the pool's own form of USDT, and earns Aave interest. The pool keeps 20% of it. `prepareYieldDeposit` | [`flows.ts`](src/core/flows.ts) |
+| **2. Wait** | Nothing. It often takes an hour, 7 days at most | 0xbow screens the deposit; the SDK finds your deposit again and reads its status. `discoverNotes`, `yieldFor().earned` | [`pool.ts`](src/core/pool.ts) |
 | **3. Buy** | Pick T-bill tokens, gold, Bitcoin or BNB | One relayed transaction leaves the pool, swaps and delivers to your vault. Your wallet signs nothing. `relayWithdrawAndSwap` | [`spend.ts`](src/core/spend.ts) |
 | **4. Take out** | Sell or send from the vault, to any address | Not used: this is Hornbill's own [contract](contracts/src/Nest.sol) | [`exit.ts`](src/core/exit.ts) |
 
@@ -62,10 +63,10 @@ Privacy Pools screens deposits, leaves the keys with you and pays interest while
 
 What can still give you away, and what we do about it:
 
-- **A small crowd.** About 50 wallets had ever deposited ppUSDT by 22 December 2026. Amount and time can point to you. Before each purchase the app counts, from public data, how many others could have made it, and says "Weak" when it is few.
+- **A small crowd.** 53 wallets had put in USDT by 22 December 2026. Amount and time can point to you. Before each purchase the app counts, from public data, how many others could have made it, and says "Weak" when it is few.
 - **Unusual amounts.** Deposits come in four fixed sizes. That helps only once several people use the same one, so the first Hornbill users stand out.
-- **The services.** 0xbow, our server and its node could match your IP address across steps. None of them gets your keys. Running the app yourself removes our server, not 0xbow.
-- **BN254.** The Ethereum Foundation [said in December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that this curve, which the pool's proofs use, should be treated as insecure. A break could let someone take money that is in the pool. [0xbow says](https://0xbow.io/blog/pqai-update-for-privacy-pools) past proofs would not be revealed, and is adding a second verifier. The vault does not use BN254: its lock is a hash-based signature.
+- **The services.** 0xbow and our server could match your IP address across steps. The node behind our server sees what you look up, without your IP address. None of them gets your keys. Running the app yourself removes our server, not 0xbow.
+- **The maths behind the proofs.** The Ethereum Foundation [said in December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that BN254, the curve the pool's proofs use, should be treated as insecure. A break could let someone take money that is in the pool. [0xbow says](https://0xbow.io/blog/pqai-update-for-privacy-pools) past proofs would not be revealed, and is adding a second verifier. The vault does not use BN254: its lock is a hash-based signature.
 
 Everyone who could try, and what each one learns: [threat model](docs/threat-model.md).
 
@@ -80,7 +81,7 @@ Everyone who could try, and what each one learns: [threat model](docs/threat-mod
 | Buying plans | tested on a fork; none has run for real weeks |
 | Real users, audit | none |
 
-On the fork the pool contracts, proofs, relayer quotes and swap routes are the real ones. Two things are stood in for: the pool's approval of a new deposit, and the relayer's own transaction.
+On the fork the pool contracts, proofs and price quotes are the real ones. Two things are simulated: the pool's approval of a new deposit, and the relayer's own transaction. In the recorded run, buying 25 USDT of the T-bill token cost at most 1.1% and selling it at most 1.7%, all fees included.
 
 ## For the judges
 
@@ -88,9 +89,9 @@ On the fork the pool contracts, proofs, relayer quotes and swap routes are the r
 | --- | --- |
 | Real-world usefulness, 30% | [The problem](#the-problem); **Look up a wallet** in the app |
 | Use of v2 features, 25% | [What Hornbill does](#what-hornbill-does): yield deposit, screening status, interest, withdraw-and-swap, private payout, ragequit |
-| User experience, 20% | One screen, three buttons, and the next step is lit. After the deposit, buying and paying out need no wallet signature and no BNB |
+| User experience, 20% | Everything fits on one screen, and the next step is lit. After the deposit, buying and paying out need no wallet transaction and no BNB. Coming back later takes one free signature |
 | Privacy design, 15% | [What stays private](#what-stays-private-and-what-does-not); the checks in [`checks.ts`](src/core/checks.ts); [threat model](docs/threat-model.md) |
-| Technical execution, 10% | [`contracts`](contracts), [`test`](test), and how [money is guarded](docs/how-it-works.md#how-your-money-is-guarded) |
+| Technical execution, 10% | [`contracts`](contracts), [`test`](test), [test runs](https://github.com/furkan3152/hornbill/actions), and how [money is guarded](docs/how-it-works.md#how-your-money-is-guarded) |
 
 ## Contracts on BNB Chain
 
@@ -111,9 +112,9 @@ npm run circuits   # downloads the Privacy Pools proof files and checks their SH
 npm run dev        # http://localhost:5173
 ```
 
-The front page works as is. Opening an account needs a BNB Chain RPC that answers log queries: copy `.env.example` to `.env` and set `BSC_RPC_URL`. The fork tests need no key.
+The front page works as is. Opening an account needs a BNB Chain RPC that answers log queries: copy `.env.example` to `.env` and set `BSC_RPC_URL` for `npm run dev`. The fork tests need no key.
 
-`npm run build && npm start` runs the production server ([`server/index.ts`](server/index.ts)); [`render.yaml`](render.yaml) describes the same for Render.
+`npm run build && npm start` runs the production server ([`server/index.ts`](server/index.ts)); [`render.yaml`](render.yaml) describes the same for Render. It does not read `.env`: set `BSC_RPC_URL` in its environment, and `COURIER_KEY`, a key with a little BNB, if it should send vault orders.
 
 ## Check it
 
@@ -121,10 +122,10 @@ The front page works as is. Opening an account needs a BNB Chain RPC that answer
 npm test               # vault contract on a local chain, keys, plans, privacy checks, server
 npm run test:contracts # LMS against the RFC 8554 vector, HSS, fuzzing
 npm run test:fork      # deposits, purchases, private payout and attacks on a BNB Chain mainnet fork
-npm run test:browser   # the whole path clicked through in Chromium
+npm run test:browser   # the whole path clicked through in Chromium (first: npx playwright install chromium)
 ```
 
-The fork tests stand in for two things a fork cannot have: the pool's approval of a brand-new deposit, and the relayer's own transaction, which is sent by impersonating it. Everything else is the live service. The T-bill route needs Ondo's market to be open, normally Sunday evening to Friday evening, New York time.
+The fork tests simulate what a fork cannot have: the pool's approval of a new deposit, and the relayer's transaction, which is sent by impersonating it. Old log queries are answered from the pool's public index, swap routes that cannot run on a fork are left out, and the vault factory is a fresh copy. Contracts, proofs, relayer quotes and the other routes are the real ones. The T-bill route needs Ondo's market to be open, normally Sunday evening to Friday evening, New York time.
 
 ## Folders
 

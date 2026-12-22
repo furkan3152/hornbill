@@ -7,9 +7,9 @@
 - **The vault says no.** Every order carries the least that must arrive and where. [`Nest.sol`](../contracts/src/Nest.sol) measures the balance before and after and undoes everything if it is short, whatever the swap service answered.
 - **Prices come from somewhere else.** Quotes come from LI.FI. Bitcoin, gold, BNB and USDT are checked against Chainlink, and without a fresh price there is no trade. No feed on BNB Chain prices the T-bill token, so the app uses a fixed fund price near 100.5 USD, from two years of closes, times the share count that Ondo publishes on chain.
 - **Nothing is taken on trust.** Contract addresses are fixed in the code, so a relayer cannot swap in another router. Swap instructions are decoded and must name the right receiver, tokens, amount and minimum. Relayer fees have a ceiling.
-- **You see it first.** Every purchase, sale and private payout shows what you pay, the fees, what you should get and the least you will accept, before anything is signed.
+- **You see it first.** Every purchase, sale and private payout shows what you pay, the fees, what you should get and the least you will accept, before anything is signed. If a purchase price runs out in between, the app accepts a new minimum up to 0.1% lower; beyond that it asks you again.
 - **Never twice.** An attempt is written down before it leaves. If the answer gets lost, a retry can only spend the same notes, and the pool accepts them once.
-- **There is always a way out.** The vault opens with its file and passphrase alone, without a wallet, the pool or the relayer. If our server is down, you sign the order and send it from another wallet.
+- **There is always a way out.** The vault opens with its file and passphrase alone, without a wallet, the pool or the relayer. If our server cannot send orders, for example because it is out of BNB, you sign the order and send it from another wallet. If the whole server is down, you run your own copy of the app first.
 - **The backup has to work.** A vault cannot be used until you have opened its saved file with your passphrase.
 
 ## The vault contract

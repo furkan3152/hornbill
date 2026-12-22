@@ -350,7 +350,7 @@ function Home({ address, provider, scene, setOwn, pool, store, onNest, deep }: W
         <dl className="places">
           <div><dt>Wallet</dt><dd>{amount(held.usdt)} <small>USDT</small></dd><dd className="who-sees">anyone can see</dd></div>
           <div><dt>Pool</dt><dd>{amount(inPool)} <small>USDT</small></dd><dd className="who-sees">{inPool > 0n ? CROWD[mistFor(held, address)] : "nothing yet"}</dd></div>
-          <div><dt>Vault</dt><dd>{!nest ? "–" : !held.nest ? "–" : nestUsd === null ? "no price now" : money(nestUsd)}</dd><dd className="who-sees">{!nest ? "no vault file here" : !held.nest ? "looking inside" : names.length === 0 ? "empty" : names.length > 2 ? `${names.length} kinds of savings` : names.join(" and ")}{more > 0 && `, ${more} more ${more === 1 ? "nest" : "nests"} here`}</dd></div>
+          <div><dt>Vault</dt><dd>{!nest ? "–" : !held.nest ? "–" : nestUsd === null ? "no price now" : money(nestUsd)}</dd><dd className="who-sees">{!nest ? "no vault file here" : !held.nest ? "looking inside" : names.length === 0 ? "empty" : names.length > 2 ? `${names.length} kinds of savings` : names.join(" and ")}{more > 0 && `, ${more} more ${more === 1 ? "vault" : "vaults"} here`}</dd></div>
         </dl>
         {held.earned !== null && held.earned > 0n && <p className="earned">{amount(held.earned, 4)} USDT interest earned</p>}
         <p className="line" role="status">{note ?? line}{note && <button className="link" onClick={() => setNote(null)}>OK</button>}</p>

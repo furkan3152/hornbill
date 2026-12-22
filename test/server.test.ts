@@ -277,6 +277,7 @@ describe("the web server", () => {
     await writeFile(join(root, "dist/index.html"), "<!doctype html>front page");
     await writeFile(join(root, "dist/assets/a.js"), "let a = 1;\n".repeat(1000));
     await writeFile(join(root, "dist/circuits/deposit/zkey"), Buffer.alloc(PROOF, 7));
+    await writeFile(join(root, "dist/demo.mp4"), "0123456789");
   });
   beforeEach(async () => {
     vi.stubEnv("RENDER", "true");
@@ -331,6 +332,18 @@ describe("the web server", () => {
     expect((await ask("/", {}, "POST")).status).toBe(405);
     expect((await ask("/api/rpc")).status).toBe(405);
     expect((await ask("/api/rpc", own, "POST", " ".repeat(300_000))).status).toBe(413);
+  });
+  it("hands the film out piece by piece", async () => {
+    const piece = async (range?: string) => {
+      const r = await ask("/demo.mp4", range ? { range } : {});
+      return [r.status, r.body.toString(), r.headers["content-range"]];
+    };
+    expect(await piece()).toEqual([200, "0123456789", undefined]);
+    expect(await piece("bytes=0-1")).toEqual([206, "01", "bytes 0-1/10"]);
+    expect(await piece("bytes=7-")).toEqual([206, "789", "bytes 7-9/10"]);
+    expect(await piece("bytes=4-99")).toEqual([206, "456789", "bytes 4-9/10"]);
+    expect((await piece("bytes=10-"))[0]).toBe(416);
+    expect((await ask("/demo.mp4", {}, "HEAD")).headers["accept-ranges"]).toBe("bytes");
   });
   it("serves the endpoints to its own page only", async () => {
     const host = new URL(url).host;
