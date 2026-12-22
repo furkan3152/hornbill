@@ -11,12 +11,12 @@ export function PutIn({ address, pool, held, sent, setSent, refresh, send, onClo
   const cost = (b: Bucket) => worth(parseEther(String(b)), held.rate);
   const twins = (b: Bucket) => (held.deposits ? sameAmount(held.deposits, address, PP_USDT, parseEther(String(b))) : null);
   const [shares, setShares] = useState<Bucket>(BUCKETS[0]);
-  const [early, setEarly] = useState(false);
   const { busy, run, status } = useAction();
   const enough = held.usdt >= needed(shares, held.rate);
   const closed = !factory();
   const deposit = () =>
     run("Preparing", async (say) => {
+      if (closed) throw new Error("Hornbill is not open for deposits yet.");
       if (!held.registered) {
         say("Confirm in your wallet: register your private account (once)");
         await pool.session.registerKeystore();
@@ -41,12 +41,7 @@ export function PutIn({ address, pool, held, sent, setSent, refresh, send, onClo
   const alone = twins(shares) === 0;
   return (
     <Sheet title="Put in" onClose={onClose} busy={busy}>
-      {closed && (
-        <label className="agree notice">
-          <input type="checkbox" checked={early} onChange={(e) => setEarly(e.target.checked)} disabled={busy} />
-          <span><strong>Not finished yet.</strong> The nest is not on BNB Chain, so you cannot buy T-bills today. I only want to put in, earn interest and take back in public.</span>
-        </label>
-      )}
+      {closed && <p className="notice"><strong>Not open yet.</strong> Hornbill takes no deposits until its nest is on BNB Chain. Please do not send money here.</p>}
       <Choices
         legend="Amount"
         name="put"
@@ -56,10 +51,10 @@ export function PutIn({ address, pool, held, sent, setSent, refresh, send, onClo
         disabled={busy}
       />
       <p className="hint">Hornbill offers four fixed amounts. The more wallets use the same one, the less it says about you.{alone && " So far nobody else has used this one, so your deposit stands out until others do."}</p>
-      <button className="go" disabled={busy || !enough || sent !== null || (closed && !early)} onClick={() => void deposit()}>Put in {amount(cost(shares))} USDT</button>
+      <button className="go" disabled={busy || !enough || sent !== null || closed} onClick={() => void deposit()}>Put in {amount(cost(shares))} USDT</button>
       {sent && <p className="hint">Your last deposit was sent and is not confirmed yet. <TxLink hash={sent}>Open the transaction</TxLink></p>}
-      {!enough && <p className="hint">Your wallet has {amount(held.usdt)} USDT and this takes {atLeast(needed(shares, held.rate))}. Add USDT on BNB Chain, plus a little BNB for fees.</p>}
-      {enough && !sent && <p className="hint">It earns interest from the start. The pool’s check often takes hours and can take up to 7 days. You can take it back in public at any time.</p>}
+      {!closed && !enough && <p className="hint">Your wallet has {amount(held.usdt)} USDT and this takes {atLeast(needed(shares, held.rate))}. Add USDT on BNB Chain, plus a little BNB for fees.</p>}
+      {!closed && enough && !sent && <p className="hint">It earns interest from the start. The pool’s check often takes hours and can take up to 7 days. You can take it back in public at any time.</p>}
       {status}
     </Sheet>
   );

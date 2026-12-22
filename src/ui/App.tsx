@@ -61,7 +61,7 @@ export function App() {
             <header className="hero">
               <h1 aria-label="Hornbill">{[..."Hornbill"].map((l, i) => <span key={i} aria-hidden="true" className={i > 3 ? "bill" : ""} style={{ animationDelay: `${0.25 + i * 0.07}s` }}>{l}</span>)}</h1>
               <p className="tagline">Save in US Treasury bills, out of sight.</p>
-              {factory() ? <p>Your wallet sits in the open. Your savings don’t have to.</p> : <p className="unfinished">Not finished: no nests on BNB Chain yet. For now you can put in, earn interest and take back in public.</p>}
+              {factory() ? <p>Your wallet sits in the open. Your savings don’t have to.</p> : <p className="unfinished">Not open yet: we are still testing. Look around, but do not put money in.</p>}
             </header>
             <button className="guide-tag" onClick={() => setOpen("guide")}><i aria-hidden="true" />How it works</button>
             <nav className="plank" aria-label="Start">

@@ -8,7 +8,7 @@ Your wallet sits in a **clearing**. Birdwatchers stand there all day, and anyone
 
 A real hornbill walls itself into its nest and leaves a slit. The name also has a bill in it.
 
-**Status: not on mainnet yet.** Everything below runs against a fork of BNB Chain mainnet: real Privacy Pools contracts, real proofs, real relayer quotes and real swap routes, with no real money. Nothing has been audited. Built for the BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
+**Status: not open yet.** The live page opens accounts but takes no deposits. Everything below runs against a fork of BNB Chain mainnet: real Privacy Pools contracts, real proofs, real relayer quotes and real swap routes, with no real money. Nothing has been audited. Built for the BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
 ## The three steps
 

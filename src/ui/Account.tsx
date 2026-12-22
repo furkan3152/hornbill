@@ -94,6 +94,7 @@ const MIST = { 1: "thin today", 2: "patchy today", 3: "thick" };
 /** What to do next, in one sentence, and which button does it. */
 function nextStep({ notes, bonds, usdt, rate, loose }: Holdings): [string, "in" | "nest" | "out" | null] {
   if (loose > DUST) return ["A deposit left the pool, but the last step is missing: it is in your wallet as ppUSDT, not USDT.", "out"];
+  if (!factory() && notes.ready.length + notes.waiting.length + notes.refused.length === 0 && bonds === 0n) return ["Hornbill is not open yet. Please do not put money in.", null];
   const enough = reach(notes.ready) >= parseEther(String(BUCKETS[0]));
   if (enough && !factory()) return ["The pool has cleared your deposit. The nest is not on BNB Chain yet, so it stays here and earns interest.", null];
   if (enough) return ["The pool has cleared your deposit. You can nest it now.", "nest"];
