@@ -256,7 +256,7 @@ describe("the courier without a purse", () => {
     expect([of(`0x${key}`), of(key), of(` ${key}\n`)]).toEqual(Array(3).fill("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"));
     const made = "Cgl25Os8mUYcSXDYBV03aiWnOXCj5hc2NY3Uk7i82iU=";
     expect(of(made)).toBe(privateKeyToAccount(keccak256(stringToBytes(made))).address);
-    for (let i = 0; i < 2000; i++) {
+    for (let i = 0; i < 5000; i++) {
       const random = crypto.getRandomValues(new Uint8Array(32));
       expect(of(Buffer.from(random).toString("base64"))).toMatch(/^0x/);
     }
