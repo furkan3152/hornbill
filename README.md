@@ -140,6 +140,6 @@ The fork tests simulate what a fork cannot have: the pool's approval of a new de
 
 ## Built on
 
-[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, LI.FI for routes, OpenZeppelin `Clones`, viem, noble. The LMS signer, its test vectors and the digits of the pixel font come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire); everything else was built for this hackathon. Letters are [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (SIL OFL 1.1).
+[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, LI.FI for routes, OpenZeppelin `Clones`, viem, noble. The LMS signer, its test vectors and the digits of the pixel font come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire); everything else was built for this hackathon. Letters are [Figtree](https://github.com/erikdkennedy/figtree) and [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (SIL OFL 1.1).
 
 MIT licensed.

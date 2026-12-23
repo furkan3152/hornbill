@@ -63,17 +63,17 @@ export function App() {
         ) : (
           <>
             <Creatures scene={scene} onGuide={() => setOpen("guide")} />
+            <p className="bar"><span className="wordmark"><Name /></span></p>
             <header className="hero">
-              <h1 aria-label="Hornbill">{[..."Hornbill"].map((l, i) => <span key={i} aria-hidden="true" className={i > 3 ? "bill" : ""} style={{ animationDelay: `${0.25 + i * 0.07}s` }}>{l}</span>)}</h1>
-              <p className="tagline">Anyone who knows your wallet can see what you own.</p>
-              <p>Put USDT into a pool many people share. Your savings come out in a separate vault that is not openly tied to your wallet.</p>
-              {!isOpen() && <p className="unfinished">Still in testing: please do not put money in yet.</p>}
+              <h1>Anyone who knows your wallet can see what you own.</h1>
+              <p>Hornbill keeps savings in a separate vault, not openly tied to your wallet.</p>
+              {!isOpen() && <p className="unfinished">In testing: no real money yet</p>}
             </header>
             <button className="guide-tag" onClick={() => setOpen("guide")}><i aria-hidden="true" />Details and risks</button>
             <nav className="plank" aria-label="Start">
-              <button id="watch" className={isOpen() ? "" : "next"} onClick={story}>See how it works<small>one minute, no wallet</small></button>
-              <button onClick={() => setOpen("lookup")}>Look up a wallet<small>see what anyone sees</small></button>
-              <button className={isOpen() ? "next" : ""} onClick={start}>Start saving<small>needs a wallet</small></button>
+              <button id="watch" className={isOpen() ? "" : "next"} onClick={story}>See how it works</button>
+              <button onClick={() => setOpen("lookup")}>Look up a wallet</button>
+              <button className={isOpen() ? "next" : ""} onClick={start}>Start saving</button>
             </nav>
           </>
         )}
