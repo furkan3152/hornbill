@@ -4,7 +4,7 @@
 
 [![Hornbill in seven pictures: the front page, a wallet anyone can look up, the shared pool, the deposit, the privacy check, the vault, and the way out](docs/img/hornbill.gif)](https://hornbill.onrender.com/demo.mp4)
 
-**[Open the app](https://hornbill.onrender.com)** · **[Watch the film (2:32)](https://hornbill.onrender.com/demo.mp4)** · [How it works](docs/how-it-works.md) · [Threat model](docs/threat-model.md) · [Vault contract](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3)
+**[Open the app](https://hornbill.onrender.com)** · **[Watch the film (2:30)](https://hornbill.onrender.com/demo.mp4)** · [How it works](docs/how-it-works.md) · [Threat model](docs/threat-model.md) · [Vault contract](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3)
 
 BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
