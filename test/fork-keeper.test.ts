@@ -8,14 +8,18 @@
  * Everything that anybody is told on the way is written down and read afterwards.
  */
 import { appendFileSync } from "node:fs";
+import { format } from "node:util";
 import { PP_ROUTER_DEPOSIT_ABI, PP_ROUTER_WITHDRAW_ABI } from "@0xbow/privacy-pools-v2-sdk";
 import { decodeFunctionData, formatEther, formatGwei, getAbiItem, numberToHex, parseAbi, parseEther, parseEventLogs, toEventSelector, toFunctionSelector } from "viem";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { poolAbi } from "../src/core/abi.ts";
 import { KEYSTORE_START_BLOCK, POOL, PP_USDT, PP_USDT_ROUTER } from "../src/core/config.ts";
 import type { Keeper } from "../src/core/keeper.ts";
+import { openKeys } from "../src/core/pool.ts";
 import { fetchPublicRecord } from "../src/core/record.ts";
+import { accountOf } from "../src/core/words.ts";
 import marks from "./fixtures/marks.json" with { type: "json" };
+import { leaks } from "./support/hidden.ts";
 import { world } from "./support/world.ts";
 
 /** What it cost and how long it took, past the test runner that hides it. */
@@ -28,6 +32,12 @@ const starts = () => w.fork.heard.ours.filter((q) => q.includes('"eth_getlogs"')
 /** Which of these numbers and addresses somebody has heard. */
 const told = (who: keyof typeof w.fork.heard, what: string[], from = 0) => what.filter((x) => w.fork.heard[who].slice(from).some((q) => !q.startsWith(LIST) && q.includes(x)));
 const bare = (x: string | bigint) => (typeof x === "bigint" ? [x.toString(16), x.toString()] : [x.replace(/^0x0*/, "").toLowerCase()]);
+/** The words of every refill wallet here, and every line that the code has written for whoever opens the console. */
+const [wallets, lines] = [[] as string[], [] as string[]];
+for (const how of ["log", "info", "warn", "error", "debug"] as const) {
+  const write = console[how].bind(console);
+  vi.spyOn(console, how).mockImplementation((...a) => (lines.push(format(...a)), write(...a)));
+}
 let w: Awaited<ReturnType<typeof world>>;
 beforeAll(async () => void (w = await world(8667)), 60_000);
 afterAll(() => w?.stop());
@@ -42,6 +52,7 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   const big = await w.rich("5000");
   const k = w.browser();
   const words = k.make();
+  wallets.push(words);
   expect(await k.keep(words)).toBe(true);
   const D = k.view().address!;
   await k.look();
@@ -178,7 +189,8 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
 
 it("keeps two wallets apart that already had a payment with each other", async () => {
   const k = w.browser();
-  const { big, address } = await w.approved(k, "50");
+  const { big, words, address } = await w.approved(k, "50");
+  wallets.push(words);
   const [old, tied, gas] = [w.someone().address, w.someone().address, w.someone().address];
   await w.pay(big, tied, "5");
   await w.payBnb(big, gas, "0.001");
@@ -199,6 +211,7 @@ it("takes a deposit home that was never used while the relayer is down, and puts
   const start = w.fork.heard.ours.length;
   const k = w.browser();
   const { big, words, address } = await w.approved(k, "30");
+  wallets.push(words);
   await w.pay(big, address, "990");
   await k.look();
   await must(k, k.start());
@@ -229,3 +242,13 @@ it("takes a deposit home that was never used while the relayer is down, and puts
   expect(told("node", bare(address))).toHaveLength(1);
 }, 120_000);
 
+it("has told nobody the words, the seal or the keys that have to stay on the device: no service, not the chain, not the console", async () => {
+  const said = [...Object.values(w.fork.heard).flat(), await w.written(), ...lines].join("\n");
+  expect(wallets).toHaveLength(3);
+  for (const words of wallets) {
+    expect(await leaks(said, words)).toEqual([]);
+    // It was the right place to look: the one key that is meant for everybody stands there.
+    expect(said).toContain((await openKeys(accountOf(words), null)).second.viewingPublicKey.slice(2));
+  }
+  say(`searched ${(said.length / 1e6).toFixed(1)} million characters for hidden keys, ${lines.length} lines of the console among them`);
+}, 60_000);

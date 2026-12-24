@@ -19,8 +19,10 @@ import { app } from "../server/index.ts";
 import { poolAbi } from "../src/core/abi.ts";
 import { POOL, PP_USDT } from "../src/core/config.ts";
 import { payee } from "../src/core/payout.ts";
+import { openKeys } from "../src/core/pool.ts";
 import { fetchPublicRecord } from "../src/core/record.ts";
 import { accountOf } from "../src/core/words.ts";
+import { leaks } from "./support/hidden.ts";
 import { world } from "./support/world.ts";
 
 const shots = process.argv[2];
@@ -52,16 +54,20 @@ const broken: string[] = [];
 const PLACES = { ours: `${SITE}api/`, node: fork.node, relayer: fork.services.home };
 const heard: Record<keyof typeof PLACES, string[]> = { ours: [], node: [], relayer: [] };
 const strangers = new Set<string>();
+/** Every request and every line of the console. */
+const said: string[] = [];
 let n = 0;
 /** One screen, with the few things that every step needs. */
 async function open(o: Parameters<typeof browser.newContext>[0]) {
   const page = await (await browser.newContext(o)).newPage();
   page.setDefaultTimeout(15_000);
+  page.on("console", (m) => said.push(m.text()));
   // Chromium complains by itself when somebody does not answer.
   page.on("console", (m) => m.type() === "error" && !fork.down && broken.push(m.text().slice(0, 300)));
   page.on("pageerror", (e) => broken.push(e.message.slice(0, 300)));
   page.context().on("request", (r) => {
     const url = r.url();
+    said.push(`${url} ${r.postData() ?? ""}`);
     for (const who of Object.keys(PLACES) as (keyof typeof PLACES)[]) if (url.startsWith(PLACES[who])) return void heard[who].push(`${url} ${r.postData() ?? ""}`.toLowerCase());
     if (!url.startsWith(SITE) && /^http/.test(url)) strangers.add(new URL(url).host);
   });
@@ -343,6 +349,11 @@ try {
   await phone.title("They see your pocket. Not your savings.");
   check((await phone.page.evaluate("localStorage.length")) === 0, "something was left in this browser");
   log("the last BNB followed, and the phone forgot the words");
+
+  said.push(await w.written());
+  check((await leaks(said.join("\n"), words)).length === 0, "the words or a key that has to stay on the device got out");
+  check(said.join("\n").includes((await openKeys(accountOf(words), null)).second.viewingPublicKey.slice(2)), "the search looks in the wrong place");
+  log("the words, the seal and the hidden keys stand in no request, in no line of the console and not on the chain");
 
   check(broken.length === 0, `the page complained: ${broken.join(" | ")}`);
   log("passed");

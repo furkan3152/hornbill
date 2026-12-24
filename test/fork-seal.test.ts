@@ -18,7 +18,7 @@ import type { TxRequest } from "../src/core/tx.ts";
 import { accountOf, makeWords } from "../src/core/words.ts";
 import { mined } from "./support/anvil.ts";
 import { localCircuits } from "./support/fork-pool.ts";
-import { hidden } from "./support/hidden.ts";
+import { leaks } from "./support/hidden.ts";
 import { world } from "./support/world.ts";
 
 let w: Awaited<ReturnType<typeof world>>;
@@ -177,9 +177,9 @@ it("goes on after a registration that stopped halfway, and never tells anybody t
   const { second } = await openKeys(me, null);
   expect((await readRegistration(w.client as never, me.address))?.viewingKey).toBe(BigInt(second.viewingPublicKey));
 
-  const said = Object.values(w.fork.heard).flat().join("\n");
+  const said = [...Object.values(w.fork.heard).flat(), await w.written()].join("\n");
   for (const wallet of [words, ours.words]) {
-    for (const secret of await hidden(wallet)) expect(said).not.toContain(secret);
+    expect(await leaks(said, wallet)).toEqual([]);
     expect(said).toContain((await openKeys(accountOf(wallet), null)).second.viewingPublicKey.slice(2));
   }
 }, 200_000);

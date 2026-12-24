@@ -23,6 +23,14 @@ export async function world(port: number) {
   const fork = await ForkServices.start(client, port + 1, port + 2);
   const keepers: Keeper[] = [];
 
+  const first = (await client.getBlockNumber()) + 1n;
+  /** Everything that has gone on the chain since then: what transactions carried and what contracts wrote down. */
+  async function written(): Promise<string> {
+    const out = (await client.getLogs({ fromBlock: first })).map((l) => `${l.topics.join()} ${l.data}`);
+    for (let n = await client.getBlockNumber({ cacheTime: 0 }); n >= first; n--) for (const t of (await client.getBlock({ blockNumber: n, includeTransactions: true })).transactions) out.push(t.input);
+    return out.join("\n");
+  }
+
   const usdt = (of: Address) => client.readContract({ address: USDT, abi: erc20Abi, functionName: "balanceOf", args: [of] });
   const someone = () => privateKeyToAccount(generatePrivateKey());
   type Person = ReturnType<typeof someone>;
@@ -72,5 +80,5 @@ export async function world(port: number) {
     return { big, words, address: address! };
   }
 
-  return { client, fork, usdt, someone, rich, pay, payBnb, browser, approved, stop: () => (keepers.forEach((k) => k.stop()), stop(), fork.stop(), up.stop()) };
+  return { client, fork, written, usdt, someone, rich, pay, payBnb, browser, approved, stop: () => (keepers.forEach((k) => k.stop()), stop(), fork.stop(), up.stop()) };
 }

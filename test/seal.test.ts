@@ -9,9 +9,12 @@ import { POOL, POOL_START_BLOCK, PP_USDT } from "../src/core/config.ts";
 import { type Pool, assertMyKeystore, assertSealed, derivationPayload, deriveKeys, finder, openKeys, registerKeystore, searchFrom } from "../src/core/pool.ts";
 import { accountKeyOf } from "../src/core/seal.ts";
 import { type RefillWallet, accountOf } from "../src/core/words.ts";
+import { hidden, leaks } from "./support/hidden.ts";
 
-const KNOWN = accountOf("test test test test test test test test test test test junk");
-const OTHER = accountOf("legal winner thank year wave sausage worth useful legal winner thank yellow");
+const WORDS = "test test test test test test test test test test test junk";
+const KNOWN = accountOf(WORDS);
+const OTHER_WORDS = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+const OTHER = accountOf(OTHER_WORDS);
 /** The keys that the pool's docs make, out of the wallet's own signature. */
 const usual = async (of: RefillWallet) => deriveKeys(of.address, await of.signTypedData(derivationPayload(of.address)));
 
@@ -46,6 +49,15 @@ it("takes no key from a signature, which a computer that breaks the wallet's own
   for (const k of [theirs.privateNullifyingKey, theirs.privateRevocableKey, theirs.viewingPrivateKey, theirs.viewingPublicKey]) expect(ours).not.toContain(k);
   // But the one that the chain shows: whoever pays this wallet in private seals to it, and no note of our own.
   expect(second.viewingPublicKey).toBe(theirs.viewingPublicKey);
+});
+
+it("has what it needs to notice, in the long tests, when one of the things leaks that have to stay on the device", async () => {
+  const { keys, second } = await openKeys(KNOWN, null);
+  const [a, b] = [KNOWN.seal.slice(2, 66), KNOWN.seal.slice(66, 130)];
+  const wallet = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+  for (const text of [`{"words":${JSON.stringify(WORDS.split(" "))}}`, `?w=${WORDS.toUpperCase().replaceAll(" ", "%20")}`, `0x${wallet}`, `${BigInt(`0x${wallet}`)}`, `x${a}${b}1b`, `[${BigInt(`0x${b}`)}]`, keys.viewingPublicKey, keys.viewingPrivateKey, `${BigInt(keys.privateNullifyingKey)}`, keys.privateRevocableKey.toUpperCase(), second.viewingPrivateKey]) expect(await leaks(`before ${text} after`, WORDS), text).not.toEqual([]);
+  // What everybody may see is none of it.
+  expect(await leaks([KNOWN.address, second.viewingPublicKey, hash(keys.privateNullifyingKey), "test test test", ...(await hidden(OTHER_WORDS))].join(" "), WORDS)).toEqual([]);
 });
 
 it("gives every refill wallet keys of its own", async () => {
