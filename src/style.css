@@ -50,6 +50,9 @@ button:disabled { cursor: default; }
 .hold.on::before { background: var(--cream); clip-path: polygon(0 0, 28% 0, 28% 13%, 57% 13%, 57% 25%, 86% 25%, 86% 38%, 100% 38%, 100% 62%, 86% 62%, 86% 75%, 57% 75%, 57% 88%, 28% 88%, 28% 100%, 0 100%); }
 .hold:hover, .hold:focus-visible { opacity: 1; }
 .hold:focus-visible { outline-color: var(--gold); }
+.sky { display: none; position: absolute; right: calc(var(--p) * 7); top: calc(var(--p) * 6); text-align: right; line-height: 1.25; font-size: 0.85rem; color: var(--cream); text-shadow: 0 1px 2px var(--night), 0 0 6px var(--night); }
+.sky > * { display: block; }
+.sky b { font-size: 1rem; }
 
 /* ---------- the tag ---------- */
 /* Its corners are cut, one step for each point. */
@@ -135,6 +138,7 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
 /* A phone on its side. */
 @media (max-height: 600px) and (min-width: 761px) {
   .top { display: none; }
+  .sky { display: block; right: auto; left: calc(var(--p) * 7); text-align: left; }
   .ways .icon { display: none; }
   .ways .patch { justify-content: center; }
   .in:has(> .ways) { padding-bottom: 0; }
@@ -238,6 +242,7 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
   .ribbon { bottom: auto; top: calc(var(--p) * 5); }
   .ways:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; }
   .top { inset: 0 auto auto 0; display: none; }
+  .sky { display: block; }
   .front h1 + .lead { display: none; }
   .ways { grid-template-columns: repeat(3, 1fr); gap: calc(var(--p) * 4); }
   .ways:not(:has(> :nth-child(4))) > :first-child { grid-column: auto; }

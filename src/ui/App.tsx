@@ -1,6 +1,7 @@
 import { Component, type ReactNode, useEffect, useMemo, useState } from "react";
 import { STORAGE_KEY, isOpen } from "../core/config.ts";
 import type { SceneName } from "../film/clips.ts";
+import { NAME } from "../name.ts";
 import { newPractice, openKeeper, player } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
 import { Front, TALES, type Tale, type Way } from "./Front.tsx";
@@ -82,6 +83,7 @@ export function App() {
   const play: Way = { text: "Try it with play money", icon: "hat", go: practise };
   const mended: Way = { text: mine ? "My refill wallet" : "Refill a wallet", icon: "pocket", go: start };
   const front = !going && open !== "story" && open !== "break" && open !== "guide";
+  const note = isOpen() ? undefined : "No real money yet";
   return (
     <Net>
       <Stage scene={scene} next={going ? "covered" : after} onEnded={ended}>
@@ -94,12 +96,14 @@ export function App() {
         ) : going ? (
           <going.On {...going} onScene={setOwn} onBreak={() => setOpen("break")} onClose={leave} />
         ) : null}
+        {/* On a phone there is no room for it on the tag. */}
+        {front && <p className="sky"><b>{NAME}</b>{note && <span>{note}</span>}</p>}
         {front && (
           <Front
             tale={tale}
             onTale={(t) => { setTale(t); setPicked(true); }}
             people={people}
-            note={isOpen() ? undefined : "No real money yet"}
+            note={note}
             ways={ready ? [mended, play, see] : [play, see, how]}
             more={[...(ready ? [how] : []), { text: "Break the seal", icon: "days", id: "break", go: () => setOpen("break") }, { text: "Details and risks", icon: "book", id: "guide", go: () => setOpen("guide") }]}
             busy={busy}
