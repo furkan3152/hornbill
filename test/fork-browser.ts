@@ -138,10 +138,10 @@ try {
   await shot("one-step-back");
   log("looked one step back from a wallet that was filled the usual way");
 
-  await press("Try the other way");
+  await press("Try it with play money");
   await title("Twelve words");
   await press("Go on");
-  await press("One I filled before");
+  await press("One I already use");
   await title("Stop. This one is tied to you");
   await press("Use a new account");
   await press("Send 500 play USDT");

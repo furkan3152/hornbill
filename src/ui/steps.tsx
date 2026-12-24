@@ -107,7 +107,7 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
       <p>{v.small.length ? "Spend what is left on the old one, and never pay from one to the other." : "Everybody you pay can look it up."} {!play ? "Make a new account in your wallet app, then paste its address." : v.small.length ? "In real life you make a new account in your wallet app now." : "Which one do you take?"}</p>
       {play ? (
         <div className="row">
-          {!v.small.length && <button className="plain" disabled={busy} onClick={() => check(PLAY.old)}>One I filled before</button>}
+          {!v.small.length && <button className="plain" disabled={busy} onClick={() => check(PLAY.old)}>One I already use</button>}
           <button className="go" disabled={busy} onClick={() => check(playSmall(v.small.length))}>{v.small.length ? "Take the new one" : "A new account"}</button>
         </div>
       ) : (
@@ -175,7 +175,7 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
             <li className={enough ? "yes" : ""}><b>{LEAST_IN} to {MOST_IN} USDT</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
+          <p className="hint">More hides better. For refills of 20 put in about 500 USDT, for 10 about 250. The rest stays yours. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
           {play && !some && <div className="row left"><button className="go" onClick={() => void play.give()}>Send 500 play USDT</button></div>}
           {some && (play ? <p className="hint">With real money you confirm here {risk("you")}.</p> : (

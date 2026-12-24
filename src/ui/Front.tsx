@@ -17,8 +17,8 @@ interface Told {
 /** people: how many wallets the pool has, read just now. */
 const tell = (tale: Tale, people: number | null): Told =>
   tale === "usual"
-    ? { lead: "We looked one step behind 9,500 payments:", figure: "4 in 10", rest: <>of the personal wallets that paid had been filled from another personal one, there for anybody to find. On one day in December we estimate at least 20,000 such wallets. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></> }
-    : { lead: "One step back stands a crowd:", figure: people === null ? "…" : String(people), rest: "wallets have paid into the same pool. Time and amount tell a close watcher more, and today only a few of them fit. So the app counts those before every refill, and picks the day at random." };
+    ? { lead: "We looked one step behind 9,500 payments:", figure: "4 in 10", rest: <>of the personal wallets that paid had been filled from another personal one, for anybody to see. Behind about 1 in 50 stood what looks like savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></> }
+    : { lead: "One step back stands a crowd:", figure: people === null ? "…" : String(people), rest: "wallets have paid into the same pool, Privacy Pools. By time and amount, only a few of them could be you. So the app counts those first and waits while they are too few." };
 
 export interface Way {
   text: string;
@@ -34,7 +34,7 @@ export function Front({ tale, onTale, people, note, ways, more, busy, status }: 
       <Paper>
         <p className="top"><b>{NAME}</b>{note && <span>{note}</span>}</p>
         <h1>They see your pocket. Not your savings.</h1>
-        <p className="lead">{NAME} refills the small wallet you pay from: out of Privacy Pools on BNB Chain, not your savings.</p>
+        <p className="lead">{NAME} refills the small wallet you pay from, out of a pool on BNB Chain that many share.</p>
         <hr />
         <div className="tales" role="group" aria-label="What they find">
           {TALES.map((t) => <button key={t} aria-pressed={t === tale} onClick={() => onTale(t)}><Button on={t === tale} />{TABS[t]}</button>)}

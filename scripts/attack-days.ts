@@ -8,8 +8,9 @@
  * Made-up people put money in, one every second day, and look at the app every day. We
  * judge a refill on each day from the first go on, and then ask how often the attacker
  * is right if everybody refilled at once, or on a day drawn from the 10 or 21 after it,
- * and the attacker knows that. It takes about ten minutes on four cores and prints
- * totals only.
+ * and the attacker knows that. Refills below a fiftieth and above about a quarter of
+ * the deposit are left out. It takes about ten minutes on four cores and prints totals
+ * only.
  */
 import { readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";

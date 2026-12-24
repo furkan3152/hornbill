@@ -9,7 +9,7 @@ import { readable } from "../readable.ts";
 import type { Kept, SentDeposit, SmallWallet, Store } from "../store.ts";
 import { LEAST_IN, MOST_IN, POOL, PP_USDT, type Refill, UNREAD, USDT } from "./config.ts";
 import { type Deal, deal } from "./crowd.ts";
-import { withDay, withoutDay } from "./day.ts";
+import { filled, withDay } from "./day.ts";
 import { type PoolNotes, type Step, poolNotes, screened, sharesToUsdt, shield, takeOutInPublic } from "./flows.ts";
 import { type Count, counts } from "./guess.ts";
 import type { Ways } from "./nodes.ts";
@@ -92,7 +92,7 @@ export interface Keeper {
   /** What a small wallet gives away. `filledBy`: the wallet that filled it until now. */
   check(at: string, filledBy?: string): Promise<Pocket>;
   use(at: string, filledBy?: string): Promise<boolean>;
-  /** Draws the day for the next refill of the small wallet in use, out of the days after `from`, in seconds. One that has not come yet stays. */
+  /** Draws the day for the next refill of the small wallet in use, out of the days after `from`, in seconds. One that has not come yet stays. The page asks for it by itself, so it neither shows an error nor takes one away. */
   plan(from: number): Promise<boolean>;
   /** Puts what is in the refill wallet into the pool. */
   start(): Promise<boolean>;
@@ -546,7 +546,15 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         });
         patch({ holds: null, counts: null });
       }),
-    plan: (from) => plainly(async () => void (await update(await need(), (k) => ({ ...k, small: [...k.small.slice(0, -1), ...k.small.slice(-1).map((s) => withDay(s, from, seconds(), !view.payments?.length))] })))),
+    async plan(from) {
+      try {
+        const first = !filled(view.payments, view.small, seconds());
+        await update(await need(), (k) => ({ ...k, small: [...k.small.slice(0, -1), ...k.small.slice(-1).map((s) => withDay(s, from, seconds(), first))] }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
 
     start: () =>
       run("start", async (k, step) => {
@@ -587,7 +595,6 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         }
         if (link === "unknown" && !anyway) throw new Error(UNREAD);
         await pay(k, await relayed(account(k.words), "relayer"), shown, { to: at, usdt, gas: needsGas }, step);
-        await update(k, (k) => ({ ...k, small: k.small.map((s) => (same(s.at, at) ? withoutDay(s) : s)) }));
       }),
 
     home: (typed, usdt, sure, shown = view.open) =>

@@ -14,7 +14,7 @@ export interface Real {
 }
 
 const circuits = circuitsAt("/circuits");
-/** Four to fifteen seconds between two transactions, as somebody takes who presses the buttons by hand. */
+/** Four to fifteen seconds between two transactions. It hides nothing: whoever knows this looks for exactly such pauses. docs/attack.md says so. */
 const pause = () => new Promise<void>((r) => setTimeout(r, 4_000 + Math.random() * 11_000));
 
 async function keeperOn(shelf: Far<Shelf>): Promise<Keeper> {

@@ -4,10 +4,10 @@ Overcoat refills a small wallet out of [Privacy Pools](https://docs.privacypools
 
 - **The clock gives you away for a few days.** Who paid in last is suspected first. After an hour that is right in 98% of the cases, after a week in none of 60.
 - **The amount gives you away for good.** 20 USDT come out of 50 sooner than out of 10,000. In our first version you could put in 250 USDT at most, and whatever the wait, the right wallet was among the first three suspects in 84% of the refills it let through.
-- **So the app now attacks you before anybody else does.** Before every refill it puts everybody who could have sent it in order: by time, by amount, and by both. It takes the worst of your three places and says how many people look more suspicious than you. While those are fewer than 3 it asks you to wait, or to take less.
+- **So the app now attacks you before anybody else does.** Before every refill it puts everybody who could have sent it in order: by time, by amount, and by both. It takes the worst of your three places and says how many would be suspected before you. While those are fewer than 3 it asks you to wait, or to take less.
 - **Whoever knows our rules still guesses well.** They cross out everybody outside our limits. That leaves 4 to 7 others today, and their first suspect is right in 44 to 72% of the cases. Only more people help against that.
 - **The look of the wallet gives you away to them.** A refill wallet has sent four transactions: two to register, one to allow, one to deposit. On 24 December 2026 only 4 of the pool's 53 wallets had sent exactly four. Whoever also puts those first is right in 92% of the cases. Whoever has read our code, and looks at the seconds between the four as well, is right every time.
-- **The first day gives you away as well.** Most people would refill on the day the app first says go. Somebody who expects that is right in 95% of the cases. On a random day among the 10 after it they are right in 69%, among 21 in 48%. So the app picks a random day.
+- **The first day gives you away as well.** Most people would refill on the day the app first says go. Somebody who expects that is right in 95% of the cases. On a random day among the 10 after it they are right in about two of three, among 21 in about half. So the app picks a random day.
 - **One small wallet is mostly good for one refill.** All its refills belong together for everybody, and those who could have sent the first one become fewer with every week. The app says how many it expects to let through.
 
 So today Overcoat hides you from people who look one step back, not from somebody who studies the whole pool. What they get is a guess, not a proof.
@@ -65,7 +65,7 @@ So the limit went up from 250 to 1,000 USDT, and refills of 5 USDT came in. How 
 | --- | --- | --- | --- | --- |
 | Whenever people like | 2,640 | 0% / 12% | 19% / 45% | 9% / 44% |
 | Our first version: up to 250 USDT, "wait until 5 came in" | 665 | 0% / 1% | 34% / 84% | 14% / 57% |
-| Now: up to 1,000 USDT, at least 3 others more suspicious | 1,227 | 0% / 4% | 0% / 7% | 0% / 11% |
+| Now: up to 1,000 USDT, at least 3 others suspected first | 1,227 | 0% / 4% | 0% / 7% | 0% / 11% |
 
 The 0% in the "Now" row is what the app is built for: it says stop whenever this same attacker would guess right. So the honest test is the next table.
 
@@ -84,7 +84,7 @@ The 0% in the "Now" row is what the app is built for: it says stop whenever this
 
 In 1,008 of the 1,224 cases no other wallet with four transactions could have sent the refill at all. In the other 216 the first suspect was right in 54%.
 
-**Somebody who has read our code** can do more. The app sends its four transactions a few seconds apart, and today nobody else in the pool fits that and everything else. So they name the right wallet every time. We looked for a way out and found none that works alone. With some extra transactions the first suspect was still right in 87%, and longer pauses gave no gain that we could prove. What helps is company: in the 24 days before 24 December 2026 seven other wallets started new and took the same four steps. Two of them still had money in the pool on that day and fitted our limits.
+**Somebody who has read our code** can do more. The app sends its four transactions a few seconds apart, and today nobody else in the pool fits that and everything else. So they name the right wallet every time. We looked for a way out and found none that works alone. Extra transactions do not help: whoever goes by what a wallet did, and not only by how often, was still right in 87%, which is no proven gain over 92%, and whoever also looks at the seconds was still right every time. Longer pauses gave no gain that we could prove either. What helps is company: in the 24 days before 24 December 2026 seven other wallets started new and took the same four steps. Two of them still had money in the pool on that day and fitted our limits.
 
 **Somebody who knows on which day people refill** does not need to know what your wallet looks like. For every wallet in the pool they can work out since when the app has been saying go, for they know its rules. Then they look first at those who would refill just now. For this test made-up people put in 100 to 1,000 USDT, one every second day, and looked at the app every day. We judged a refill on each day from the first go on. The attacker knows from how many days the date is picked:
 
@@ -96,9 +96,13 @@ In 1,008 of the 1,224 cases no other wallet with four transactions could have se
 
 Each day of the record counts the same. The last column is for the last 30 days. In the middle row the app still said go on 71% of the random days, in the last one on 80%.
 
-So the app names a random day: one of 10 for the first refill, and one of 21 as soon as you have a filled small wallet to pay from meanwhile. In real life the first day is not always known, because nobody looks every day. While too few others are in, the app starts from an estimate instead, and when it is still too early on the day it named, it names another one. This test does not cover that part. And whoever also counts transactions does not need the day.
+These are at most 39 made-up people, counted on many days and with several sums, so the numbers are less firm than the many cases suggest. A second set of people gave 85% for the first day and 49% for the 21 days. We left out refills below a fiftieth and above about a quarter of what was put in. Giving the attacker the time and the amount as well did not make them better.
+
+So the app names a random day for the first refill of each small wallet: one of 10, and one of 21 while you have another one to pay from that was filled in the last month. In real life the first day is not always known, because nobody looks every day. While too few others are in, the app starts from an estimate instead, and when it is still too early on the day it named, it names another one. The test covers neither that part nor the later small wallets of one person, who has less in the pool by then and has refilled before. And whoever also counts transactions does not need the day.
 
 **Several refills belong together for everybody.** 30 people took 20 USDT a week out of 250 to 1,000 USDT, the first after about a week. After the first refill 4.0 others were likely, after the fourth 2.8.
+
+**Two small wallets can be tied together too.** We gave one person two refills of the same size to two small wallets, about a month apart. Whoever guesses that both belong together asks which wallet could have sent both and fits our rules both times. In two samples of 53 and 33 such pairs the right one was found in 98% and in 100%. A week apart, two others were left on average. The app does not count this. It warns of it in its list of limits.
 
 **How many refills pass in a row?** 60 people put money in, each on another day, and looked at the app once a day, for 30 days at most or until the record ended. From the day on which it first said go they refilled one small wallet once a week, until it said stop. The app knew only what the record held on that day. The first number says for how many it said go. The second says how many refills passed for these: the middle value, and in brackets the fewest and the most.
 
@@ -117,15 +121,15 @@ Whoever comes in later could not have sent the first refill, and many of those a
 | One every two weeks | 63% | 9% | 0% |
 | Two a week, three days apart | 63% | 23% | 2% |
 | Two on the same day, every week | 63% | 37% | 2% |
-| One a week, the first with at least 5 others more suspicious | 38% | 46% | 20% |
+| One a week, the first with at least 5 others suspected first | 38% | 46% | 20% |
 
-With 500 USDT or more in, the app said go for 50 USDT as often as for 20. So take at once what you need for some weeks, and then a new small wallet.
+With 500 USDT or more in, the app said go for 50 USDT as often as for 20. So take at once what you need for some weeks, and then a new small wallet. But the app does not see everything: until 24 December 2026 none of the pool's other payments was close to 50 USDT, so that sum hints at Overcoat.
 
 Before each refill the app says how many it expects to let through. It counts as if you had begun that many weeks earlier, and wants one more person to hide you for each week. In the first row it promised one refill each time. In the last row it promised two or more in only 11 cases, and in 2 of them fewer passed.
 
 The script is a little strict here. It does not count our own person among those who may have sent the pool's other payments. The app does, and so it lets some more through. We tried that once in a longer run: a second refill a week later passed in 16% of the cases instead of 7%, and the middle was one refill there too.
 
-**When will the app say go?** On the first day it named a day in 40% of these cases. By that day it said go in 81% of them, by twice the time in 96%. Where it could name no day, it still said go within 30 days in 45%.
+**When will the app say go?** On the first day it had a forecast in 40% of these cases. By the forecast day it said go in 81% of them, by twice the time in 96%. Where it had none, it still said go within 30 days in 45%. The day on your screen is picked from halfway to that forecast on, because the go often came much sooner. So it is often still too early then, and you get another day.
 
 **Taking out everything at once** shows everyone who it was, in every case. The app always leaves about 1 USDT behind.
 

@@ -72,7 +72,7 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
           <small>{NAME}’s server looks it up and writes nothing down.</small>
         </label>
         <div className="row">
-          <button type="button" className="plain" onClick={onTry}>Try the other way</button>
+          <button type="button" className="plain" onClick={onTry}>Try it with play money</button>
           <button className="go" disabled={busy || !text.trim()}>Look</button>
         </div>
       </form>

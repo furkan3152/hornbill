@@ -106,7 +106,6 @@ it("draws a day for the refill, and the days that are skipped bring it closer", 
   expect(old).toBe(0);
   expect(p.view().small[0]!.day).toBeLessThanOrEqual(NOW);
   expect(await p.refill(20)).toBe(true);
-  expect(p.view().small[0]).not.toHaveProperty("day");
 }, 60_000);
 
 it("ties all refills of one small wallet together, and moves them back with the days", async () => {

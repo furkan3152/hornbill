@@ -7,7 +7,7 @@
 import { type Address, parseEther } from "viem";
 import { FEE_SHARES, LEFT_IN, PLAY, PP_USDT } from "./config.ts";
 import { deal } from "./crowd.ts";
-import { withDay, withoutDay } from "./day.ts";
+import { filled, withDay } from "./day.ts";
 import type { PoolNote, PoolNotes } from "./flows.ts";
 import { counts } from "./guess.ts";
 import type { Job, Keeper, View } from "./keeper.ts";
@@ -132,7 +132,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
       return true;
     },
     async plan(from) {
-      patch({ small: [...view.small.slice(0, -1), ...view.small.slice(-1).map((s) => withDay(s, from, seconds(), !view.payments?.length))] });
+      patch({ small: [...view.small.slice(0, -1), ...view.small.slice(-1).map((s) => withDay(s, from, seconds(), !filled(view.payments, view.small, seconds())))] });
       return true;
     },
     give: () => patch({ loose: { ...GIVEN, shares: 0n } }),
@@ -150,7 +150,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
         await step("check");
         await pay(view.small.at(-1)!.at, usdt, step);
         const { usdt: has, bnb } = view.holds!;
-        patch({ holds: { usdt: has + e(usdt), bnb: bnb < BNB_ALONG ? bnb + BNB_ALONG : bnb }, small: [...view.small.slice(0, -1), withoutDay(view.small.at(-1)!)] });
+        patch({ holds: { usdt: has + e(usdt), bnb: bnb < BNB_ALONG ? bnb + BNB_ALONG : bnb } });
       }),
     home: (to, usdt) => run("home", (step) => pay(to as Address, usdt, step)),
     back: () => run("back", async () => patch({ loose: { usdt: 0n, bnb: 0n, shares: 0n } })),

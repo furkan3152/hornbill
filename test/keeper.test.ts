@@ -740,7 +740,7 @@ it("says how many refills one small wallet can take from what is in the pool now
   expect(k.view().counts![50]).toMatchObject({ place: 10, lasts: 2 });
 });
 
-it("keeps the day that was drawn for a refill until it has come, and draws a new one for the next refill", async () => {
+it("keeps the day that was drawn for a refill until it has come", async () => {
   const now = Math.floor(Date.now() / 1000);
   await ready({ small: [{ at: OTHER, since: 1 }, { at: SMALL, since: 2 }] });
   expect(k.view().small[1]).toEqual({ at: SMALL, since: 2 });
@@ -759,13 +759,16 @@ it("keeps the day that was drawn for a refill until it has come, and draws a new
   kept!.small[1]!.day = now - 60;
   await k.plan(now + 86_400);
   expect(kept!.small[1]!.day).toBeGreaterThan(now + 86_400);
-  expect(await k.refill(20)).toBe(true);
-  expect(kept!.small[1]).toEqual({ at: SMALL, since: 2 });
+  // The page asks for a day by itself, so that takes no message away that nobody has read yet.
+  vi.mocked(spend.payOut).mockRejectedValueOnce(new Error("The relayer did not answer. Nothing was sent."));
+  expect(await k.refill(20)).toBe(false);
+  await k.plan(now + 86_400);
+  expect(k.view().trouble).toMatch(/Nothing was sent/);
 });
 
 it("draws from more days once there is a pocket to pay from meanwhile", async () => {
   const now = Math.floor(Date.now() / 1000);
-  vi.mocked(spend.payments).mockResolvedValue([paidTo(OTHER)]);
+  vi.mocked(spend.payments).mockResolvedValue([paidTo(OTHER, now - 5 * 86_400)]);
   await ready({ small: [{ at: OTHER, since: 1 }, { at: SMALL, since: 2 }] });
   const later = new Set<number>();
   for (let i = 0; i < 200; i++) {

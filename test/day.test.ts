@@ -1,6 +1,6 @@
 /** Nobody should know on which day somebody refills, so a lot decides. */
 import { expect, it } from "vitest";
-import { DRAWN_FROM, drawDay, stays, startOf, withDay } from "../src/core/day.ts";
+import { DRAWN_FROM, drawDay, filled, startOf, stays, withDay } from "../src/core/day.ts";
 
 const DAY = 86_400;
 const seconds = (d: Date) => d.getTime() / 1000;
@@ -43,4 +43,14 @@ it("starts today once enough others are in, and halfway to the day that is named
   expect(startOf(null, 1_000)).toBe(1_000);
   expect(startOf(1_000 + 8 * DAY, 1_000)).toBe(1_000 + 4 * DAY);
   expect(startOf(Infinity, 1_000)).toBeNull();
+});
+
+it("knows whether there is a pocket to pay from meanwhile", () => {
+  const small = [{ at: "0xAa" }, { at: "0xBb" }];
+  const to = (to: string, days: number) => ({ to, time: 100 * DAY - days * DAY });
+  expect(filled([to("0xaa", 3)], small, 100 * DAY)).toBe(true);
+  // What went home fills no pocket, and one that was filled long ago is empty by now.
+  expect(filled([to("0xcc", 3)], small, 100 * DAY)).toBe(false);
+  expect(filled([to("0xaa", 31)], small, 100 * DAY)).toBe(false);
+  expect(filled(null, small, 100 * DAY)).toBe(false);
 });

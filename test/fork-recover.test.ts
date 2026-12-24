@@ -128,7 +128,7 @@ it("says what a public exit shows after a refill, goes on where it was interrupt
   const { words, address, big, small, home } = await refilled();
   const free = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.direct.asp };
   // Enough BNB to leave the pool, too little for the last step.
-  await w.client.setBalance({ address, value: parseEther("0.00004") });
+  await w.client.setBalance({ address, value: parseEther("0.0000465") });
   const first = await sit(free, [words, "2", "yes", ""]);
   expect(first).toContain("In the pool: 29.9");
   expect(first).toContain("follow it from your small wallet back to your big wallet");
