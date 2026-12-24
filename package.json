@@ -16,6 +16,7 @@
     "circuits": "tsx scripts/fetch-circuits.ts",
     "attack": "tsx scripts/attack.ts",
     "measure": "tsx scripts/one-step-back.ts",
+    "keys": "tsx scripts/keys.ts",
     "recover": "tsx scripts/recover.ts",
     "test": "vitest run --exclude 'test/fork-*'",
     "test:fork": "vitest run --no-file-parallelism test/fork-",
