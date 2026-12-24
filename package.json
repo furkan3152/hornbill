@@ -17,6 +17,7 @@
     "attack": "node scripts/attack.ts",
     "measure": "tsx scripts/one-step-back.ts",
     "keys": "tsx scripts/keys.ts",
+    "quantum": "vitest run test/fork-seal.test.ts -t \"every key\"",
     "recover": "tsx scripts/recover.ts",
     "test": "vitest run --exclude 'test/fork-*'",
     "test:fork": "vitest run --no-file-parallelism test/fork-",

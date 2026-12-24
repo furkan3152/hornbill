@@ -11,7 +11,7 @@ import { type AbiEvent, type Address, type Hex, type Log, encodeAbiParameters, e
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { poolAbi } from "./abi.ts";
 import { type Loot, messageAbi } from "./codebreaker.ts";
-import { ASP_PUBLIC_KEY, PP_USDT } from "./config.ts";
+import { PP_USDT } from "./config.ts";
 import { derivationPayload, deriveKeys, openKeys } from "./pool.ts";
 import { accountOf, makeWords } from "./words.ts";
 
@@ -39,6 +39,8 @@ export async function rehearse(usual: number, sealed: number): Promise<{ logs: L
     }
   }
   const cryptoService = new Open();
+  const screening = new CryptoService().generateEphemeralKeyPair() as NonNullable<Loot["screening"]>;
+  loot.screening = screening;
   const notes = new NoteComputationService({ hashService: await PoseidonHashService.create(), cryptoService });
   const logs: Log[] = [];
   const people: Person[] = [];
@@ -72,7 +74,7 @@ export async function rehearse(usual: number, sealed: number): Promise<{ logs: L
     const label = notes.computeLabel(notes.computePrecommitment(first.noteAddressHash, first.tokenId, first.value), depositSecret);
     const commitment = notes.computeFullCommitment({ ...first, label });
     const { noteAddressHash, tokenId, value } = first;
-    write(2 * i + 1, "LabelRegistered", { data: utils.encodeASPCipherText({ noteAddressHash, tokenId, value, depositSecret, metadata: "0x" }, { aspPublicKey: ASP_PUBLIC_KEY }, { cryptoService }) });
+    write(2 * i + 1, "LabelRegistered", { data: utils.encodeASPCipherText({ noteAddressHash, tokenId, value, depositSecret, metadata: "0x" }, { aspPublicKey: screening.publicKey }, { cryptoService }) });
     const deposit = write(2 * i + 1, "Deposited", { outputCommitment: BigInt(commitment), asset: PP_USDT, depositedValue: IN, caller: address });
 
     const rest = note(IN - OUT);

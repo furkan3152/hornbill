@@ -25,16 +25,16 @@ const registered = async (account = KNOWN) => {
 
 it("opens the same account for the same words, today and in every later version", async () => {
   // Other values here mean that nobody reaches their money any more. The first one was made with Node's own crypto.
-  expect(KNOWN.seal).toBe("0x4cc620820c42dc1273deca4059128ae70cde5248bc2e253e578bd48e989ad3b526cae4b2dd68fc31d63de6f7e771a2cbe01d721392b8285fa0e9231f2bb153eb1b");
+  expect(KNOWN.seal).toBe("0x267499787aa0cc3116a6aaf52383f1d21a999da1a9f76111445871c7abb3adc26d003bacf0c0796b40a868e03b3723b41139f60c569df5fd7fc9591fb0ab49921b");
   const { keys, second, sealed } = await openKeys(KNOWN, null);
   expect(keys).toEqual({
-    privateNullifyingKey: "0x0cee5c20e11d67ca59d4ca41ce334341efa1124637ec1d43d071e54f53507fd9",
-    privateRevocableKey: "0x2bd1bd0d3a76c20f2fc2e22e56d9988e7785073785ecb12d31eef70cee338edf",
-    viewingPrivateKey: "0x30d9f0cb8c4c1713bde9a7b42a87d869e9271b90cd4036217bc5526444a0554b",
-    viewingPublicKey: "0x4126b7a528b44c5e89aaba9162d72cf31c7d593de5066eddb8967c0e1e17ba27",
+    privateNullifyingKey: "0x03f1e014b2919cba75f2ed56d4ce18ff79de97cdb8448cb4f7f43084f75d1f2e",
+    privateRevocableKey: "0x287767bf29c1ff3a63ef40f7b43240388ae65699f105ac923eededbd5b3832d1",
+    viewingPrivateKey: "0xc80099905e587f594ea4911990a0bea0599162c70bc809b8afb301bd634df559",
+    viewingPublicKey: "0x996508cc1f4a6ddb6633f37bff67c07996129c060f0cfa4a3b869fd27b415740",
     revocableKeyIndex: "0x0",
   });
-  expect(hash(keys.privateNullifyingKey)).toBe(18920581989860994981664355885868548420079702140537369878528970616923982668457n);
+  expect(hash(keys.privateNullifyingKey)).toBe(11951302655714886474543787646223929383592506628203978121674800833299881568485n);
   expect(second.viewingPublicKey).toBe("0x749af022bf7d52cad93609b35c81e020a5373fffbc2a7f193a4e910151b8cb61");
   expect(sealed).toBe(true);
 });

@@ -7,12 +7,20 @@ it("opens everybody who made the keys the usual way, and nobody who sealed them"
   const { logs, loot, people } = await rehearse(3, 2);
   const [usual, sealed] = [people.filter((p) => !p.sealed), people.filter((p) => p.sealed)];
   expect([usual.length, sealed.length]).toEqual([3, 2]);
-  const { opened, traces } = await breakOpen(logs, loot);
+  const { opened, traces, left } = await breakOpen(logs, loot);
   // What a deposit tells the pool's screening opens for all of them. It names no payment.
   expect(opened).toHaveLength(5);
   const key = (t: { owner: string; by: string; deposit: string; payment: string }) => `${t.owner} ${t.by} ${t.deposit} ${t.payment}`;
   const all = usual.flatMap((p) => (["signature", "viewing key", "throwaway key"] as const).map((by) => key({ owner: p.address, by, deposit: p.deposit, payment: p.payment })));
   expect(traces.map(key).sort()).toEqual(all.sort());
+  // Crossed out, they leave the sealed ones behind, and nobody else.
+  expect([left.deposits.sort(), left.payments.sort()]).toEqual([sealed.map((p) => p.deposit).sort(), sealed.map((p) => p.payment).sort()]);
+});
+
+it("reads every deposit with the key of the pool's screening alone, and finds no payment with it", async () => {
+  const { logs, loot } = await rehearse(2, 1);
+  const { opened, traces, left } = await breakOpen(logs, { ...loot, wallets: [], viewing: [], throwaway: [] });
+  expect([opened.length, traces.length, left.deposits.length, left.payments.length]).toEqual([3, 0, 3, 3]);
 });
 
 it("hides something that is there: with their own keys the sealed payments open too", async () => {

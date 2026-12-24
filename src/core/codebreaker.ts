@@ -22,6 +22,8 @@ export interface Loot {
   viewing: ({ owner: Address } & KeyPair)[];
   /** Made for one message each. The public half stands in front of the message. */
   throwaway: KeyPair[];
+  /** Of the pool's screening. Nobody but 0xbow has the real one, so a rehearsal makes one up. */
+  screening?: KeyPair;
 }
 /** A payment out of the pool, and the deposit it comes from. */
 export interface Trace {
@@ -33,10 +35,11 @@ export interface Trace {
 
 /**
  * `logs`: what the pool's contracts wrote down. `opened`: the deposits whose
- * message to the pool's screening could be read. `pause` lets a page breathe
+ * message to the pool's screening could be read. `left`: what no trace leads to,
+ * once everybody who lies open is crossed out. `pause` lets a page breathe
  * between two people.
  */
-export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Loot, pause?: () => Promise<void>): Promise<{ opened: Hex[]; traces: Trace[] }> {
+export async function breakOpen(logs: Log[], { wallets, viewing, throwaway, screening }: Loot, pause?: () => Promise<void>): Promise<{ opened: Hex[]; traces: Trace[]; left: { deposits: Hex[]; payments: Hex[] } }> {
   const crypto = new CryptoService();
   const notes = new NoteComputationService({ hashService: await PoseidonHashService.create(), cryptoService: crypto });
   const events = parseEventLogs({ abi: [...poolAbi, ...messageAbi], logs });
@@ -58,7 +61,8 @@ export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Lo
   const numbers = new Map<Hex, Hex>();
   for (const e of events) {
     if (e.eventName !== "LabelRegistered") continue;
-    const said = read(e.args.data, { publicKey: ASP_PUBLIC_KEY }, "throwaway key", (plain) => JSON.parse(new TextDecoder().decode(plain)));
+    const parse = (plain: Uint8Array) => JSON.parse(new TextDecoder().decode(plain));
+    const said = (screening && read(e.args.data, screening, "viewing key", parse)) ?? read(e.args.data, { publicKey: screening?.publicKey ?? ASP_PUBLIC_KEY }, "throwaway key", parse);
     if (said) numbers.set(notes.computeLabel(notes.computePrecommitment(said.noteAddressHash, said.tokenId, said.value), said.depositSecret), e.transactionHash);
   }
 
@@ -85,5 +89,6 @@ export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Lo
       }
     }
   }
-  return { opened: [...numbers.values()], traces };
+  const rest = (kind: "Deposited" | "Transacted", known: Hex[]) => events.filter((e) => e.eventName === kind && !known.includes(e.transactionHash)).map((e) => e.transactionHash);
+  return { opened: [...numbers.values()], traces, left: { deposits: rest("Deposited", traces.map((t) => t.deposit)), payments: rest("Transacted", traces.map((t) => t.payment)) } };
 }

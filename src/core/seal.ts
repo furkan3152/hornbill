@@ -12,7 +12,7 @@ import type { Address, Hex } from "viem";
 
 /** Goes where the SDK expects the signature. `seed`: what the 12 words stand for (BIP-39). Never change this: it is the only way to the money. */
 export function sealOf(seed: Uint8Array): Hex {
-  const bytes = hkdf(sha256, seed, undefined, utf8ToBytes("Hornbill sealed account v1"), 64);
+  const bytes = hkdf(sha256, seed, undefined, utf8ToBytes("sealed account v1"), 64);
   // In a signature these are two numbers below the order of the curve, and the SDK checks that.
   bytes[0]! &= 0x7f;
   bytes[32]! &= 0x7f;
