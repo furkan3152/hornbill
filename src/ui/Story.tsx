@@ -11,7 +11,7 @@ export const PAGES: { title: string; text: string; scene: SceneName }[] = [
   { scene: "later", title: "And years later?", text: `The snow keeps everything, also the name tag in every collar: a sealed note that says whose money it was. A big enough quantum computer could read the usual ones one day. ${NAME} makes your keys from 12 words by hashes alone, and never shows the chain the key that your notes are locked with. Money can still move to a safer place on that day. A secret that lies in the snow cannot be picked up again.` },
 ];
 
-export function Story({ page, onPage, onBreak, onClose }: { page: number; onPage: (n: number) => void; onBreak: () => void; onClose: () => void }) {
+export function Story({ page, onPage, onTry, onClose }: { page: number; onPage: (n: number) => void; onTry: () => void; onClose: () => void }) {
   const { title, text } = PAGES[page]!;
   return (
     <Panel title={title} step={page} onClose={onClose}>
@@ -19,7 +19,7 @@ export function Story({ page, onPage, onBreak, onClose }: { page: number; onPage
       <div className="row">
         <button className="plain" onClick={() => (page === 0 ? onClose() : onPage(page - 1))}>{page === 0 ? "Close" : "Back"}</button>
         <span className="dots" role="img" aria-label={`${page + 1} of ${PAGES.length}`}>{PAGES.map((p, i) => <i key={p.title} className={i === page ? "on" : ""} />)}</span>
-        {page < PAGES.length - 1 ? <button className="go" onClick={() => onPage(page + 1)}>Next</button> : <button className="go" onClick={onBreak}>Try to break it</button>}
+        {page < PAGES.length - 1 ? <button className="go" onClick={() => onPage(page + 1)}>Next</button> : <button className="go" onClick={onTry}>Try it</button>}
       </div>
     </Panel>
   );

@@ -1,20 +1,20 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import type { SceneName } from "../film/clips.ts";
 import { NAME, doc } from "../name.ts";
 import { Panel, Tabs } from "./bits.tsx";
 
 type Leaf = { tab: string; title: string; scene: SceneName } & ({ points: ReactNode[] } | { text: string; see: string; not: string });
 
-const LEAVES: Leaf[] = [
+const leaves = (onBreak: () => void): Leaf[] => [
   {
     tab: "Why",
-    title: "Why not just send it?",
+    title: "Why not an exchange?",
     scene: "usual",
     points: [
-      "A payment from your savings to your small wallet stays on the chain for good, for everybody you pay later.",
-      "An exchange refills you in minutes and hides your savings too, but it knows you and every refill. This is for savings in your own wallet.",
-      `0xbow’s own app can do a refill as well. ${NAME} adds what you would have to watch yourself: old ties to your small wallet, how easily you could be picked out, and the sealed link. It never connects to your savings.`,
-      "A refill costs about 0.05 USDT, and so does paying in. The pool’s check often takes less than an hour, at most 7 days. Then it often takes a week or two until enough others look like you.",
+      `An exchange refills you in minutes, but it knows your name and every refill. If that is fine with you, use it.`,
+      `The pool pays out even when anybody can tell that it was you. ${NAME} waits until they cannot tell at a glance, and stops when your small wallet is already tied to you.`,
+      "Paying people straight from the pool works too, in 0xbow’s own app. But most apps want a wallet to pay with, and this fills the one you have.",
+      "A refill costs about 0.05 USDT, and so does paying in. It often takes a week or two until enough others look like you.",
     ],
   },
   { tab: "The way", title: "In through one door, out through another", scene: "covered", text: "Your savings make two ordinary payments to a refill wallet of your own. That one puts the USDT into Privacy Pools, a pool that many people share, and the company 0xbow checks every deposit. Later the pool pays your small wallet through a relayer, so the refill wallet does not appear.", see: "That your savings paid the refill wallet, what that put into the pool, and that the pool paid your small wallet: how much and when", not: "Whose money it was. While few people use the pool, time and amount give hints" },
@@ -33,21 +33,10 @@ const LEAVES: Leaf[] = [
     title: "When it hides you badly",
     scene: "covered",
     points: [
-      "The pool is small: about one new person a day. So before each refill the page lists everyone who could have sent it, by time and amount, and says how many look more suspicious than you.",
+      "The pool is small: about one new person a day. So before each refill the page counts who looks more suspicious than you, by time and amount.",
       "Whoever knows this page knows what it waits for. That leaves about five others today, and a new wallet that does nothing else stands out. So it hides you from people who look one step back, not from somebody who studies the whole pool.",
       "All refills of one small wallet belong together for everybody. So most are good for one refill, and then you take a new one.",
       "One payment between the small wallet and any other wallet of yours ends it, for good.",
-    ],
-  },
-  {
-    tab: "Later",
-    title: "When quantum computers come",
-    scene: "later",
-    points: [
-      "The chain keeps everything, also the sealed notes that say whose money it was. The usual way, their key could be worked out one day from what stands on the chain.",
-      `${NAME} makes the refill wallet’s keys from its 12 words by hashes alone, and shows the chain a second key instead of the one that locks your notes. The pool’s own tools allow it.`,
-      "The limit: whoever could open everybody else’s notes could cross those people out, and only those who sealed theirs are left. While few do this it hides little, and alone nothing.",
-      <>It hides who refilled whom and does not protect the money. It is our own idea. 0xbow has not reviewed it. <a href={doc("seal")} target="_blank" rel="noreferrer">How it works</a></>,
     ],
   },
   {
@@ -60,13 +49,27 @@ const LEAVES: Leaf[] = [
       "0xbow can change the pool’s contracts. Aave, where the USDT lies, can fail. And whoever has your 12 words has your money.",
     ],
   },
+  {
+    tab: "Later",
+    title: "When quantum computers come",
+    scene: "later",
+    points: [
+      "The chain keeps everything, also locked notes that say whose money it was. The key to the usual ones could be worked out one day.",
+      `${NAME} never shows the chain the key that locks yours.`,
+      "That hides you only among others who do the same, so today hardly at all, and it does not protect the money. It is our own idea, and 0xbow has not reviewed it.",
+      <><button className="link" onClick={onBreak}>Try to break it</button> or read <a href={doc("seal")} target="_blank" rel="noreferrer">how it works</a>.</>,
+    ],
+  },
 ];
 
+/** The leaves that the front page leads to. */
+export type LeafName = "Why" | "Limits";
 /** How it works, and its limits, one leaf at a time. The street shows what the leaf is about. */
-export function Guide({ onScene, onClose }: { onScene: (s: SceneName) => void; onClose: () => void }) {
-  const [n, setN] = useState(0);
+export function Guide({ first, onScene, onBreak, onClose }: { first: LeafName; onScene: (s: SceneName) => void; onBreak: () => void; onClose: () => void }) {
+  const LEAVES = useMemo(() => leaves(onBreak), [onBreak]);
+  const [n, setN] = useState(() => LEAVES.findIndex((l) => l.tab === first));
   const leaf = LEAVES[n]!;
-  useEffect(() => onScene(leaf.scene), [leaf, onScene]);
+  useEffect(() => onScene(leaf.scene), [leaf.scene, onScene]);
   const go = (to: number) => LEAVES[to] && setN(to);
   const keys = (e: KeyboardEvent) => {
     if (e.key === "ArrowRight") go(n + 1);
@@ -77,8 +80,7 @@ export function Guide({ onScene, onClose }: { onScene: (s: SceneName) => void; o
       <div className="stack" onKeyDown={keys}>
         <Tabs options={LEAVES.map((l, i) => [String(i), l.tab] as const)} value={String(n)} onChange={(v) => go(Number(v))} />
         {"points" in leaf ? (
-          <ul className="points">{leaf.points.map((p, i) => <li key={i}>{p}</li>)}</ul>
-        ) : (
+          <ul className="points">{leaf.points.map((p, i) => <li key={i}>{p}</li>)}</ul>        ) : (
           <>
             <p>{leaf.text}</p>
             <dl className="sees">

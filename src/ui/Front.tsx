@@ -4,11 +4,11 @@ import { NAME, doc } from "../name.ts";
 import { Paper } from "./bits.tsx";
 import { Button, Icon, type IconName } from "./icons.tsx";
 
-/** The three stories of the front page, in their order. */
-export const TALES = ["usual", "covered", "later"] as const satisfies SceneName[];
+/** The stories of the front page, in their order. */
+export const TALES = ["usual", "covered"] as const satisfies SceneName[];
 export type Tale = (typeof TALES)[number];
 
-const TABS: Record<Tale, string> = { usual: "The usual refill", covered: `With ${NAME}`, later: "Years later" };
+const TABS: Record<Tale, string> = { usual: "The usual refill", covered: `With ${NAME}` };
 interface Told {
   lead: string;
   figure: string;
@@ -18,9 +18,7 @@ interface Told {
 const tell = (tale: Tale, people: number | null): Told =>
   tale === "usual"
     ? { lead: "We looked one step behind 9,500 payments:", figure: "4 in 10", rest: <>of the personal wallets that paid had been filled from another personal one, there for anybody to find. Behind about 1 in 50 stood what looks like savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></> }
-    : tale === "covered"
-      ? { lead: "One step back stands a crowd:", figure: people === null ? "…" : String(people), rest: "wallets have paid into the same pool. Time and amount tell a close watcher more, and today only a few of them fit. So the app counts those before every refill." }
-      : { lead: "A quantum computer may open these one day:", figure: "52 of 52", rest: `USDT accounts in the pool show the public half of the key to their notes (24 December 2026). ${NAME} keeps both halves off the chain. That hides you among those who do the same, and the first ones stand alone.` };
+    : { lead: "One step back stands a crowd:", figure: people === null ? "…" : String(people), rest: "wallets have paid into the same pool. Time and amount tell a close watcher more, and today only a few of them fit. So the app counts those before every refill." };
 
 export interface Way {
   text: string;
@@ -41,7 +39,7 @@ export function Front({ tale, onTale, people, note, ways, more, busy, status }: 
         <div className="tales" role="group" aria-label="What they find">
           {TALES.map((t) => <button key={t} aria-pressed={t === tale} onClick={() => onTale(t)}><Button on={t === tale} />{TABS[t]}</button>)}
         </div>
-        {/* All three share one cell, so the tag keeps its height. */}
+        {/* They share one cell, so the tag keeps its height. */}
         <div className="pages">
           {TALES.map((t) => {
             const { lead, figure, rest } = t === tale ? told : tell(t, people);

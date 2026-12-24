@@ -119,7 +119,9 @@ try {
   await title("They see your pocket. Not your savings.");
   await shot("front");
 
-  await press("Break the seal");
+  await press("Limits and risks");
+  await press("Later");
+  await press("Try to break it");
   await press("Open them all");
   await title("12 of 12 lie open. The 3 sealed ones do not.", 40_000);
   const ways = await page.locator(".ways-in tbody tr").evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent)));

@@ -1,11 +1,11 @@
-import { Component, type ReactNode, useEffect, useMemo, useState } from "react";
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { STORAGE_KEY, isOpen } from "../core/config.ts";
 import type { SceneName } from "../film/clips.ts";
 import { NAME } from "../name.ts";
 import { newPractice, openKeeper, player } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
 import { Front, type Tale, type Way } from "./Front.tsx";
-import { Guide } from "./Guide.tsx";
+import { Guide, type LeafName } from "./Guide.tsx";
 import type { Journey, Trip } from "./Journey.tsx";
 import { See } from "./See.tsx";
 import { type Shown, Stage } from "./Stage.tsx";
@@ -28,6 +28,7 @@ export function App() {
   const [open, setOpen] = useState<"see" | "story" | "break" | "guide" | null>(null);
   const [page, setPage] = useState(0);
   const [leaf, setLeaf] = useState<SceneName>("idle");
+  const [first, setFirst] = useState<LeafName>("Why");
   /** The front page shows how it goes the usual way, and then how it goes here. The rest is for whoever asks. */
   const [tale, setTale] = useState<Tale>("usual");
   const [picked, setPicked] = useState(false);
@@ -66,6 +67,11 @@ export function App() {
     setGoing(null);
     setOwn(IDLE);
   };
+  const guide = (leaf: LeafName) => () => {
+    setFirst(leaf);
+    setOpen("guide");
+  };
+  const toBreak = useCallback(() => setOpen("break"), []);
   const story = () => {
     setPage(0);
     setOpen("story");
@@ -88,13 +94,13 @@ export function App() {
     <Net>
       <Stage scene={scene} next="covered" onEnded={ended}>
         {open === "story" ? (
-          <Story page={page} onPage={setPage} onBreak={() => setOpen("break")} onClose={close("story")} />
+          <Story page={page} onPage={setPage} onTry={practise} onClose={close("story")} />
         ) : open === "break" ? (
-          <Break next={going ? "Back to my refill" : "Try it with play money"} onTry={going ? () => setOpen(null) : practise} onClose={close("break")} />
+          <Break next={going ? "Back to my refill" : "Try it with play money"} onTry={going ? () => setOpen(null) : practise} onClose={close("Limits")} />
         ) : open === "guide" ? (
-          <Guide onScene={setLeaf} onClose={close("guide")} />
+          <Guide first={first} onScene={setLeaf} onBreak={toBreak} onClose={close(first)} />
         ) : going ? (
-          <going.On {...going} onScene={setOwn} onBreak={() => setOpen("break")} onClose={leave} />
+          <going.On {...going} onScene={setOwn} onBreak={toBreak} onClose={leave} />
         ) : null}
         {/* On a phone there is no room for it on the tag. */}
         {front && <p className="sky"><b>{NAME}</b>{note && <span>{note}</span>}</p>}
@@ -105,7 +111,7 @@ export function App() {
             people={people}
             note={note}
             ways={ready ? [mended, play, see] : [play, see, how]}
-            more={[...(ready ? [how] : []), { text: "Break the seal", icon: "days", id: "break", go: () => setOpen("break") }, { text: "Details and risks", icon: "book", id: "guide", go: () => setOpen("guide") }]}
+            more={[...(ready ? [how] : []), { text: "Why not an exchange?", icon: "book", id: "Why", go: guide("Why") }, { text: "Limits and risks", icon: "book", id: "Limits", go: guide("Limits") }]}
             busy={busy}
             status={busy || failed ? status : null}
           />
