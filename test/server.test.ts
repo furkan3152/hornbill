@@ -219,6 +219,7 @@ describe("the web server", () => {
     await writeFile(join(root, "dist/assets/a.js"), "let a = 1;\n".repeat(1000));
     await writeFile(join(root, "dist/circuits/deposit/zkey"), Buffer.alloc(PROOF, 7));
     await writeFile(join(root, "dist/demo.mp4"), "0123456789");
+    for (const name of ["scene.mp4", "scene.webm", "scene.webp"]) await writeFile(join(root, "dist/assets", name), "a".repeat(5000));
   });
   beforeEach(async () => {
     vi.stubEnv("RENDER", "true");
@@ -293,6 +294,15 @@ describe("the web server", () => {
     expect(await piece("bytes=4-99")).toEqual([206, "456789", "bytes 4-9/10"]);
     expect((await piece("bytes=10-"))[0]).toBe(416);
     expect((await ask("/demo.mp4", {}, "HEAD")).headers["accept-ranges"]).toBe("bytes");
+  });
+  it("hands out the scenes as they are, and lets the page play what it has fetched", async () => {
+    for (const [name, type] of [["scene.mp4", "video/mp4"], ["scene.webm", "video/webm"], ["scene.webp", "image/webp"]] as const) {
+      const { status, headers, body } = await ask(`/assets/${name}`, { "accept-encoding": "gzip" });
+      expect([status, headers["content-type"], headers["content-encoding"], headers["cache-control"], body.length]).toEqual([200, type, undefined, "public, max-age=31536000, immutable", 5000]);
+      // Both kinds of film count as film.
+      expect(headers["accept-ranges"]).toBe(type.startsWith("video") ? "bytes" : undefined);
+    }
+    expect(HEADERS["Content-Security-Policy"]).toContain("media-src 'self' blob:;");
   });
   it("serves the endpoints to its own page only", async () => {
     const host = new URL(url).host;

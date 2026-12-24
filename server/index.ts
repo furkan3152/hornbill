@@ -27,10 +27,10 @@ const API = new Map<string, Record<string, Run>>([
 const MAX_BODY = 200_000;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
-  ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".mp4": "video/mp4",
+  ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".mp4": "video/mp4", ".webm": "video/webm", ".webp": "image/webp",
 };
 /** Already compressed. */
-const PACKED = new Set([".woff2", ".png", ".mp4"]);
+const PACKED = new Set([".woff2", ".png", ".webp", ".mp4", ".webm"]);
 
 const requests = new Limiter(1200, 60_000);
 /** The proof files are 118 MB, and traffic is paid for. */
@@ -130,7 +130,7 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   // The edge may turn our tag into a weak one or unpack the file, so the content's own hash decides.
   if (req.headers["if-none-match"]?.includes(f.etag)) return void res.writeHead(304, head).end();
   const { at, size } = packed ?? f;
-  if (f.type === "video/mp4") return film(f, head, req, res);
+  if (f.type.startsWith("video/")) return film(f, head, req, res);
   let meter: Transform | null = null;
   if (req.method === "GET" && path.startsWith("/circuits/")) {
     const total = path.startsWith("/circuits/ragequit/") ? wayOutBytes : allProofBytes;
