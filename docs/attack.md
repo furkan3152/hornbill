@@ -4,7 +4,7 @@ Overcoat refills a small wallet out of [Privacy Pools](https://docs.privacypools
 
 - **The clock gives you away for a few days.** Who paid in last is suspected first. After an hour that is right in 98% of the cases, after a week in none of 60.
 - **The amount gives you away for good.** 20 USDT come out of 50 sooner than out of 10,000. In our first version you could put in 250 USDT at most, and whatever the wait, the right wallet was among the first three suspects in 84% of the refills it let through.
-- **So the app now attacks you before anybody else does.** Before every refill it puts everybody who could have sent it in order: by time, by amount, and by both. It shows the worst of your three places, "No. 6 or so on the watchers' list of suspects". While you are among the first three it asks you to wait, or to take less.
+- **So the app now attacks you before anybody else does.** Before every refill it puts everybody who could have sent it in order: by time, by amount, and by both. It takes the worst of your three places and says how many people look more suspicious than you. While those are fewer than 3 it asks you to wait, or to take less.
 - **Whoever knows our rules still guesses well.** They cross out everybody outside our limits. That leaves 4 to 7 others today, and their first suspect is right in 44 to 72% of the cases. Only more people help against that.
 - **The look of the wallet gives you away to them.** A refill wallet has sent four transactions: two to register, one to allow, one to deposit. On 24 December 2026 only 4 of the pool's 53 wallets had sent exactly four. Whoever also puts those first is right in 92% of the cases.
 - **One small wallet is mostly good for one refill.** All its refills belong together for everybody, and those who could have sent the first one become fewer with every week. The app says how many it expects to let through.
@@ -64,7 +64,7 @@ So the limit went up from 250 to 1,000 USDT, and refills of 5 USDT came in. How 
 | --- | --- | --- | --- | --- |
 | Whenever people like | 2,640 | 0% / 12% | 19% / 45% | 9% / 44% |
 | Our first version: up to 250 USDT, "wait until 5 came in" | 665 | 0% / 1% | 34% / 84% | 14% / 57% |
-| Now: up to 1,000 USDT, No. 4 or further down | 1,227 | 0% / 4% | 0% / 7% | 0% / 11% |
+| Now: up to 1,000 USDT, at least 3 others more suspicious | 1,227 | 0% / 4% | 0% / 7% | 0% / 11% |
 
 The 0% in the "Now" row is what the app is built for: it says stop whenever this same attacker would guess right. So the honest test is the next table.
 
@@ -100,7 +100,7 @@ Whoever comes in later could not have sent the first refill, and many of those a
 | One every two weeks | 63% | 9% | 0% |
 | Two a week, three days apart | 63% | 23% | 2% |
 | Two on the same day, every week | 63% | 37% | 2% |
-| One a week, the first at No. 6 or further down | 38% | 46% | 20% |
+| One a week, the first with at least 5 others more suspicious | 38% | 46% | 20% |
 
 With 500 USDT or more in, the app said go for 50 USDT as often as for 20. So take at once what you need for some weeks, and then a new small wallet.
 

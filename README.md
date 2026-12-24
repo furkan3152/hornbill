@@ -2,7 +2,9 @@
 
 **They see your pocket. Not your savings.**
 
-You pay people from a small wallet. Overcoat refills it out of a pool that many people share, [Privacy Pools v2](https://docs.privacypools.com) on BNB Chain. Whoever looks one step back finds the pool, not your savings. The notes that could still tie your two wallets together are locked with a key that never goes on the chain, so nobody can work it out from there later, with a quantum computer or without.
+You pay people from a small wallet. Overcoat refills it out of a pool that many people share, [Privacy Pools v2](https://docs.privacypools.com) on BNB Chain. Whoever looks one step back finds the pool, not your savings. Before every refill it plays the attacker against you and tells you when it is too early.
+
+The pool leaves encrypted notes on the chain that could still tie your two wallets together one day. Overcoat locks yours with a key that never goes there, so the keys that anybody can read do not open them, even if a quantum computer works out the private half of each. That hides you among the others who do the same, and today there are hardly any.
 
 [![A snowy street at night. Somebody in an overcoat pays at a kiosk, and a torch follows the footprints back to the house where the savings are. The second time it only finds a crowd in the same coats.](docs/img/overcoat.gif)](https://hornbill.onrender.com)
 
@@ -10,13 +12,14 @@ You pay people from a small wallet. Overcoat refills it out of a pool that many 
 
 BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
-> **Status, 24 December 2026: in testing, no real money yet.** The whole path has run in a real browser on a copy of BNB Chain mainnet, with the real contracts and proofs. No mainnet deposit, no users and no audit so far.
+> **Status, 24 December 2026: in testing, and closed for real money.** The whole path has run in a real browser on a copy of BNB Chain mainnet, with the real contracts and proofs. No mainnet deposit, no users and no audit so far. To see the real screens and not only the practice run, open [the app with `#test`](https://hornbill.onrender.com/#test). Do not put money in yet.
 
-## Try it in two minutes, without a wallet
+## Try it, without a wallet
 
 1. [Open the app](https://hornbill.onrender.com) and press **Try it with play money**. You walk the whole way on the real screens, among the people who are really in the pool.
 2. **Look one step back** takes any wallet on BNB Chain and shows who filled it, as anybody can.
-3. **Break the seal** gives an attacker the private key behind every public one and lets them open a dozen made-up accounts, yours among them.
+3. **Break the seal** gives an attacker the private key behind every public one and lets them open made-up accounts, usual and sealed ones.
+4. With Node.js: `npm ci && npm run quantum` makes a real deposit and a real refill on a copy of BNB Chain and then attacks both accounts. It takes about a minute and needs no key.
 
 The free server sleeps when nobody visits, so the first load can take half a minute.
 
@@ -28,61 +31,47 @@ The free server sleeps when nobody visits, so the first load can take half a min
 >
 > [Hacker News, 9 December 2026](https://news.ycombinator.com/item?id=50830112)
 
-We drew 9,500 payments of 5 to 500 USDT on BNB Chain from 22 to 24 December 2026 and looked who had last filled the wallet that paid. **4 in 10** had last been filled from another personal wallet. Behind 1 in 13 stood one with over $1,000 and at least ten times as much, mostly a business or a trader. Behind about 1 in 50 it looks like somebody's savings. [How we measured, and what it does not show](docs/problem.md).
+We drew 9,500 payments of 5 to 500 USDT on BNB Chain from 22 to 24 December 2026 and looked who had last filled the wallet that paid. We left out exchanges, companies and very busy wallets, about half of all. Of the personal wallets that remained, **4 in 10** had last been filled from another personal wallet. Behind 1 in 13 stood one with over $1,000 and at least ten times as much, mostly a business or a trader. Behind about 1 in 50 it looks like somebody's savings. [How we measured, and what it does not show](docs/problem.md).
 
-**Later: the chain forgets nothing.** A refill through a privacy pool closes the first half. But the usual way leaves the answer on the chain all the same, encrypted, next to the public halves of the keys that open it. On 24 December 2026, **52 of the 52** registered wallets that had put USDT into this pool had published that key, as its documents say.
+**Later: the chain forgets nothing.** A refill through a privacy pool closes the first half. But the usual way leaves the answer on the chain all the same, encrypted, next to the public halves of the keys that open it. On 24 December 2026, **52 of the 52** registered wallets that had put USDT into this pool had published the public half of that key, as its documents say. With all its coins it was 97 of 136.
 
 > "An adversary can record encrypted note data now and attempt to decrypt it as cryptanalytic capabilities improve."
 >
 > BNB Chain, [privacy white paper](https://bnbchain.ghost.io/content/files/2026/12/1207_BNB_Chain_Privacy_Whitepaper.pdf), December 2026, section 10
 
-Money can move to new locks when that day comes. A secret that lies on the chain cannot be taken back. So the link has to be sealed today.
+Money can move to new locks when that day comes. A secret that lies on the chain cannot be taken back. So the link has to be sealed when it is made.
 
 ## What Overcoat does
 
 | Step | You | Overcoat, with the Privacy Pools v2 SDK |
 | --- | --- | --- |
 | **1. Twelve words** | Write them on paper | Makes a **refill wallet** in your browser, and its pool keys from the words by hashes alone. No wallet to connect, no prompts |
-| **2. Your small wallet** | Paste its address | Stops if it ever had a payment with your big wallet, and leads you to a new account |
+| **2. Your small wallet** | Paste its address | Stops if it finds a payment between it and a wallet of yours that it knows, and leads you to a new account |
 | **3. Fill it** | Send USDT and a little BNB from any wallet app | Registers a second key instead of the one that locks your notes, then `prepareYieldDeposit`. 0xbow checks the money, often within an hour |
-| **4. Wait some days** | Nothing | Plays the attacker: puts everybody who could have sent this refill on a list of suspects and shows your place, "No. 6 or so" |
-| **5. Refill** | Press once | The pool's relayer pays a round sum to the small wallet, with some BNB if it has none. `prepareYieldWithdrawRelay` |
+| **4. Wait a week or two** | Nothing | Plays the attacker: lists everybody who could have sent this refill and says how many look more suspicious than you. While that is fewer than 3, it asks you to wait. Meanwhile the pool lends the USDT out through Aave |
+| **5. Refill** | Press once | The pool's relayer pays a round sum to the small wallet, with some BNB if it has none. `prepareYieldWithdrawRelay`. Mostly it then asks for a new small wallet, because all refills of one belong together |
 | **6. Take it home** | Press once | In private like a refill, or in public if the pool or its relayer is down. `prepareRageQuit` |
 
-No contract of ours, no change in the SDK. [How it works, with links into the code](docs/how-it-works.md)
+No contract of ours. The SDK is the published package, and five of its methods are wrapped at run time, so that nobody is asked about your notes. [How it works, with links into the code](docs/how-it-works.md)
 
 ## Does it hold? We attacked it twice
 
-**By guessing, with everything that is public today.** 60 made-up people among the real ones refill, and [the attacker](scripts/attack.ts) orders the suspects by time, by amount and by both.
+**By guessing.** 60 made-up people among the real ones refill, and [the attacker](scripts/attack.ts) orders the suspects by time, by amount and by both.
 
 | Whose refill was it? | First suspect right | Among the first three |
 | --- | --- | --- |
 | 20 of 500 USDT, one hour after paying in | 98% | 100% |
 | Refills that the app lets through, 1,227 cases | 0% | 4 to 11% |
-| The same, for somebody who knows the app's rules | 44 to 72% | 87 to 94% |
+| **The same, for somebody who knows the app's rules** | **44 to 72%** | **87 to 95%** |
+| **Knowing the rules, and counting what each wallet has ever sent** | **60 to 96%** | **100%** |
 
-0% is rounded. The last line is the honest one: only 4 to 7 other people fit these rules today. So Overcoat hides you from whoever looks one step back, and not yet from somebody who studies the whole pool. [All numbers](docs/attack.md)
+The 0%, which is rounded, is what the app is built for: it refuses every refill where this attacker would guess right. The lines below it are the honest test. Only 4 to 7 other people fit our rules today. And a refill wallet has sent four transactions and nothing else, which gives it away to anybody who counts. So Overcoat hides you from whoever looks one step back, and not yet from somebody who studies the whole pool. [All numbers](docs/attack.md)
 
-**By opening, with keys that nobody has today.** On a copy of BNB Chain, a usual account and a sealed one refill with real proofs. Then the attacker gets the private key behind every public key.
+How long you wait depends on how much you put in. A refill of 20 from 500 USDT was ready after a week in 4 of 10 cases and after two weeks in 6 of 10. From 100 USDT it almost never was, but a refill of 5 was, in 1 of 4 and in 9 of 10.
 
-| With the private key of | Usual account | Sealed account |
-| --- | --- | --- |
-| the wallet | every refill lies open | no refill |
-| the viewing key in the pool's list | every refill lies open | no refill |
-| one note's one-time key | that refill lies open | no refill |
+**By opening, with keys that nobody has today.** On a copy of BNB Chain, a usual account and a sealed one refill with real proofs. Then the attacker gets the private key behind every public one. The usual account lies open in three ways, the sealed one in none that we tried.
 
-The limit: whoever could open everybody else's notes could cross those people out, and is left with the few who sealed theirs. While few people do it, it hides little. It protects the link and not the money. It is our own idea, and 0xbow has not reviewed it. [The seal](docs/seal.md)
-
-## Why Privacy Pools
-
-Overcoat has no pool of its own and is nothing without this one. A private refill needs four things, and v2 has them all:
-
-| A private refill needs | Privacy Pools v2 |
-| --- | --- |
-| Other people to stand among | One USDT pool on BNB Chain, open to everybody and not only to our users |
-| Money that was checked | 0xbow screens every deposit. Only an approved one can be paid out in private |
-| Round sums to any address, with BNB for its first fee | The relayer does it all in one payment, and the refill wallet does not appear in it |
-| A way out that needs nobody's yes | Whoever paid in can take the money back in public, also after a refusal |
+The limit: whoever could open everybody else's notes could cross those people out, and is left with those who sealed theirs. Alone it hides nothing from them, with ten others it holds. It protects the link and not the money. It is our own idea, and 0xbow has not reviewed it. [The seal](docs/seal.md)
 
 ## Why not something else?
 
@@ -93,16 +82,16 @@ Overcoat has no pool of its own and is nothing without this one. A private refil
 | [OneKey's Private Send](https://help.onekey.so/en/articles/15388307-private-send) | Yes | A partner company moves the money, knows both wallets and takes a fee |
 | [RAILGUN](https://docs.railgun.org/wiki/learn/railgun-deductions) | Yes, with far more USDT in its pool | 0.25% in and 0.25% out, and one more kind of wallet to learn |
 | A second account in 0xbow's own app | Yes, the same pool | You look for old links, choose the day and judge the crowd yourself. Its keys come from a signature, and the viewing key is published |
-| **Overcoat** | Yes, from whoever looks one step back | About 0.05 USDT a refill, a week or two of waiting, new software |
+| **Overcoat** | Yes, from whoever looks one step back | About 0.05 USDT a refill, a week or two of waiting, new software that nobody has audited |
 
 The pool, the check, the relayer and paying any address are 0xbow's work. New here is what happens around them: nothing to connect, a stop at old links, an attack on yourself before every refill, a page that asks one party about your big wallet and another about your small one, and the seal.
 
 ## What can still give you away
 
 - **A small pool.** 53 wallets had put USDT into it by 23 December 2026, and about one new person a day comes in. Each new one hides you better.
-- **Time and amount.** Put in many times what you take at once, and leave days between. The page tells you when.
-- **Your new wallet.** The refill wallet has sent four transactions and nothing else. Only 4 of the pool's 53 wallets looked like that on 24 December 2026.
-- **Repeating it.** All refills of one small wallet belong together for everybody. After two or three, take a new one.
+- **Time and amount.** Put in many times what you take at once, and wait until the app says go.
+- **The look of the refill wallet.** It has sent four transactions and nothing else. Only 4 of the pool's 53 wallets looked like that on 24 December 2026, so whoever counts them guesses best of all: in our attack the first suspect was right in 92% of the cases. More people like you would change that, and nothing else we know.
+- **Repeating it.** All refills of one small wallet belong together for everybody, and whoever comes in later could not have sent the first. So most small wallets are good for one refill, and then the app asks you to take a new one. Take at once what you need for some weeks.
 - **Whoever is asked.** Our server hears of the small wallet and every refill, and sees your IP address. It asks 0xbow for you, so 0xbow, which checks the deposit and runs the relayer, sees that address only when money goes home in private.
 - **The maths behind the pool.** The Ethereum Foundation [said on 6 December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that the curve under the pool's proofs should be treated as insecure. A break could let somebody take pooled money. So Overcoat takes 1,000 USDT at most, and you should put in less if losing it would hurt.
 
@@ -112,9 +101,9 @@ The pool, the check, the relayer and paying any address are 0xbow's work. New he
 
 | | Where to look |
 | --- | --- |
-| **Real-world usefulness** | [The problem, measured](docs/problem.md): 9,500 payments, 29,283 posts searched, and what speaks against us. `npm run measure` does it again |
-| **Use of v2 features.** "Use the SDK correctly and creatively in the core product flow" | Deposit, withdrawal and yield are the product: [every feature and what is special about it](docs/how-it-works.md#what-we-use-of-the-v2-sdk). The seal is two of the SDK's own options, put together in a new way |
-| **User experience.** "Make the private flow easy to complete" | Nothing to connect and nothing to sign. [Try it with play money](https://hornbill.onrender.com) |
+| **Real-world usefulness** | [The problem, measured](docs/problem.md): 9,500 payments, who else has it, and what speaks against us. `npm run measure` does it again |
+| **Use of v2 features.** "Use the SDK correctly and creatively in the core product flow" | Deposit, withdrawal and yield are the product: [every feature and what is special about it](docs/how-it-works.md#what-we-use-of-the-v2-sdk). The seal is two of the SDK's own options, put together. [What we ran into in SDK 1.1.0](docs/how-it-works.md#what-we-ran-into-in-sdk-110) |
+| **User experience.** "Make the private flow easy to complete" | No wallet to connect and nothing to sign in Overcoat: two payments from any wallet app, then one press per refill. [Try it with play money](https://hornbill.onrender.com) |
 | **Privacy design.** "Explain what stays private, what could still leak, and how the design reduces exposure" | [What stays private](docs/privacy.md), [the attack](docs/attack.md), [the seal](docs/seal.md) |
 | **Technical execution** | [What was tested](docs/how-it-works.md#what-was-tested), and how to do it again below |
 
@@ -123,8 +112,8 @@ The pool, the check, the relayer and paying any address are 0xbow's work. New he
 | Part | State |
 | --- | --- |
 | Front page, practice run, one step back, breaking the seal | On the [site](https://hornbill.onrender.com) |
-| Filling, refills, both ways home, opening on another device | Tested in a browser on a copy of BNB Chain mainnet |
-| Getting money out [without Overcoat](docs/recovery.md) | Tested on the same copy |
+| Filling, refills, both ways home, opening on another device | Tested in a browser on a copy of BNB Chain mainnet. On the site behind [`#test`](https://hornbill.onrender.com/#test) |
+| Getting money out [without our site](docs/recovery.md) | With our script: tested on the same copy. With 0xbow's own app: should work by its documented format, not tried |
 | Real money, real users, audit | None yet |
 
 On the copy, the pool's contracts, the proofs and the relayer's signed terms are the real ones. Played are the money, 0xbow's approval of the new deposit and the relayer's own transaction.
@@ -151,14 +140,14 @@ npm run circuits   # the pool's proof files, 118 MB, checked against their SHA-2
 npm run dev        # http://localhost:5173
 ```
 
-The front page and the practice run work as they are. For the rest, copy `.env.example` to `.env` and set `BSC_RPC_URL` to an Alchemy endpoint for BNB Chain. `npm run build && npm start` runs the production server, and [`render.yaml`](render.yaml) describes it for Render.
+The front page and the practice run work as they are. For the rest, copy `.env.example` to `.env` and set `BSC_RPC_URL` to an Alchemy endpoint for BNB Chain: with it the server reads the history of a small wallet. `npm run build && npm start` runs the production server, and [`render.yaml`](render.yaml) describes it for Render.
 
 ## Check it
 
 ```sh
 npm test              # words, keys, the list of suspects, limits, who is asked what, the server
 npm run test:fork     # deposits, refills, a lying relayer, the seal and the ways out, on a copy of BNB Chain mainnet
-npm run quantum       # only the seal: an attacker with every private key
+npm run quantum       # only the seal: an attacker with every private key (about a minute)
 npm run test:browser  # the whole path in Chromium (first: npx playwright install chromium)
 npm run attack        # guesses who is behind a refill (about five minutes)
 npm run measure       # looks one step back from random paying wallets
@@ -166,7 +155,7 @@ npm run keys          # counts who has published a viewing key
 npm run recover       # gets money out with the 12 words alone
 ```
 
-The tests on a copy need [Foundry](https://getfoundry.sh)'s `anvil`.
+The tests need no key. `npm ci` brings the program that makes the copy of BNB Chain (Foundry's `anvil`).
 
 ## Folders
 
@@ -182,7 +171,5 @@ The tests on a copy need [Foundry](https://getfoundry.sh)'s `anvil`.
 ## Built on
 
 [Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, viem, scure-bip39, React. Letters are [Alfa Slab One](https://fonts.google.com/specimen/Alfa+Slab+One) drawn in points, and [Figtree](https://github.com/erikdkennedy/figtree) (both SIL OFL 1.1). The street is modelled, lit and filmed in Blender by scripts of our own.
-
-An earlier version of this project moved savings into a vault with a hash-based lock. It is kept on the [`vault`](https://github.com/furkan3152/hornbill/tree/vault) branch and is not part of this entry.
 
 MIT licensed.
