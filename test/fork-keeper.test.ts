@@ -70,12 +70,13 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   expect(Number(formatEther(await usdt(S))).toFixed(4)).toBe("20.0000");
   expect(await usdt(S)).toBeGreaterThanOrEqual(parseEther("20"));
   expect(await client.getBalance({ address: S })).toBeGreaterThanOrEqual(3n * 10n ** 13n);
-  await must(k, k.refill(10));
+  // The smallest one there is.
+  await must(k, k.refill(5));
   at("second refill");
-  expect(Number(formatEther(await usdt(S))).toFixed(4)).toBe("30.0000");
+  expect(Number(formatEther(await usdt(S))).toFixed(4)).toBe("25.0000");
   // Both were found again on the chain, with who got them.
   const paid = k.view().payments!;
-  expect(paid.map((p) => [p.to, Number(formatEther(p.usdt)).toFixed(3)])).toEqual([[S, "20.000"], [S, "10.000"]]);
+  expect(paid.map((p) => [p.to, Number(formatEther(p.usdt)).toFixed(3)])).toEqual([[S, "20.000"], [S, "5.000"]]);
   expect(k.view().holds!.usdt).toBe(await usdt(S));
   // The small wallet has BNB by now, so the second one brought none.
   expect(await client.getBalance({ address: S })).toBeLessThan(6n * 10n ** 13n);
@@ -148,7 +149,7 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   await must(last, last.exit("all"));
   fork.down = null;
   at("the rest out in public");
-  expect(last.view().loose!.usdt).toBeGreaterThan(parseEther("49.7"));
+  expect(last.view().loose!.usdt).toBeGreaterThan(parseEther("54.7"));
   await last.look();
   expect(last.view()).toMatchObject({ pool: { ready: [], waiting: [], refused: [] }, trouble: null });
   // Not to an address that the pool has paid: nobody has told this device that it is the small wallet.
@@ -185,12 +186,12 @@ it("takes a deposit home that was never used while the relayer is down, and puts
   const start = w.fork.heard.ours.length;
   const k = w.browser();
   const { big, words, address } = await w.approved(k, "30");
-  await w.pay(big, address, "240");
+  await w.pay(big, address, "990");
   await k.look();
   await must(k, k.start());
   const { waiting, ready } = k.view().pool!;
   expect([waiting.length, ready.length]).toEqual([1, 1]);
-  // No more than 250 in all.
+  // No more than 1000 in all.
   expect(Number(formatEther(k.view().loose!.usdt)).toFixed(1)).toBe("20.0");
   const notes = [...waiting, ...ready];
   // The page is loaded again when the relayer is gone. The money still shows, and no payment is tried.
@@ -207,7 +208,7 @@ it("takes a deposit home that was never used while the relayer is down, and puts
   expect(told("ours", [numberToHex(KEYSTORE_START_BLOCK)], start)).toEqual([]);
   w.fork.down = null;
   expect(again.view()).toMatchObject({ pool: { ready: [], waiting: [] } });
-  expect(Number(formatEther(again.view().loose!.usdt)).toFixed(2)).toBe("270.00");
+  expect(Number(formatEther(again.view().loose!.usdt)).toFixed(2)).toBe("1020.00");
   await must(again, again.back(big.address));
   // Everyone can see this way home on the chain. Hornbill's server still was not told whose it is.
   const near = [address, big.address, ...notes.flatMap((n) => [BigInt(n.commitment), BigInt(n.label), n.shares])].flatMap(bare);

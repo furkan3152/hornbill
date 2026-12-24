@@ -4,7 +4,8 @@ import { formatEther, parseEther } from "viem";
 import { english } from "viem/accounts";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PP_USDT } from "../src/core/config.ts";
-import { counts, deal } from "../src/core/crowd.ts";
+import { deal } from "../src/core/crowd.ts";
+import { FAR, counts } from "../src/core/guess.ts";
 import { PLAY, type Practice, createPractice } from "../src/core/practice.ts";
 import { parsePublicRecord } from "../src/core/record.ts";
 import snapshot from "./fixtures/record.json";
@@ -39,14 +40,14 @@ it("goes the whole way with play money and asks nobody", async () => {
   expect(await p.check(PLAY.small)).toEqual({ link: "new", needsGas: true });
   expect(p.use(PLAY.small)).toBe(true);
   p.give();
-  expect(p.view().loose).toMatchObject({ usdt: e(100), bnb: e(0.001) });
+  expect(p.view().loose).toMatchObject({ usdt: e(500), bnb: e(0.001) });
 
   const steps: string[] = [];
   p.watch(() => p.view().job && steps.push(p.view().job!.step));
   expect(await p.start()).toBe(true);
   expect([...new Set(steps)]).toEqual(["open", "register", "proof", "allow", "deposit", "look"]);
   await vi.waitFor(() => expect(p.view().pool!.ready).toHaveLength(1));
-  expect(inPool()).toBe(100);
+  expect(inPool()).toBe(500);
   expect(p.view().loose!.usdt).toBe(0n);
 
   steps.length = 0;
@@ -58,7 +59,7 @@ it("goes the whole way with play money and asks nobody", async () => {
   // Not a moment in which the button could be pressed again next to the old number.
   expect(old).toBe(0);
   expect(p.view()).toMatchObject({ holds: { usdt: e(20), bnb: 30_000_000_000_000n }, payments: [{ to: PLAY.small, usdt: e(20) }], job: null, trouble: null });
-  expect(inPool()).toBe(79.95);
+  expect(inPool()).toBe(479.95);
   expect(fetched).not.toHaveBeenCalled();
 });
 
@@ -77,12 +78,14 @@ it("stops at the small wallet that the big one filled before", async () => {
 it("counts the people who really came in, as if the money had gone in that many days ago", async () => {
   await filled();
   await vi.waitFor(() => expect(p.view().counts).not.toBeNull());
-  expect(p.view().counts![20]).toMatchObject({ after: 0 });
+  // Whoever pays out right after putting in is the first suspect.
+  expect(p.view().counts![20]).toMatchObject({ after: 0, place: 1 });
   await p.skip(5);
   const dealt = await deal({ ...record, asset: PP_USDT, own: [] });
   const poolShares = 4_430n * e(1);
-  expect(p.view().counts).toEqual(counts(dealt, { deposits: record.deposits, asset: PP_USDT, rate: p.view().rate!, now: NOW, paid: [], me: PLAY.refill, poolShares, since: NOW - 5 * DAY }));
-  expect(p.view().counts![20]!.after).toBeGreaterThanOrEqual(5);
+  expect(p.view().counts).toEqual(counts(dealt, { deposits: record.deposits, asset: PP_USDT, rate: p.view().rate!, now: NOW, paid: [], me: PLAY.refill, poolShares, since: NOW - 5 * DAY, put: p.view().pool!.ready[0]!.shares }));
+  // The page leads through it once, so five days have to be enough there.
+  expect(p.view().counts![20]!.place).toBeGreaterThanOrEqual(FAR);
 }, 60_000);
 
 it("ties all refills of one small wallet together, and moves them back with the days", async () => {
@@ -110,11 +113,11 @@ it("lets a deposit in at once when days are skipped", async () => {
 
 it("takes the money home in private, or out in public and then back, and loses none of it", async () => {
   await filled();
-  expect(await p.refill(100)).toBe(false);
-  expect(p.view().trouble).toContain("Not enough");
-  expect(await p.home(PLAY.big, 60)).toBe(true);
-  expect(p.view().payments).toMatchObject([{ to: PLAY.big, usdt: e(60) }]);
+  expect(await p.home(PLAY.big, 460)).toBe(true);
+  expect(p.view().payments).toMatchObject([{ to: PLAY.big, usdt: e(460) }]);
   expect(inPool()).toBe(39.95);
+  expect(await p.refill(50)).toBe(false);
+  expect(p.view().trouble).toContain("Not enough");
   expect(await p.exit("all")).toBe(true);
   expect(p.view().pool).toMatchObject({ ready: [], waiting: [] });
   expect(usdt(p.view().loose!.usdt)).toBe(39.95);

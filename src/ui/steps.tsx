@@ -155,8 +155,9 @@ export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDo
             <li className={enough ? "yes" : ""}><b>{LEAST_IN} to {MOST_IN} USDT</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
+          <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.</p>
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
-          {play && !some && <div className="row left"><button className="go" onClick={() => play.give()}>Send 100 play USDT</button></div>}
+          {play && !some && <div className="row left"><button className="go" onClick={() => play.give()}>Send 500 play USDT</button></div>}
           {some && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} autoFocus={!!play} />

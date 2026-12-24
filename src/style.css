@@ -136,7 +136,7 @@ button:disabled { cursor: default; }
 .total strong { display: block; font-size: var(--f4); line-height: 1; }
 .hud legend { float: left; margin: 0 0.8rem 0 0; padding-block: 0.45rem; text-shadow: 0 var(--p) 0 var(--ink), 0 0 6px #071a33, 0 0 6px #071a33; }
 .hud fieldset { min-width: 0; max-width: 100%; }
-.hud .choices { grid-template-columns: repeat(4, minmax(0, 3.6rem)); gap: 0.4rem; }
+.hud .choices { grid-template-columns: repeat(5, minmax(0, 3.3rem)); gap: 0.4rem; }
 .hud .choices span { padding: 0.4rem 0.3rem; color: var(--text); font-weight: 700; }
 .hud .choices input:checked + span { background: var(--bill); color: var(--ink); box-shadow: inset 0 calc(var(--p) * -1) 0 var(--billD), 0 0 0 var(--p) var(--ink); }
 .places { display: flex; justify-content: center; gap: 0.4rem; }

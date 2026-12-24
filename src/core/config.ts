@@ -37,12 +37,17 @@ export const PP_USDT_ROUTER: Address = "0x9929Ad2Edc2E0B5D59C3f5b2910812D0c8b84E
 /** Turns pool shares back into USDT, for money taken out in public. */
 export const PP_USDT_ZAP: Address = "0xc0FBB5D5936a6f089C1B30Ff0Fd0BEAd27b9F766";
 
-/** What a refill brings, in USDT. Amounts that other people take out of the pool too. */
-export const REFILLS = [10, 20, 50, 100] as const;
+/** What a refill brings, in USDT. */
+export const REFILLS = [5, 10, 20, 50, 100] as const;
 export type Refill = (typeof REFILLS)[number];
-/** What may go into the pool at once, in USDT. The pool takes no less than 10 of its shares, which cost a little more than 10 USDT. */
-export const LEAST_IN = 11;
-export const MOST_IN = 250;
+/**
+ * What may be in the pool for one person, in USDT. The pool takes no less than 10 of
+ * its shares, which cost a little more than 10 USDT. The upper limit is there because
+ * the code is new. A lower one would hide less: whoever knows it leaves out everybody
+ * who put in more. See docs/attack.md.
+ */
+export const LEAST_IN = 12;
+export const MOST_IN = 1000;
 /** Pool shares that a payment always leaves behind, a little more than 1 USDT. One that takes a deposit whole would name whoever made it. */
 export const LEFT_IN = 10n ** 18n;
 /** The most pool shares that one payment can take, the fee included. Two notes are never spent together: that would show on the chain that they belong to one person. */

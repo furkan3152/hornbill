@@ -14,7 +14,7 @@
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "circuits": "tsx scripts/fetch-circuits.ts",
-    "attack": "tsx scripts/attack.ts",
+    "attack": "node scripts/attack.ts",
     "measure": "tsx scripts/one-step-back.ts",
     "keys": "tsx scripts/keys.ts",
     "recover": "tsx scripts/recover.ts",

@@ -1,5 +1,3 @@
-import { parseEther } from "viem";
-import { FEE_SHARES, MOST_IN, REFILLS, type Refill } from "./config.ts";
 import type { PublicDeposit, Ragequit, Spend } from "./record.ts";
 
 /**
@@ -74,6 +72,8 @@ export function matches(deposits: readonly PublicDeposit[], spends: readonly Spe
   }
   return found;
 }
+/** How long people waited whose payments empty a deposit exactly, in seconds. */
+const waits = (known: readonly Match[]) => known.flatMap((m) => m.spends.map((s) => s.time - Math.max(...m.deposits.filter((d) => d.time <= s.time).map((d) => d.time))));
 /** Two to `most` of these deposits that one payment empties together. */
 function addsUp(l: readonly PublicDeposit[], total: bigint, most: number): PublicDeposit[] | undefined {
   const go = (from: number, chosen: PublicDeposit[], left: bigint): PublicDeposit[] | undefined => {
@@ -89,7 +89,7 @@ function addsUp(l: readonly PublicDeposit[], total: bigint, most: number): Publi
 }
 
 /** The same numbers for the same record, so the answer does not flicker. */
-function dice(seed: number) {
+export function dice(seed: number) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -139,6 +139,8 @@ export interface Deal {
   histories: readonly (readonly (readonly Row[])[])[];
   /** One of the payments asked about has a sender that everyone can see. */
   named: boolean;
+  /** How long those waited who visibly took everything out again, in seconds. */
+  waits: readonly number[];
 }
 export interface PublicMoves {
   deposits: readonly PublicDeposit[];
@@ -184,7 +186,7 @@ export async function deal({ deposits, spends, ragequits, asset, own }: PublicMo
   const fixed = moves.map((m) => m.by >= 0);
   const owner = moves.map((m) => (m.by >= 0 ? m.by : m.like));
   const sure = who.map((_, w) => pay.filter((_, j) => fixed[j] && owner[j] === w));
-  const found = { people: who, into, still, sure, named: [...asked].some((s) => payer.has(s)) };
+  const found = { people: who, into, still, sure, named: [...asked].some((s) => payer.has(s)), waits: waits(known) };
   if (moves.length === 0 || who.length === 0) return { ...found, histories: [who.map(() => [])] };
   const all = who.map((_, w) => w);
   // Whoever had put in enough by then. One payment out of two wallets that are not known to belong together leaves nobody.
@@ -247,12 +249,6 @@ export function suspects({ people, into, still, sure, histories }: Deal, paid: r
 export interface Crowd {
   /** Of the likely ones, those who put money in after you did. Most people pay soon after that, so whoever came in last is suspected first. */
   after: number;
-  /**
-   * Of those, the ones with as little money in the pool as Hornbill allows. A
-   * small payment is looked for behind little money first, and no waiting helps
-   * against that: docs/attack.md.
-   */
-  alike: number;
   /** About this many other people. An attacker who takes the trouble works with this one, so the app does too. */
   likely: number;
   /** At most this many, for somebody who only crosses out what is plain to see. */
@@ -265,54 +261,18 @@ export interface Crowd {
  * money in, if the public record may not show it yet.
  */
 export function crowd(d: Deal, { paid, me, poolShares, since = 0 }: { paid: readonly Paid[]; me: string; poolShares: bigint; since?: number }): Crowd {
-  if (d.named) return { after: 0, alike: 0, likely: 0, most: 0 };
+  if (d.named) return { after: 0, likely: 0, most: 0 };
   const { possible, histories } = suspects(d, paid);
   const mine = (p: readonly string[]) => p.some((w) => same(w, me));
   const last = paid.reduce((a, b) => (b.time >= a.time ? b : a));
   const start = Math.max(since, ...d.people.flatMap((p, w) => (mine(p) ? d.into[w]!.map((r) => r.time) : [])));
   const later = new Set(d.people.filter((_, w) => start > 0 && d.into[w]!.some((r) => r.time > start && r.time <= last.time)));
-  // A share is worth about one USDT.
-  const little = new Set(d.people.filter((_, w) => {
-    const left = d.still[w]!.reduce((s, r) => s + (r.time <= last.time ? r.amount : 0), 0);
-    return left > 0 && left <= MOST_IN;
-  }));
   const others = (l: Deal["people"]) => l.filter((p) => !mine(p));
   const middle = (l: number[]) => l.sort((a, b) => a - b)[Math.floor(l.length / 2)] ?? 0;
   // Whoever makes the last payment still has that much in the pool, and the pool holds no more than it holds.
   const room = last.shares > 0n ? Math.max(0, Number(poolShares / last.shares) - 1) : 0;
   const most = Math.min(others(possible).length, room);
   const likely = Math.min(most, middle(histories.map((h) => others(h).length)));
-  const newer = histories.map((h) => others(h).filter((p) => later.has(p)));
-  const after = Math.min(likely, middle(newer.map((l) => l.length)));
-  return { after, alike: Math.min(after, middle(newer.map((l) => l.filter((p) => little.has(p)).length))), likely, most };
-}
-
-/** Below this a refill points at too few people, so the app says when to come back, or asks for a new small wallet. */
-export const TOO_FEW = 5;
-
-const MONTH = 30;
-/** How many other people a day put in enough for a payment of `least`, over the last month. */
-export function perDay({ deposits, asset, me, least, now }: { deposits: readonly PublicDeposit[]; asset: string; me: string; least: bigint; now: number }): number {
-  const lately = deposits.filter((d) => same(d.asset, asset) && !d.takenBack && !same(d.from, me) && d.shares >= least && d.time > now - MONTH * 86_400);
-  return new Set(lately.map((d) => d.from.toLowerCase())).size / MONTH;
-}
-
-/** How well a refill of one size would hide, and when it should be good enough. */
-export interface Count extends Crowd {
-  /**
-   * Seconds. Null when enough people are there already. Infinity when nobody
-   * with that much has come in for a month, or after a first refill: whoever
-   * comes in later could not have sent that one.
-   */
-  enough: number | null;
-}
-/** The same for a refill of each size that would be made now. `rate`: USDT for one share, with 18 decimals. */
-export function counts(d: Deal, { deposits, asset, rate, now, ...o }: Parameters<typeof crowd>[1] & { deposits: readonly PublicDeposit[]; asset: string; rate: bigint; now: number }): Record<Refill, Count> {
-  const count = (usdt: Refill): Count => {
-    const shares = (parseEther(String(usdt)) * 10n ** 18n) / rate + FEE_SHARES;
-    const found = crowd(d, { ...o, paid: [...o.paid, { time: now, shares }] });
-    const more = o.paid.length > 0 ? 0 : perDay({ deposits, asset, me: o.me, least: shares, now });
-    return { ...found, enough: found.after >= TOO_FEW ? null : now + ((TOO_FEW - found.after) / more) * 86_400 };
-  };
-  return Object.fromEntries(REFILLS.map((r) => [r, count(r)])) as Record<Refill, Count>;
+  const after = Math.min(likely, middle(histories.map((h) => others(h).filter((p) => later.has(p)).length)));
+  return { after, likely, most };
 }

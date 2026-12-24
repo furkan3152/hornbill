@@ -132,8 +132,8 @@ const LEAVES: { tab: string; title: string; points?: ReactNode[]; text?: string;
     tab: "Limits",
     title: "When it hides you badly",
     points: [
-      "The pool is small: about one new person a day. Wait until the page counts five people, then some more days. Whoever knows this page looks first at refills made right when it says five.",
-      "Your small sum still does, and so does a refill wallet that is new and does nothing else. We attacked our own made-up users, and the first guess was right more often than not. So this hides you from people who look one step back, not from somebody who studies the whole pool.",
+      "The pool is small: about one new person a day. So before each refill the page plays the watcher. It puts everyone who could have sent it on a list of suspects, by time and by amount, and says where you stand.",
+      "Whoever knows this page also knows what it allows and what it waits for. Today that leaves about five others, and a refill wallet that is new and does nothing else stands out. So this hides you from people who look one step back, not from somebody who studies the whole pool.",
       "All refills of one small wallet belong together for everybody. After two or three, take a new one.",
       "One payment between the small wallet and any other wallet of yours ends it, for good.",
     ],
@@ -142,7 +142,7 @@ const LEAVES: { tab: string; title: string; points?: ReactNode[]; text?: string;
     tab: "Risks",
     title: "Before you put money in",
     points: [
-      "This is new software that nobody has audited. Put in pocket money only, at most 250 USDT. You can lose all of it.",
+      "This is new software that nobody has audited. You can lose everything you put in, so it takes 1,000 USDT at most. Put in less if that would hurt.",
       <>The pool’s proofs use a curve that the Ethereum Foundation <a href="https://blog.ethereum.org/2026/12/06/bn254-security-warning" target="_blank" rel="noreferrer">called insecure</a> on 6 December 2026. A break could let somebody take pooled money.</>,
       "0xbow can change the pool’s contracts. Aave, where the USDT lies, can fail. And whoever has your 12 words has your money.",
     ],

@@ -8,8 +8,9 @@ import { type Address, type Hex, type PublicClient, encodeFunctionData, erc20Abi
 import { readable } from "../readable.ts";
 import type { Kept, SentDeposit, SmallWallet } from "../store.ts";
 import { LEAST_IN, MOST_IN, POOL, PP_USDT, type Refill, USDT } from "./config.ts";
-import { type Count, type Deal, counts, deal } from "./crowd.ts";
+import { type Deal, deal } from "./crowd.ts";
 import { type PoolNotes, type Step, poolNotes, screened, sharesToUsdt, shield, takeOutInPublic } from "./flows.ts";
+import { type Count, counts } from "./guess.ts";
 import type { Ways } from "./nodes.ts";
 import { COMPANY, type Partners, type Pocket, UNREAD, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
 import type { Payee } from "./payout.ts";
@@ -317,8 +318,10 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       dealt = { key, deal: fresh };
     }
     const poolShares = await balance(PP_USDT, POOL.poolVault);
-    const since = Math.max(0, ...[...pool.ready, ...pool.waiting].map((n) => n.since));
-    if (my === life && dealt) patch({ counts: counts(dealt.deal, { deposits: record.deposits, asset: PP_USDT, rate, now: seconds(), paid, me: address, poolShares, since }) });
+    const inside = [...pool.ready, ...pool.waiting];
+    const since = Math.max(0, ...inside.map((n) => n.since));
+    const put = [...inside, ...payments].reduce((s, x) => s + x.shares, 0n);
+    if (my === life && dealt) patch({ counts: counts(dealt.deal, { deposits: record.deposits, asset: PP_USDT, rate, now: seconds(), paid, me: address, poolShares, since, put }) });
   }
 
   let read = "";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Paid, counts, crowd, deal, matches, perDay, suspects } from "../src/core/crowd.ts";
+import { type Paid, crowd, deal, matches, suspects } from "../src/core/crowd.ts";
 import type { PublicDeposit, Ragequit, Spend } from "../src/core/record.ts";
 
 const A = "0xpool";
@@ -11,12 +11,8 @@ const paid = (n: number, time: number): Paid => ({ shares: units(n), time });
 const PLENTY = 1_000_000n * E;
 
 const left = (d: PublicDeposit[], s: Spend[]) => matches(d, s, A).flatMap((m) => m.deposits.map((x) => x.from)).sort();
-const whole = async (deposits: PublicDeposit[], spends: Spend[], refills: Paid[], me = "me", poolShares = PLENTY, ragequits: Ragequit[] = []) =>
+const ask = async (deposits: PublicDeposit[], spends: Spend[], refills: Paid[], me = "me", poolShares = PLENTY, ragequits: Ragequit[] = []) =>
   crowd(await deal({ deposits, spends, ragequits, asset: A, own: refills }), { paid: refills, me, poolShares });
-const ask = async (...o: Parameters<typeof whole>) => {
-  const { alike, ...c } = await whole(...o);
-  return c;
-};
 /** Nobody in these put money in after "me". */
 const all = (n: number) => ({ after: 0, likely: n, most: n });
 
@@ -103,19 +99,6 @@ describe("how many of them came in after you", () => {
   });
 });
 
-describe("how many of those put in as little as you", () => {
-  // A small payment comes out of little money sooner than out of much, so whoever put in little is suspected first.
-  it("counts the ones who came in after you and never had more in the pool than Hornbill allows", async () => {
-    const d = [put("small before", 60, 1), put("me", 100, 2), put("small", 60, 3), put("rich", 9_000, 3), put("twice", 200, 3), put("twice", 200, 4), put("too small", 15, 4), put("late", 60, 9)];
-    expect(await whole(d, [], [paid(50, 5)])).toEqual({ after: 3, alike: 1, likely: 4, most: 4 });
-  });
-  it("counts somebody whose large money has visibly left", async () => {
-    const d = [put("me", 100, 1), put("a", 9_000, 2), put("a", 60, 3)];
-    expect(await whole(d, [], [paid(50, 9)])).toMatchObject({ after: 1, alike: 0 });
-    expect(await whole(d, [out(9_000, 4)], [paid(50, 9)])).toMatchObject({ after: 1, alike: 1 });
-  });
-});
-
 // What is taken back names the payment that left it over, and so who made that payment.
 const back = (from: string, n: number, time: number, commitment: string): Ragequit => ({ from, asset: A, shares: units(n), time, commitment, nullifier: `5${commitment}` });
 describe("money that somebody took back in public after paying in private", () => {
@@ -143,26 +126,6 @@ it("counts nobody once your own refill has been named that way", async () => {
   const d = [put("me", 100, 1), put("a", 100, 1), put("b", 100, 2)];
   const r = [back("me", 40, 9, "7")];
   expect(await ask(d, [out(50, 3, ["7"])], [paid(50, 3)], "me", PLENTY, r)).toEqual(all(0));
-});
-
-describe("when it is worth coming back", () => {
-  it("follows how many people put enough in lately", () => {
-    const now = 100 * 86_400;
-    const day = (n: number) => now - n * 86_400;
-    // Ten people in thirty days, and one of them twice. Small deposits and old ones do not count, nor do yours.
-    const d = [...Array.from({ length: 10 }, (_, i) => put(`w${i}`, 50, day(1 + 2 * i))), put("w1", 60, day(5)), put("x", 5, day(2)), put("y", 50, day(40)), put("me", 50, day(3))];
-    expect(perDay({ deposits: d, asset: A, me: "ME", least: units(20), now })).toBeCloseTo(10 / 30);
-    expect(perDay({ deposits: [], asset: A, me: "me", least: 1n, now })).toBe(0);
-  });
-  it("is never again after a first refill, because whoever comes later could not have sent that one", async () => {
-    const now = 100 * 86_400;
-    const deposits = [put("me", 100, now - 86_400), ...Array.from({ length: 12 }, (_, i) => put(`w${i}`, 200, now - (2 + 2 * i) * 86_400))];
-    const d = await deal({ deposits, spends: [], ragequits: [], asset: A, own: [] });
-    const ask = (paid: Paid[]) => counts(d, { deposits, asset: A, rate: E, now, paid, me: "me", poolShares: PLENTY })[20];
-    // Twelve people in thirty days: five of them take twelve and a half.
-    expect(ask([])).toMatchObject({ after: 0, enough: now + 12.5 * 86_400 });
-    expect(ask([paid(20, now - 60)])).toMatchObject({ after: 0, enough: Infinity });
-  });
 });
 
 describe("against a pool where the truth is known", () => {

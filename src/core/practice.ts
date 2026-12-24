@@ -6,8 +6,9 @@
  */
 import { type Address, parseEther } from "viem";
 import { FEE_SHARES, LEFT_IN, PP_USDT } from "./config.ts";
-import { counts, deal } from "./crowd.ts";
+import { deal } from "./crowd.ts";
 import type { PoolNote, PoolNotes } from "./flows.ts";
+import { counts } from "./guess.ts";
 import type { Job, Keeper, View } from "./keeper.ts";
 import type { PublicRecord } from "./record.ts";
 
@@ -30,7 +31,7 @@ const WORDS = "this game will never hold any real coin you only practice first";
 
 const e = (n: number) => parseEther(String(n));
 const ONE = e(1);
-const GIVEN = { usdt: e(100), bnb: e(0.001) };
+const GIVEN = { usdt: e(500), bnb: e(0.001) };
 /** USDT for one share of the pool, about as it was in December 2026. */
 const RATE = e(1.007);
 const BNB_ALONG = e(0.00003);
@@ -69,7 +70,8 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
     const { pool, payments, small } = view;
     if (!pool || pool.ready.length + pool.waiting.length === 0) return patch({ counts: null });
     const paid = payments!.filter((p) => p.to === small.at(-1)?.at);
-    patch({ counts: counts(d, { ...usual, rate: RATE, now: seconds(), paid, me: PLAY.refill, poolShares, since }) });
+    const put = [...pool.ready, ...pool.waiting, ...payments!].reduce((s, x) => s + x.shares, 0n);
+    patch({ counts: counts(d, { ...usual, rate: RATE, now: seconds(), paid, me: PLAY.refill, poolShares, since, put }) });
   }
 
   const approve = () => {

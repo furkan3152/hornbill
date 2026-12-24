@@ -7,23 +7,29 @@
  *   npm run attack -- test/fixtures/record.json    on the one of 23 December 2026, for the numbers in docs/attack.md
  *
  * Nobody has refilled with real money yet, so the users are made up. The people around
- * them are the real ones of the pool's public record. It takes about ten minutes and
- * prints totals, never an address. The same record gives the same numbers.
+ * them are the real ones of the pool's public record. It takes some minutes, uses every
+ * core and prints totals, never an address. The same record gives the same numbers.
  */
 import { readFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
+import { Worker, parentPort, workerData } from "node:worker_threads";
 import { type Address, createPublicClient, http, parseEther } from "viem";
 import { bsc } from "viem/chains";
 import { FEE_SHARES, LEAST_IN, LEFT_IN, MOST_IN, PP_USDT, REFILLS, type Refill } from "../src/core/config.ts";
-import { type Crowd, type Deal, type Match, type Paid, TOO_FEW, counts, crowd, deal, matches, suspects } from "../src/core/crowd.ts";
+import { type Crowd, type Deal, type Match, type Paid, crowd, deal, dice, matches } from "../src/core/crowd.ts";
+import { FAR, type Rule, type Trace, byClock, bySize, lists, stand, traces } from "../src/core/guess.ts";
 import { type PublicDeposit, type PublicRecord, type PublicSpend, fetchPublicRecord, parsePublicRecord } from "../src/core/record.ts";
 
 const [HOUR, DAY] = [3_600, 86_400];
 /** The made-up people refill in the last month of the record. */
 const MONTH = 30 * DAY;
+const PEOPLE = 60;
 /** How long they wait, in days, give or take a quarter. */
 const WAITS = [1 / 24, 1, 3, 5, 7, 14] as const;
 /** What they had put in, in USDT. */
-const PUT_IN = [50, 100, 150, 200, 250] as const;
+const PUT_IN = [50, 100, 250, 500, 1000] as const;
+/** What our first version went by: at most so much, no smaller refill, and so many who came in after you. */
+const FIRST = { most: 250, refill: 10, after: 5 } as const;
 /** USDT for one share of the pool in December 2026. */
 const RATE = 1.0061;
 const shares = (usdt: number) => parseEther((usdt / RATE).toFixed(6));
@@ -33,48 +39,15 @@ const deposit = (usdt: number, time: number): PublicDeposit => ({ from: ME, asse
 
 const sum = (l: readonly number[]) => l.reduce((a, b) => a + b, 0);
 const mean = (l: readonly number[]) => sum(l) / l.length;
-/** Rolls the same numbers every time. */
-const dice = (seed: number) => () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+const itsMe = (t: Trace) => t.who.includes(ME);
 
-/** What the record tells about one person at the moment of a payment. */
-export interface Trace {
-  who: readonly string[];
-  /** The share of the histories dealt in crowd.ts in which this person still had enough. */
-  could: number;
-  /** Seconds since the last deposit, and the shares put in. What visibly left again does not count. */
-  wait: number;
-  left: number;
-  /** Never put in less or more than Hornbill allows. */
-  ours: boolean;
+/** Somebody who never put in less or more than Hornbill allows, as far as anybody can tell at that moment. */
+const like = (d: Deal, time: number) => (t: Trace) => d.into[d.people.indexOf(t.who)]!.every((x) => x.time > time || (x.amount > LEAST_IN / RATE - 0.01 && x.amount < MOST_IN / RATE + 0.01));
+/** Whom the app had told by then that it is enough. Anybody can work that out today. */
+function toldToGo(then: Deal, paid: readonly Paid[]) {
+  const all = traces(then, paid);
+  return new Set(all.filter((t) => stand(all.filter((x) => x !== t), t, lists(then.waits)).place >= FAR).flatMap((t) => t.who));
 }
-/** Everybody who had money in the pool before the first of these payments. What came in later says nothing. */
-export function traces(d: Deal, paid: readonly Paid[]): Trace[] {
-  const first = Math.min(...paid.map((p) => p.time));
-  const { histories } = suspects(d, paid);
-  return d.people.flatMap((who, i) => {
-    const could = histories.filter((h) => h.includes(who)).length / histories.length;
-    const still = d.still[i]!.filter((x) => x.time <= first);
-    if (still.length === 0) return [];
-    const ours = d.into[i]!.every((x) => x.time > first || (x.amount > LEAST_IN / RATE - 0.01 && x.amount < MOST_IN / RATE + 0.01));
-    return [{ who, could, wait: first - still.at(-1)!.time, left: sum(still.map((x) => x.amount)), ours }];
-  });
-}
-
-/** One way to suspect people. More points, more suspicious. */
-export type Rule = (t: Trace) => number;
-/** How long people waited whose payments empty a deposit exactly, in seconds. */
-export const waits = (known: readonly Match[]) => known.flatMap((m) => m.spends.map((s) => s.time - Math.max(...m.deposits.filter((d) => d.time <= s.time).map((d) => d.time))));
-/** Most people pay soon after they put money in, so the newest money is the most suspicious. How much more, the known waits say: each speaks for waits up to about three times as long or as short. */
-export const byClock = (known: readonly number[]): Rule => ({ could, wait }) => {
-  const minutes = (s: number) => Math.max(1, s / 60);
-  return (could * sum(known.map((k) => Math.exp(-(Math.log(minutes(wait) / minutes(k)) ** 2) / 2)))) / minutes(wait);
-};
-/** A small payment comes out of little money sooner than out of much. This takes any part of it to be equally likely. */
-export const bySize: Rule = ({ could, left }) => could / left;
-/** For somebody who has read these files: nobody who broke our limits, and last of all those whom the app told to wait. What it showed them then can be worked out today. */
-const insider = (then: Deal, paid: readonly Paid[], poolShares: bigint): Rule => (t) => (t.ours ? bySize(t) * (crowd(then, { paid, me: t.who[0]!, poolShares }).after < TOO_FEW ? 1e-6 : 1) : 0);
-/** For somebody who knows our limits and that everybody waits about so many days. */
-const timed = (days: number): Rule => (t) => (t.ours ? bySize(t) * (Math.abs(t.wait / DAY / days - 1) < 0.26 ? 1 : 1e-6) : 0);
 
 /** The suspects, the first one first, and in any order when they look just alike. Whoever could not have paid is none. */
 export const rank = (l: readonly Trace[], rule: Rule, roll: () => number) =>
@@ -97,6 +70,16 @@ function until(r: PublicRecord, time: number) {
   return { deposits, spends, ragequits, held: all(deposits) - all(spends) - all(ragequits) };
 }
 
+/** One person puts in one sum, waits and refills a small wallet once. */
+export interface Plan {
+  /** 0 to 59. Each refills at a moment of their own, whatever they put in and however long they waited. */
+  person: number;
+  days: number;
+  putIn: number;
+  /** How many more people like ours use the app. */
+  more?: number;
+}
+const roller = (...of: number[]) => dice(of.reduce((a, b) => a * 1_009 + Math.ceil(b), 7));
 /** More people like ours, for the day when more use the app. Each puts in such a sum some time in the month before, waits as long and takes 20 USDT a week, three times at most. */
 function alikes(n: number, time: number, days: number, roll: () => number): Pick<PublicRecord, "deposits" | "spends"> {
   const [deposits, spends]: [PublicDeposit[], PublicSpend[]] = [[], []];
@@ -110,87 +93,79 @@ function alikes(n: number, time: number, days: number, roll: () => number): Pick
   return { deposits, spends };
 }
 
-type List = "clock" | "size" | "both" | "insider" | "timed";
+type List = "clock" | "size" | "both" | "rules" | "waited";
 /** One refill of a made-up person, and where that person stands on each of the attacker's lists, from 1. */
-export interface Case extends Record<List, number> {
+export interface Case extends Plan, Record<List, number> {
   /** Which five days of the month it falls into. */
   part: number;
-  days: number;
-  putIn: number;
   usdt: Refill;
-  /** Who else is left, and how many of the likely ones put in amounts like ours. */
-  others: Crowd;
-  alike: number;
-  /** The number the app showed at that moment. Not asked for those who did not even wait a day. */
+  /** The place that the app showed at that moment, and how many it said had come in later. */
   shown: number;
+  after: number;
+  /** How many others could have paid and always stayed within our limits. */
+  alike: number;
   /** Whether everyone would see who paid, had this person taken out everything at once. */
   named: boolean;
 }
-interface Options {
-  people?: number;
-  days?: readonly number[];
-  /** How many more people like ours use the app. */
-  more?: number;
-  seed?: number;
-  say?: (line: string) => void;
-}
-export async function attack(record: PublicRecord, { people = 60, days = WAITS, more = 0, seed = 2_026, say = () => {} }: Options = {}): Promise<Case[]> {
-  const [roll, any, apart, end] = [dice(seed), dice(7 * seed), dice(11 * seed), endOf(record)];
-  // Only other people's cases, so that nothing is learned from the answer.
-  const clock = byClock(waits(matches(record.deposits, record.spends, PP_USDT)));
-  const cases: Case[] = [];
-  for (let i = 0; i < people; i++) {
-    const time = Math.floor(end - MONTH + ((i + roll()) / people) * MONTH);
-    const putIn = PUT_IN[i % PUT_IN.length]!;
-    for (const wait of days) {
-      const mine = deposit(putIn, Math.floor(time - wait * DAY * (0.75 + roll() / 2)));
-      const like = alikes(more, time, wait, any);
-      const full = { ...record, deposits: [...like.deposits, ...record.deposits], spends: [...like.spends, ...record.spends] };
-      const then = until(full, time);
-      const poolShares = then.held + mine.shares;
-      // The attacker looks today, and what others did after the refill helps too.
-      const deposits = [mine, ...full.deposits];
-      // The refill is the question, so it is dealt to nobody. One deal answers for every size.
-      const d = await deal({ ...full, deposits, asset: PP_USDT, own: [] });
-      const past = { deposits: [mine, ...then.deposits], asset: PP_USDT };
-      const before = wait < 1 ? null : await deal({ ...then, ...past, own: [] });
-      const app = before && counts(before, { ...past, rate: parseEther(String(RATE)), now: time, paid: [], me: ME, poolShares });
-      const whole = { asset: PP_USDT, shares: mine.shares, time, outputs: [] };
-      const named = matches(deposits, [...full.spends, whole], PP_USDT).some((m) => m.deposits.includes(mine) && m.spends.includes(whole));
-      for (const usdt of REFILLS) {
-        const paid = [refill(usdt, time)];
-        if (paid[0]!.shares + LEFT_IN > mine.shares) continue;
-        const l = traces(d, paid);
-        const at = (rule: Rule, roll = any) => place(rank(l, rule, roll), ME);
-        const shown = app?.[usdt].after ?? NaN;
-        cases.push({
-          part: Math.floor((time - end + MONTH) / (5 * DAY)), days: wait, putIn, usdt, named, shown,
-          clock: at(clock), size: at(bySize), both: at((t) => clock(t) / t.left),
-          insider: before && shown >= TOO_FEW ? at(insider(before, paid, poolShares)) : NaN,
-          timed: at(timed(wait), apart),
-          others: crowd(d, { paid, me: ME, poolShares }),
-          alike: sum(l.filter((t) => t.ours && !t.who.includes(ME)).map((t) => t.could)),
-        });
-      }
-    }
-    if ((i + 1) % 10 === 0) say(`${i + 1} of ${people} people`);
-  }
-  return cases;
+export async function attack(record: PublicRecord, plan: Plan): Promise<Case[]> {
+  const { person, days, putIn, more = 0 } = plan;
+  const end = endOf(record);
+  const time = Math.floor(end - MONTH + ((person + roller(person)()) / PEOPLE) * MONTH);
+  const mine = deposit(putIn, Math.floor(time - days * DAY * (0.75 + roller(person, 10 * days)() / 2)));
+  const crowded = alikes(more, time, days, roller(person, more, 3));
+  const full = { ...record, deposits: [mine, ...crowded.deposits, ...record.deposits], spends: [...crowded.spends, ...record.spends] };
+  const then = until(full, time);
+  // The refill is the question, so it is dealt to nobody. One deal answers for every size.
+  // The attacker looks today, and what others did after the refill helps too.
+  const [d, before] = [await deal({ ...full, asset: PP_USDT, own: [] }), await deal({ ...then, asset: PP_USDT, own: [] })];
+  const whole = { asset: PP_USDT, shares: mine.shares, time, outputs: [] };
+  const named = matches(full.deposits, [...full.spends, whole], PP_USDT).some((m) => m.deposits.includes(mine) && m.spends.includes(whole));
+  const any = roller(person, 5);
+  return REFILLS.flatMap((usdt): Case[] => {
+    const paid = [refill(usdt, time)];
+    if (paid[0]!.shares + LEFT_IN > mine.shares) return [];
+    const [l, seen] = [traces(d, paid), traces(before, paid)];
+    const { time: clock, both } = lists(d.waits);
+    const [go, ours] = [toldToGo(before, paid), like(d, time)];
+    const at = (rule: Rule) => place(rank(l, rule, any), ME);
+    return [{
+      ...plan, part: Math.floor((time - end + MONTH) / (5 * DAY)), usdt, named,
+      shown: stand(seen.filter((t) => !itsMe(t)), seen.find(itsMe)!, lists(before.waits)).place,
+      after: crowd(before, { paid, me: ME, poolShares: then.held }).after,
+      clock: at(clock), size: at(bySize), both: at(both),
+      // For somebody who has read these files: nobody who broke our limits, and last of all those whom the app told to wait.
+      rules: at((t) => (ours(t) ? both(t) * (t.who.some((w) => go.has(w)) ? 1 : 1e-6) : 0)),
+      // For somebody who knows our limits and that everybody waits about so many days.
+      waited: at((t) => (ours(t) ? bySize(t) * (Math.abs(t.wait / DAY / days - 1) < 0.26 ? 1 : 1e-6) : 0)),
+      alike: sum(l.filter((t) => ours(t) && !itsMe(t)).map((t) => t.could)),
+    }];
+  });
 }
 
-/** One small wallet gets 20 USDT a week, the first about five days after the deposit. After each refill the attacker looks at all of them. */
-async function weekly(record: PublicRecord, { people = 30, seed = 2_026 }: Options = {}) {
-  const [roll, any, end] = [dice(seed), dice(7 * seed), endOf(record)];
-  const clock = byClock(waits(matches(record.deposits, record.spends, PP_USDT)));
-  const rows: { refills: number; clock: number; size: number; others: Crowd }[] = [];
+/** The same on every core. */
+async function attackAll(record: PublicRecord, plans: readonly Plan[]): Promise<Case[]> {
+  const n = Math.min(availableParallelism(), plans.length);
+  const parts = await Promise.all(Array.from({ length: n }, (_, k) => new Promise<Case[][]>((done, fail) => {
+    const worker = new Worker(new URL(import.meta.url), { workerData: { record, plans: plans.filter((_, i) => i % n === k) } });
+    worker.once("message", done).once("error", fail);
+  })));
+  return plans.flatMap((_, i) => parts[i % n]![Math.floor(i / n)]!);
+}
+
+/** One small wallet gets 20 USDT a week, the first about a week after the deposit. After each refill the attacker looks at all of them. */
+async function weekly(record: PublicRecord, people = 30) {
+  const end = endOf(record);
+  const rows: { refills: number; clock: number; size: number; both: number; others: Crowd }[] = [];
   for (let i = 0; i < people; i++) {
+    const [roll, any] = [roller(i, 1), roller(i, 2)];
     const first = Math.floor(end - 21 * DAY - MONTH + ((i + roll()) / people) * MONTH);
-    const mine = deposit(PUT_IN[1 + (i % 4)]!, Math.floor(first - 5 * DAY * (0.75 + roll() / 2)));
+    const mine = deposit(PUT_IN[2 + (i % 3)]!, Math.floor(first - 7 * DAY * (0.75 + roll() / 2)));
     const d = await deal({ ...record, deposits: [mine, ...record.deposits], asset: PP_USDT, own: [] });
     for (const refills of [1, 2, 3, 4]) {
       const paid = Array.from({ length: refills }, (_, k) => refill(20, first + 7 * k * DAY));
-      const l = traces(d, paid);
-      rows.push({ refills, clock: place(rank(l, clock, any), ME), size: place(rank(l, bySize, any), ME), others: crowd(d, { paid, me: ME, poolShares: until(record, paid.at(-1)!.time).held + mine.shares }) });
+      const [l, by] = [traces(d, paid), lists(d.waits)];
+      const at = (rule: Rule) => place(rank(l, rule, any), ME);
+      rows.push({ refills, clock: at(by.time), size: at(by.amount), both: at(by.both), others: crowd(d, { paid, me: ME, poolShares: until(record, paid.at(-1)!.time).held + mine.shares }) });
     }
   }
   return rows;
@@ -200,8 +175,8 @@ async function weekly(record: PublicRecord, { people = 30, seed = 2_026 }: Optio
 async function onRealOnes(record: PublicRecord, known: readonly Match[], any = dice(1)) {
   const places: { clock: number }[] = [];
   for (const m of known) {
-    const l = traces(await deal({ ...record, asset: PP_USDT, own: m.spends }), m.spends);
-    places.push({ clock: place(rank(l, byClock(waits(known.filter((x) => x !== m))), any), m.deposits[0]!.from) });
+    const d = await deal({ ...record, asset: PP_USDT, own: m.spends });
+    places.push({ clock: place(rank(traces(d, m.spends), byClock(d.waits), any), m.deposits[0]!.from) });
   }
   return places;
 }
@@ -210,7 +185,6 @@ const percent = (x: number) => (Number.isNaN(x) ? "none" : `${Math.round(100 * x
 const often = <T>(l: readonly T[], hit: (x: T) => boolean) => mean(l.map((x) => Number(hit(x))));
 /** How often the right one comes first on this list, and how often among the first three. */
 const right = <K extends string>(l: readonly Record<K, number>[], list: K) => [1, 3].map((k) => percent(often(l, (c) => c[list] <= k))).join(" / ");
-const left = (l: readonly { others: Crowd }[]) => (["after", "likely", "most"] as const).map((k) => mean(l.map((c) => c.others[k])).toFixed(1));
 const PARTS = [0, 1, 2, 3, 4, 5];
 /** One standard error. People who refill in the same days meet the same crowd, so they are no separate draws. What counts is how far each stretch of five days is off as a whole. */
 function off(l: readonly Case[], hit: (c: Case) => boolean) {
@@ -219,7 +193,7 @@ function off(l: readonly Case[], hit: (c: Case) => boolean) {
   return (Math.hypot(...parts) / l.length) * Math.sqrt(parts.length / (parts.length - 1));
 }
 /** The largest of these errors, for the first suspect and for the first three. */
-const chance = (groups: readonly (readonly Case[])[], list: List) => [1, 3].map((k) => percent(Math.max(...groups.map((l) => off(l, (c) => c[list] <= k))))).join(" / ");
+const chance = (groups: readonly (readonly Case[])[], list: List) => [1, 3].map((k) => percent(Math.max(...groups.filter((l) => l.length).map((l) => off(l, (c) => c[list] <= k))))).join(" / ");
 function table(title: string, head: string[], rows: string[][]) {
   const wide = head.map((h, i) => Math.max(...[h, ...rows.map((r) => r[i]!)].map((x) => x.length)));
   console.log(`\n${title}`);
@@ -236,46 +210,59 @@ What it gives away, without any Hornbill user
   ${record.deposits.length} deposits by ${new Set(record.deposits.map((d) => d.from)).size} wallets in ${Math.round((Math.max(...times) - Math.min(...times)) / DAY)} days, ${record.spends.length} payments out, ${Math.round(Number(until(record, end).held) / 1e18)} shares inside
   ${known.length} times payments emptied deposits exactly, so everyone sees whose they were (${sum(known.map((m) => m.deposits.length))} deposits, ${sum(known.map((m) => m.spends.length))} payments)
   ${within(HOUR)} of them within an hour, ${within(6 * HOUR)} within 6 hours, ${within(DAY)} within a day, ${within(3 * DAY)} within 3 days, ${within(7 * DAY)} within a week`);
-  console.log(`  the clock on these ${known.length}, as if nobody had noticed: ${right(await onRealOnes(record, known), "clock")}
+
+  const people = Array.from({ length: PEOPLE }, (_, person) => person);
+  const plans: Plan[] = people.flatMap((person) => [...WAITS.map((days) => ({ person, days, putIn: 500 })), ...[7, 14].flatMap((days) => PUT_IN.filter((x) => x !== 500).map((putIn) => ({ person, days, putIn })))]);
+  const MORE = [5, 10, 25, 50];
+  // One person of the simulation has put in 500 USDT, like the ones it is compared with.
+  const simulated: Plan[] = MORE.flatMap((more) => people.map((person) => ({ person, days: 7, putIn: 500, more })));
+  const [real, several, cases] = await Promise.all([onRealOnes(record, known), weekly(record), attackAll(record, [...plans, ...simulated])]);
+  console.log(`  the clock on these ${known.length}, as if nobody had noticed: ${right(real, "clock")}
 
 In every pair of numbers: the first suspect is the right one / the right one is among the first three.
-Left over: others who came in later and could have paid, about all who could, at most.
+${PEOPLE} made-up people refill in the last 30 days, each at another moment.`);
 
-Made-up people refill in the last 30 days`);
-  const all = await attack(record, { say: (line) => console.log(`  ${line}`) });
+  const all = cases.filter((c) => !c.more);
   const name = (days: number) => (days < 1 ? "1 hour" : `${days} day${days > 1 ? "s" : ""}`);
-  for (const usdt of REFILLS) {
-    const of = (days: number) => all.filter((c) => c.usdt === usdt && c.days === days);
-    table(`One refill of ${usdt} USDT, ${of(1).length} people`, ["waited about", "by the clock", "by the size", "by both", "later", "likely", "at most"],
-      WAITS.map((days) => [name(days), right(of(days), "clock"), right(of(days), "size"), right(of(days), "both"), ...left(of(days))]));
-  }
+  const go = (c: Case) => c.shown >= FAR;
+  const waited = WAITS.map((days) => all.filter((c) => c.usdt === 20 && c.putIn === 500 && c.days === days));
+  table("20 USDT out of 500 USDT", ["waited about", "by the clock", "by the amount", "by both", `the app shows ${FAR} or more`],
+    waited.map((l, i) => [name(WAITS[i]!), right(l, "clock"), right(l, "size"), right(l, "both"), percent(often(l, go))]));
+  console.log(`  one standard error is up to ${chance(waited, "clock")} by the clock, ${chance(waited, "size")} by the amount and ${chance(waited, "both")} by both`);
+  const cells = (days: number, text: (l: Case[]) => string) => PUT_IN.map((putIn) => [`${putIn} USDT in`, ...REFILLS.map((usdt) => {
+    const l = all.filter((c) => c.days === days && c.putIn === putIn && c.usdt === usdt);
+    return l.length ? text(l) : "";
+  })]);
+  const sizes = ["", ...REFILLS.map((r) => `${r} USDT out`)];
+  table("By the amount, after about a week", sizes, cells(7, (l) => right(l, "size")));
+  for (const days of [7, 14]) table(`How often the app shows ${FAR} or more, after about ${name(days)}`, sizes, cells(days, (l) => percent(often(l, go))));
 
-  const l = all.filter((c) => c.usdt === 20);
-  const waited = WAITS.map((days) => l.filter((c) => c.days === days));
-  console.log(`\nFor 20 USDT, one standard error is up to ${chance(waited, "clock")} by the clock, ${chance(waited, "size")} by the size and ${chance(waited, "both")} by both.`);
-  table("20 USDT out of a deposit of", ["", "by the size"], PUT_IN.map((x) => [`${x} USDT`, right(l.filter((c) => c.putIn === x), "size")]));
-  table(`20 USDT, and others who could have paid and always put in ${LEAST_IN} to ${MOST_IN} USDT`, ["five days from", "by the size", "such others"],
-    PARTS.map((p) => l.filter((c) => c.part === p)).map((some, p) => [new Date((end - MONTH + 5 * p * DAY) * 1000).toISOString().slice(0, 10), right(some, "size"), mean(some.map((c) => c.alike)).toFixed(1)]));
-  console.log(`  on average ${mean(l.map((c) => c.alike)).toFixed(1)}, and nobody at all in ${percent(often(l, (c) => c.alike < 0.5))} of the cases`);
-  table("What the app showed for 20 USDT", ["waited about", "on average", `${TOO_FEW} or more`],
-    waited.slice(1).map((some, i) => [name(WAITS[i + 1]!), mean(some.map((c) => c.shown)).toFixed(1), percent(often(some, (c) => c.shown >= TOO_FEW))]));
-  const enough = REFILLS.map((usdt) => all.filter((c) => c.usdt === usdt && c.shown >= TOO_FEW));
-  table(`Refills at a moment when the app showed ${TOO_FEW} or more`, ["refill", "cases", "by the clock", "by the size", "knows our rules"],
-    enough.map((some, i) => [`${REFILLS[i]} USDT`, `${some.length}`, right(some, "clock"), right(some, "size"), right(some, "insider")]));
-  console.log(`  one standard error is up to ${chance(enough, "clock")} by the clock, ${chance(enough, "size")} by the size, ${chance(enough, "insider")} for somebody who knows our rules`);
+  const week = all.filter((c) => c.days >= 7);
+  const groups = [week, week.filter((c) => c.putIn <= FIRST.most && c.usdt >= FIRST.refill && c.after >= FIRST.after), week.filter(go)];
+  const rows = ["whenever they like", `our first version: up to ${FIRST.most} USDT in, ${FIRST.after} came in later`, `now: up to ${MOST_IN} USDT in, the app shows ${FAR} or more`];
+  table("All refills after one or two weeks, by the moment at which they are made", ["", "cases", "by the clock", "by the amount", "by both"],
+    groups.map((l, i) => [rows[i]!, `${l.length}`, right(l, "clock"), right(l, "size"), right(l, "both")]));
+  console.log(`  one standard error is up to ${chance(groups, "clock")} by the clock, ${chance(groups, "size")} by the amount and ${chance(groups, "both")} by both`);
+  const bySum = PUT_IN.map((x) => all.filter((c) => c.putIn === x && go(c)));
+  table(`Refills at a moment when the app showed ${FAR} or more, for somebody who also knows our rules`, ["", "cases", "goes by both", "others within our limits"],
+    bySum.map((l, i) => [`${PUT_IN[i]} USDT in`, `${l.length}`, l.length ? right(l, "rules") : "", l.length ? mean(l.map((c) => c.alike)).toFixed(1) : ""]));
+  console.log(`  one standard error is up to ${chance(bySum, "rules")}`);
 
-  const several = await weekly(record);
-  table("20 USDT a week, 30 people, the first refill about 5 days after the deposit and 21 to 51 days before the end", ["refills", "by the clock", "by the size", "later", "likely", "at most"],
-    [1, 2, 3, 4].map((n) => several.filter((r) => r.refills === n)).map((some, i) => [`${i + 1}`, right(some, "clock"), right(some, "size"), ...left(some)]));
-  const crowded = [{ more: 0, all: l.filter((c) => c.days === 7) }];
-  for (const more of [5, 10, 25, 50]) crowded.push({ more, all: (await attack(record, { days: [7], more })).filter((c) => c.usdt === 20) });
-  table("A simulation: 20 USDT after about 7 days, if more people had used the app like ours in the month before", ["more people", "by the size", "knows how long they wait", `app shows ${TOO_FEW} or more`, "such others"],
-    crowded.map(({ more, all }) => [`${more}`, right(all, "size"), right(all, "timed"), percent(often(all, (c) => c.shown >= TOO_FEW)), mean(all.map((c) => c.alike)).toFixed(1)]));
-  console.log(`  one standard error is up to ${chance(crowded.map((c) => c.all), "size")} by the size and ${chance(crowded.map((c) => c.all), "timed")} for somebody who knows how long they wait`);
+  table("20 USDT a week, 30 people with 250 to 1000 USDT in, the first refill about a week after the deposit", ["refills", "by the clock", "by the amount", "by both", "later", "likely", "at most"],
+    [1, 2, 3, 4].map((n) => several.filter((r) => r.refills === n)).map((l, i) => [`${i + 1}`, right(l, "clock"), right(l, "size"), right(l, "both"), ...(["after", "likely", "most"] as const).map((k) => mean(l.map((r) => r.others[k])).toFixed(1))]));
+  const crowded = [0, ...MORE].map((more) => cases.filter((c) => (c.more ?? 0) === more && c.usdt === 20 && c.putIn === 500 && c.days === 7));
+  table("A simulation: 20 USDT out of 500 USDT after about a week, if more people had used the app like ours in the month before", ["more people", "by the amount", "by both", "knows our limits and how long they wait", `the app shows ${FAR} or more`, "others within our limits"],
+    crowded.map((l, i) => [`${[0, ...MORE][i]}`, right(l, "size"), right(l, "both"), right(l, "waited"), percent(often(l, go)), mean(l.map((c) => c.alike)).toFixed(1)]));
+  console.log(`  one standard error is up to ${chance(crowded, "size")} by the amount, ${chance(crowded, "both")} by both and ${chance(crowded, "waited")} for somebody who knows how long they wait`);
   console.log(`\nTaking out everything instead: everyone sees who it was in ${percent(often(all, (c) => c.named))} of the cases, however long they waited.`);
 }
 
-if (process.argv[1]?.endsWith("attack.ts")) {
+const job = workerData as { record: PublicRecord; plans?: Plan[] } | null;
+if (job?.plans) {
+  const answers: Case[][] = [];
+  for (const plan of job.plans) answers.push(await attack(job.record, plan));
+  parentPort!.postMessage(answers);
+} else if (process.argv[1]?.endsWith("attack.ts")) {
   const file = process.argv[2];
   const record = onlyUsdt(file ? parsePublicRecord(JSON.parse(await readFile(file, "utf8"))) : await fetchPublicRecord());
   if (!file) {

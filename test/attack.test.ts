@@ -1,8 +1,9 @@
 /** The attack on made-up users, among the real people of the pool's record of 23 December 2026. */
 import { expect, it } from "vitest";
-import { attack, byClock, bySize, rank, traces, waits } from "../scripts/attack.ts";
-import { PP_USDT } from "../src/core/config.ts";
-import { deal, matches } from "../src/core/crowd.ts";
+import { attack, rank } from "../scripts/attack.ts";
+import { PP_USDT, REFILLS } from "../src/core/config.ts";
+import { deal } from "../src/core/crowd.ts";
+import { byClock, bySize, traces } from "../src/core/guess.ts";
 import { parsePublicRecord } from "../src/core/record.ts";
 import snapshot from "./fixtures/record.json";
 
@@ -10,7 +11,7 @@ const record = parsePublicRecord(snapshot);
 const E = 10n ** 18n;
 const HOUR = 3_600;
 const NOW = Date.parse("2026-12-23T12:00:00Z") / 1000;
-const clock = byClock(waits(matches(record.deposits, record.spends, PP_USDT)));
+const clock = byClock((await deal({ ...record, asset: PP_USDT, own: [] })).waits);
 
 /** Who could have paid 20 shares now, if "me" put in 100 at each of these times. */
 async function ask(...times: number[]) {
@@ -19,7 +20,7 @@ async function ask(...times: number[]) {
 }
 const names = (l: ReturnType<typeof rank>) => l.flatMap((t) => t.who);
 const first = () => 0;
-const some = (who: string, could: number, left: number) => ({ who: [who], could, left, wait: HOUR, ours: true });
+const some = (who: string, could: number, left: number) => ({ who: [who], could, left, wait: HOUR });
 
 it("suspects whoever put money in an hour before, ahead of everybody else", async () => {
   const l = rank(await ask(NOW - HOUR), clock, first);
@@ -48,25 +49,24 @@ it("puts people who look just alike in any order, not the right one first", () =
 });
 
 it("finds people like ours among the likely ones when more of them use the app", async () => {
-  const around = async (more: number) => (await attack(record, { people: 3, days: [7], more })).filter((c) => c.usdt === 20);
+  const around = async (more: number) => (await Promise.all([10, 30, 50].map((person) => attack(record, { person, days: 7, putIn: 500, more })))).flat().filter((c) => c.usdt === 20);
   const [now, then] = [await around(0), await around(25)];
-  expect(then.map((c) => c.putIn)).toEqual(now.map((c) => c.putIn));
   // Some of the 25 came in too late or have spent what they had.
   then.forEach((c, i) => {
     expect(c.alike - now[i]!.alike).toBeGreaterThan(5);
     expect(c.alike - now[i]!.alike).toBeLessThanOrEqual(25);
     expect(c.shown).toBeGreaterThan(now[i]!.shown);
   });
-  const places = (l: typeof now, list: "size" | "timed") => l.reduce((a, c) => a + c[list], 0);
+  const places = (l: typeof now, list: "size" | "waited") => l.reduce((a, c) => a + c[list], 0);
   expect(places(then, "size")).toBeGreaterThan(places(now, "size"));
   // Whoever knows how long they all wait has fewer of them to choose from.
-  expect(places(then, "timed")).toBeLessThan(places(then, "size"));
+  expect(places(then, "waited")).toBeLessThan(places(then, "size"));
 });
 
 it("gives the same numbers for the same record", async () => {
-  const once = () => attack(record, { people: 1, days: [1 / 24, 5] });
+  const once = () => attack(record, { person: 7, days: 1 / 24, putIn: 50 });
   const cases = await once();
-  expect(cases.map((c) => [c.days, c.usdt])).toEqual([[1 / 24, 10], [1 / 24, 20], [5, 10], [5, 20]]);
-  expect(cases[0]).toMatchObject({ clock: 1, putIn: 50, named: true });
+  expect(cases.map((c) => c.usdt)).toEqual(REFILLS.filter((r) => r < 50));
+  expect(cases[0]).toMatchObject({ clock: 1, shown: 1, named: true });
   expect(await once()).toEqual(cases);
 });

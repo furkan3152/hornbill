@@ -223,19 +223,19 @@ it("puts money in only when told to, once, and writes the deposit down before it
   await k.look();
   expect(k.view().pool!.waiting).toHaveLength(1);
   expect(await k.start()).toBe(false);
-  expect(k.view().trouble).toContain("at least 11 USDT");
+  expect(k.view().trouble).toContain("at least 12 USDT");
   expect(flows.shield).toHaveBeenCalledOnce();
 });
 
-it("puts in at most 250 USDT, and nothing without BNB for the fees", async () => {
-  [usdt, bnb] = [e(400), e(0.0001)];
+it("puts in at most 1000 USDT, and nothing without BNB for the fees", async () => {
+  [usdt, bnb] = [e(1400), e(0.0001)];
   await start();
   expect(await k.start()).toBe(false);
   expect(k.view().trouble).toContain("BNB");
   expect(pools.registerKeystore).not.toHaveBeenCalled();
   bnb = e(0.001);
   expect(await k.start()).toBe(true);
-  expect(vi.mocked(flows.shield).mock.calls[0]![1]).toBe(e(250));
+  expect(vi.mocked(flows.shield).mock.calls[0]![1]).toBe(e(1000));
 });
 
 it("after a deposit that nobody has seen land, waits for what became of it", async () => {
@@ -263,19 +263,19 @@ it("after a deposit that nobody has seen land, waits for what became of it", asy
   expect(kept!.deposit).toBeUndefined();
 });
 
-it("keeps at most 250 USDT in the pool, whatever comes in later", async () => {
+it("keeps at most 1000 USDT in the pool, whatever comes in later", async () => {
   [usdt, bnb, registered] = [e(100), e(0.001), true];
-  notes = [note(e(150)), note(e(20), "PENDING", toHex(9, { size: 32 })), note(e(500), "SPENT", toHex(10, { size: 32 }))];
+  notes = [note(e(900)), note(e(20), "PENDING", toHex(9, { size: 32 })), note(e(500), "SPENT", toHex(10, { size: 32 }))];
   await start();
   expect(await k.start()).toBe(true);
-  // 170 shares are worth 171.02 USDT.
-  expect(vi.mocked(flows.shield).mock.calls[0]![1]).toBe(e(250) - e(171.02));
-  notes = [note(e(240))];
+  // 920 shares are worth 925.52 USDT.
+  expect(vi.mocked(flows.shield).mock.calls[0]![1]).toBe(e(1000) - e(925.52));
+  notes = [note(e(990))];
   usdt = e(100);
   expect(await k.start()).toBe(false);
-  expect(k.view().trouble).toContain("at most 250 USDT");
+  expect(k.view().trouble).toContain("at most 1000 USDT");
   // What 0xbow refused lies in the pool as well.
-  notes = [note(e(120)), note(e(120), "REJECTED", toHex(9, { size: 32 }))];
+  notes = [note(e(500)), note(e(490), "REJECTED", toHex(9, { size: 32 }))];
   expect(await k.start()).toBe(false);
   expect(flows.shield).toHaveBeenCalledOnce();
 });
