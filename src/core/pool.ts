@@ -108,6 +108,8 @@ async function assertSameKeys(address: Address, keys: ProtocolKeys, on: Registra
 export interface Keys {
   /** The account's own. Hornbill's payments are made and read with these. */
   keys: ProtocolKeys;
+  /** The 65 bytes that `keys` were made of. */
+  secret: Hex;
   /**
    * The second key, as the pool's docs make it out of the wallet's signature. Its public
    * half is the one that the chain gets to see, so that others can pay this wallet in
@@ -120,10 +122,11 @@ export interface Keys {
 /** The keys that belong to these words. A registered account is compared with the chain. */
 export async function openKeys(account: Pick<RefillWallet, "address" | "seal" | "signTypedData">, on: Registration | null): Promise<Keys> {
   const { address, seal } = account;
-  const [mine, usual] = [deriveKeys(address, seal), deriveKeys(address, await account.signTypedData(derivationPayload(address)))];
+  const signature = await account.signTypedData(derivationPayload(address));
+  const [mine, usual] = [deriveKeys(address, seal), deriveKeys(address, signature)];
   const fits = async (keys: ProtocolKeys) => (await hashesOf(address, keys)).nullifyingKeyHash === on!.nullifyingKeyHash;
-  if (!on || (await fits(mine))) return { keys: mine, second: usual, sealed: on?.viewingKey !== BigInt(mine.viewingPublicKey) };
-  if (await fits(usual)) return { keys: usual, second: usual, sealed: false };
+  if (!on || (await fits(mine))) return { keys: mine, secret: seal, second: usual, sealed: on?.viewingKey !== BigInt(mine.viewingPublicKey) };
+  if (await fits(usual)) return { keys: usual, secret: signature, second: usual, sealed: false };
   throw new Error(OTHER_KEYS);
 }
 
@@ -323,7 +326,7 @@ export function corrected(session: Pick<EvmPoolSession, "exportAccount">, { unre
   };
 }
 
-export interface Pool extends Keys {
+export interface Pool extends Omit<Keys, "secret"> {
   session: EvmPoolSession;
   /** Null when it did not answer, and in a session that can only take out in public. */
   relayer: RelayerInfo | null;

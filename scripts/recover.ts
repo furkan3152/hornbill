@@ -15,7 +15,7 @@ import { poolAbi } from "../src/core/abi.ts";
 import { ASP_URL, PUBLIC_NODES, RELAYER_URL, mostHome } from "../src/core/config.ts";
 import { readHistory } from "../src/core/history.ts";
 import { type Keeper, createKeeper } from "../src/core/keeper.ts";
-import { corrected, insides, openPool } from "../src/core/pool.ts";
+import { corrected, insides, openKeys, openPool, readRegistration } from "../src/core/pool.ts";
 import { accountKeyOf } from "../src/core/seal.ts";
 import { connect } from "../src/core/tools.ts";
 import { accountOf } from "../src/core/words.ts";
@@ -102,6 +102,7 @@ function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"
   return {
     k,
     ways,
+    client: tools.client,
     async pay(to: string, usdt: number) {
       paying = true;
       return k.home(to, usdt, true).finally(() => (paying = false));
@@ -129,7 +130,7 @@ const cut = (x: bigint, digits: number) => formatEther(x - (x % 10n ** BigInt(18
 
 /** The whole conversation. Ends when the person has nothing more to do here. */
 export async function recover({ ask, say }: Talk, places: Places): Promise<void> {
-  const { k, ways, pay } = keeper(places, say);
+  const { k, ways, client, pay } = keeper(places, say);
   let last: string | undefined;
   k.watch(() => {
     const step = k.view().job?.step;
@@ -160,7 +161,13 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
 
   async function showKey() {
     say("\n0xbow's app calls it an account key. With it that app opens this account, shows its payments and pays out in private. So whoever has the key can take what is in the pool. We have not tried it there with real money yet.");
-    if (await yes()) say(`\n${accountKeyOf(accountOf((await k.words())!))}`);
+    if (!(await yes())) return;
+    const account = accountOf((await k.words())!);
+    const on = await readRegistration(client, account.address);
+    if (!on) return say("\nThis refill wallet has no account in the pool yet, so there is no key.");
+    const { secret, sealed } = await openKeys(account, on);
+    say(`\n${accountKeyOf(account.address, secret)}`);
+    if (sealed) say("\nThe app will say that this account can spend but not receive in private yet, and ask for its owner wallet. Do not connect it there: that would write the key to your payments on the chain, for good.");
   }
 
   async function takeOut(notes: Hex[]) {

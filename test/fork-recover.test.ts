@@ -145,7 +145,8 @@ it("pays out in private when only the page is gone, and shows the key for 0xbow'
   const to = w.someone().address;
   const places = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.services.asp, relayer: w.fork.services.relayer };
   const shown = await sit(places, [words, "4", "no", "4", "yes", "1", to, "99", "1", to, "15", "no", "1", to, "15", "yes", ""]);
-  expect(shown.split(accountKeyOf(accountOf(words)))).toHaveLength(2);
+  expect(shown.split(accountKeyOf(address, accountOf(words).seal))).toHaveLength(2);
+  expect(shown).toContain("Do not connect it there");
   expect(shown).toContain("At most 28");
   expect(Number(formatEther(await w.usdt(to)))).toBeCloseTo(15, 2);
   expect(shown.match(/In the pool: .*/g)!.at(-1)).toMatch(/ 14\.[89]\d USDT$/);

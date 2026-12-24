@@ -19,5 +19,5 @@ export function sealOf(seed: Uint8Array): Hex {
   return `0x${bytesToHex(bytes)}1b`;
 }
 
-/** What 0xbow's own app calls an account key. It opens this account there, and whoever has it can spend what is in the pool. */
-export const accountKeyOf = ({ address, seal }: { address: Address; seal: Hex }) => btoa(JSON.stringify({ kind: "ppv2-account-key", v: 1, address, signature: seal }));
+/** What 0xbow's own app calls an account key. It opens this account there, and whoever has it can spend what is in the pool. `secret`: see `openKeys`. */
+export const accountKeyOf = (address: Address, secret: Hex) => btoa(JSON.stringify({ kind: "ppv2-account-key", v: 1, address, signature: secret }));

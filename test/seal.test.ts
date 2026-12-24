@@ -157,9 +157,14 @@ it("starts the search for notes at the block that registered the account, becaus
 });
 
 it("makes the key that 0xbow's own app takes, and it opens the same account", async () => {
-  // As that app reads it, by its public code of 24 December 2026.
-  const { kind, v, address, signature } = JSON.parse(atob(accountKeyOf(KNOWN)));
-  expect([kind, v, address]).toEqual(["ppv2-account-key", 1, KNOWN.address]);
-  expect(signature).toMatch(/^0x[0-9a-fA-F]{130}$/);
-  expect(deriveKeys(address, signature)).toEqual((await openKeys(KNOWN, null)).keys);
+  const theirs = await usual(KNOWN);
+  // One of ours, and one that another app has made with the wallet's own signature.
+  for (const on of [await registered(), { nullifyingKeyHash: hash(theirs.privateNullifyingKey), viewingKey: 1n }]) {
+    const { keys, secret } = await openKeys(KNOWN, on);
+    // As that app reads it, by its public code of 24 December 2026.
+    const { kind, v, address, signature } = JSON.parse(atob(accountKeyOf(KNOWN.address, secret)));
+    expect([kind, v, address]).toEqual(["ppv2-account-key", 1, KNOWN.address]);
+    expect(signature).toMatch(/^0x[0-9a-fA-F]{130}$/);
+    expect(deriveKeys(address, signature)).toEqual(keys);
+  }
 });
