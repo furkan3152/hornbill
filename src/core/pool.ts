@@ -12,8 +12,8 @@ import {
   HTTPClient,
   HttpASPDataProvider,
   KEYSTORE_WRITE_ABI,
-  LiFiSwapQuoteProvider,
   MerkleService,
+  NoteStatus,
   PoolSessionBuilder,
   PoseidonHashService,
   type ProtocolKeys,
@@ -22,27 +22,17 @@ import {
   RelayerInteractor,
   ViemRPCInteractor,
   createEvmKeystoreInteractor,
-  yieldEarnedEventsFromSnapshot,
 } from "@0xbow/privacy-pools-v2-sdk";
-import { type Abi, type Address, type Hex, type PublicClient, decodeFunctionData, isAddressEqual, keccak256, numberToHex, parseAbi, recoverTypedDataAddress, toBytes } from "viem";
-import type { PublicDeposit } from "./checks.ts";
-import { ASP_PUBLIC_KEY, CHAIN_ID, KEYSTORE_START_BLOCK, POOL, POOL_START_BLOCK, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, SGOV, USDT } from "./config.ts";
-import type { TxRequest } from "./flows.ts";
-import { LIVE, type Services, fetchPublicRecord } from "./record.ts";
+import { type Abi, type Address, type Hex, type LocalAccount, type PublicClient, decodeFunctionData, keccak256, numberToHex, parseAbi, toBytes } from "viem";
+import { poolAbi } from "./abi.ts";
+import { ASP_PUBLIC_KEY, CHAIN_ID, KEYSTORE_START_BLOCK, POOL, POOL_START_BLOCK, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "./config.ts";
+import { NotYet, type Ways } from "./nodes.ts";
+import { LIVE, type PublicRecord, type Services, fetchPublicRecord } from "./record.ts";
+import type { Send, TxRequest } from "./tx.ts";
 
 /** What this file and flows.ts ask of BNB Chain. */
 export type Chain = Pick<PublicClient, "readContract" | "simulateContract" | "waitForTransactionReceipt">;
-/** Submits one transaction from the user's wallet. Resolves to the hash that was mined, once it has succeeded. */
-/** `onSent` hears the hash, and how many transactions the wallet had made before, as soon as it is out. */
-export type OnSent = (hash: Hex, count: number) => void;
-export type Send = (tx: TxRequest, onSent?: OnSent) => Promise<Hex>;
 
-export const poolAbi = parseAbi([
-  "struct RagequitProof { uint256[2] pA; uint256[2][2] pB; uint256[2] pC; uint256[7] pubSignals; }",
-  "function ragequit(RagequitProof proof)",
-  "event Deposited(uint256 outputCommitment, address indexed asset, uint256 depositedValue, address indexed caller)",
-  "event Ragequit(address indexed ragequitter, address indexed asset, uint256 value, uint256 commitment, uint256 nullifierHash, uint256 label)",
-]);
 const keystoreAbi = parseAbi(["function nullifyingKeys(address) view returns (uint256)", "function viewingKeys(address) view returns (bytes32)"]);
 
 /** The payload the SDK docs prescribe, so the same wallet yields the same account in any Privacy Pools app. */
@@ -95,7 +85,7 @@ export async function readRegistration(chain: Chain, address: Address): Promise<
   return BigInt(hash) === 0n ? null : { nullifyingKeyHash: BigInt(hash), viewingKey: BigInt(viewingKey) };
 }
 
-const OTHER_KEYS = "This wallet gave other keys than the ones this account was registered with, so Hornbill stopped. Nothing was moved. Use the wallet app you first opened this account with.";
+const OTHER_KEYS = "The pool knows this wallet by other keys than these words give, so Hornbill stopped. Nothing was moved. If you changed its keys in another Privacy Pools app, use that app.";
 
 /** The hashes the SDK registers and proves with. */
 async function hashesOf(address: Address, keys: ProtocolKeys) {
@@ -110,27 +100,10 @@ async function assertSameKeys(address: Address, keys: ProtocolKeys, on: Registra
   if (!same) throw new Error(OTHER_KEYS);
 }
 
-/**
- * Turns the wallet's signature into the account's keys. The keys come from the
- * signature alone, so a wallet that signs differently each time would lose the
- * money: a new account signs twice, a registered one is compared with the chain.
- */
-export async function openKeys(address: Address, sign: (payload: ReturnType<typeof derivationPayload>) => Promise<Hex>, { registered }: { registered: Registration | null }): Promise<ProtocolKeys> {
-  const payload = derivationPayload(address);
-  const once = async () => {
-    const signature = await sign(payload);
-    const signer = await recoverTypedDataAddress({ ...payload, signature }).catch(() => null);
-    if (!signer || !isAddressEqual(signer, address)) throw new Error("This wallet's signature does not belong to its address. Smart contract wallets cannot hold an account here. Use an ordinary wallet.");
-    return deriveKeys(address, signature);
-  };
-  const keys = await once();
-  if (registered) await assertSameKeys(address, keys, registered);
-  else {
-    const again = await once();
-    if (again.privateNullifyingKey !== keys.privateNullifyingKey || again.privateRevocableKey !== keys.privateRevocableKey || again.viewingPrivateKey !== keys.viewingPrivateKey) {
-      throw new Error("This wallet signs the same message differently each time, so your account could not be opened again later. Do not deposit with it. Use another wallet.");
-    }
-  }
+/** The account's keys, out of one signature that never leaves this device. A registered account is compared with the chain. */
+export async function openKeys(account: LocalAccount, registered: Registration | null): Promise<ProtocolKeys> {
+  const keys = deriveKeys(account.address, await account.signTypedData(derivationPayload(account.address)));
+  if (registered) await assertSameKeys(account.address, keys, registered);
   return keys;
 }
 
@@ -158,18 +131,6 @@ export function assertKnownContracts(d: RelayerChainDetails) {
   ];
   if (d.id !== CHAIN_ID || d.type !== "evm" || y?.ppDecimals !== 18 || y.underlyingDecimals !== 18 || named.some(([a, b]) => a?.toLowerCase() !== b.toLowerCase())) {
     throw new Error("The relayer names other contracts than the ones Hornbill knows, so your account was not opened. Nothing was moved. You can still take deposits back in public.");
-  }
-}
-
-/** Aave interest on this account's own pool shares so far, or null when the public record cannot settle it. */
-export async function interestEarned(session: EvmPoolSession, services: Services = LIVE): Promise<bigint | null> {
-  try {
-    const feed = new HttpASPDataProvider({ aspUrl: services.asp, chainId: CHAIN_ID, entrypointAddress: POOL.entrypoint, httpClient: new HTTPClient() });
-    const [depositFacts, rateSeries, snapshot] = await Promise.all([feed.getYieldDepositFacts(PP_USDT), feed.getYieldRateSeries(PP_USDT), feed.getEventSnapshot()]);
-    const e = await session.yieldFor(PP_USDT)!.earned!.compute({ depositFacts, rateSeries, events: yieldEarnedEventsFromSnapshot(snapshot) });
-    return e.status === "ok" && e.maxUnderstatement < 10n ** 14n && e.valueIn > 0n ? e.earnedTotal : null;
-  } catch {
-    return null;
   }
 }
 
@@ -203,21 +164,57 @@ function sdkWallet(address: Address, send: Send) {
   };
 }
 
-/** The whole history in 10,000-block pages takes minutes one by one, so eight parts are read side by side. */
-function chainReader(rpcUrl: string) {
-  const rpc = ViemRPCInteractor.create({ rpcUrl });
-  const inOrder = rpc.getLogsPaginated.bind(rpc);
-  rpc.getLogsPaginated = async (p) => {
-    const from = p.fromBlock ?? 0n;
-    const to = p.toBlock ?? BigInt(await rpc.getBlockNumber());
-    if (to - from < 100_000n) return inOrder({ ...p, fromBlock: from, toBlock: to });
-    const size = (to - from) / 8n + 1n;
-    const parts = Array.from({ length: 8 }, (_, i) => from + BigInt(i) * size);
-    return (await Promise.all(parts.map((start) => inOrder({ ...p, fromBlock: start, toBlock: start + size - 1n < to ? start + size - 1n : to })))).flat();
-  };
+/**
+ * `made`: when a note was made, in seconds, if that is known. To ask the chain for
+ * it would name the note. `unread` collects the notes that nobody could say it of.
+ */
+export function chainReader(publicClient: PublicClient, made: (note: bigint) => number | undefined, unread = new Map<bigint, unknown>()) {
+  const rpc = new ViemRPCInteractor({ publicClient });
+  const ask = rpc.readContract.bind(rpc);
+  rpc.readContract = (async (p: Parameters<typeof ask>[0]) => {
+    if (p.functionName !== "commitments" || p.address.toLowerCase() !== POOL.poolVault.toLowerCase()) return ask(p);
+    const note = BigInt(p.args![0] as bigint);
+    try {
+      const time = made(note);
+      const said = time === undefined ? await ask(p) : BigInt(time);
+      unread.delete(note);
+      return said;
+    } catch (e) {
+      unread.set(note, e);
+      throw e;
+    }
+  }) as typeof ask;
   return rpc;
 }
 
+/**
+ * The pool's public index. It says when each note was made, so nobody is asked
+ * about a single one. Before the session looks up any newer note by its number,
+ * it is known whether a deposit or a payment made it, so that it is asked about
+ * on its own side. See nodes.ts.
+ */
+class SidedIndex extends HttpASPDataProvider {
+  private times = new Map<string, number>();
+  constructor(private services: Services, private rpc: ViemRPCInteractor, private ways: Ways, public latest: PublicRecord) {
+    super({ aspUrl: services.asp, chainId: CHAIN_ID, entrypointAddress: POOL.entrypoint, httpClient: new HTTPClient() });
+  }
+  made = (note: bigint) => this.times.get(String(note));
+  /** Why the last try got no new list. The SDK then goes on with what it has, and tells nobody. */
+  missed: unknown = null;
+  override async getNoteEvents(...range: Parameters<HttpASPDataProvider["getNoteEvents"]>) {
+    this.missed = null;
+    const record = await fetchPublicRecord(this.services).catch((e) => {
+      throw (this.missed = e);
+    });
+    this.latest = record;
+    this.times = new Map([...record.deposits.map((d) => [d.commitment, d.time] as const), ...record.spends.flatMap((s) => s.outputs.map((o) => [o, s.time] as const))]);
+    this.ways.home(...record.deposits.map((d) => BigInt(d.commitment)));
+    for (const s of record.spends) this.ways.paid(s.hash, s.outputs.map(BigInt));
+    // The transport reads the sides of everything newer off this answer.
+    await this.rpc.getLogsPaginated({ address: POOL.poolVault, events: poolAbi.filter((x) => x.type === "event"), fromBlock: record.toBlock + 1n } as never);
+    return super.getNoteEvents(...range);
+  }
+}
 const silent = async (): Promise<never> => {
   throw new Error("The pool's public index is not used here.");
 };
@@ -232,45 +229,57 @@ async function knownAccounts(keystore: Keystore): Promise<Hex[] | null> {
   return (await answered(keystore.isKnownRoot(root))) ? leaves : null;
 }
 
-/**
- * LI.FI publishes swaps by the name of the app, and writes the name into the call.
- * With the SDK's own name, ours look like everybody else's from the pool. LI.FI
- * offers no T-bills under that name, by a rule set for it. So those go under our
- * own name, openly: LI.FI can then apply its rules to us, not to somebody else.
- */
-const sharedName = new LiFiSwapQuoteProvider({});
-const ownName = new LiFiSwapQuoteProvider({ integrator: "hornbill" });
-export const swapQuotes: Pick<LiFiSwapQuoteProvider, "getSwapQuote" | "getSwapStatus"> = {
-  getSwapQuote: (q) => (q.toToken.toLowerCase() === SGOV.toLowerCase() ? ownName : sharedName).getSwapQuote(q),
-  getSwapStatus: (q) => sharedName.getSwapStatus(q),
-};
+/** What spend.ts needs of a session and the SDK does not show: the number that shows a note as spent, and the pool's public record as the last look at the notes found it. */
+export const insides = new WeakMap<object, { nullifierOf: (commitment: Hex) => bigint; latest: () => PublicRecord | null }>();
 
-/** The notes a proof makes. Their numbers are random, so they tell this proof from every other. */
-export const madeBy = (p: { proof: { publicSignals: readonly string[] }; inputNullifierNumber: number; outputCommitmentNumber: number }) =>
-  p.proof.publicSignals.slice(p.inputNullifierNumber, p.inputNullifierNumber + p.outputCommitmentNumber).map((s) => numberToHex(BigInt(s)));
-/** Hands purchases to the relayer, after `before` has seen what is about to go out. When it throws, nothing goes. */
-class Hands extends RelayerInteractor {
-  before: ((made: Hex[]) => void) | null = null;
-  override async relaySwap(...a: Parameters<RelayerInteractor["relaySwap"]>) {
-    if (!this.before) throw new Error("Nothing was sent, because nobody was there to write it down.");
-    this.before(madeBy(a[1] as unknown as Parameters<typeof madeBy>[0]));
-    return super.relaySwap(...a);
-  }
+/** Why nobody could say when a note was made, in words for the person. */
+const reason = (e: unknown): Error => (e instanceof NotYet ? e : e instanceof Error && e.cause ? reason(e.cause) : new Error("BNB Chain did not answer. Your money has not moved. Try again in a minute."));
+interface Truth {
+  /** See `chainReader`. */
+  unread: ReadonlyMap<bigint, unknown>;
+  /** Everybody's notes that the pool's public list calls taken out in public. */
+  takenOut: () => readonly string[];
+  nullifierOf: (commitment: Hex) => bigint;
+  /** When the pool has seen this number, which shows a note as spent. 0: never. */
+  spentAt: (nullifier: bigint) => Promise<bigint>;
 }
-/** What spend.ts needs of a session and the SDK does not show: the last look at a purchase, and the number that shows a note as spent. */
-export const insides = new WeakMap<object, { hands: Pick<Hands, "before">; nullifierOf: (commitment: Hex) => bigint }>();
+/**
+ * Corrects two mistakes that the SDK makes in its list of notes without a word. When
+ * nobody says when a note was made, it leaves the note out, and all the money seems
+ * to be gone: here there is no list then. And when no node remembers the block of a
+ * public exit, it counts the money as still in the pool. Free nodes forget a block
+ * within the hour, but the pool itself knows better.
+ */
+export function corrected(session: Pick<EvmPoolSession, "exportAccount">, { unread, takenOut, nullifierOf, spentAt }: Truth) {
+  const all = session.exportAccount.bind(session);
+  const gone = new Set<string>();
+  session.exportAccount = async () => {
+    for (const e of unread.values()) throw reason(e);
+    const account = await all();
+    const claimed = new Set(takenOut().map(BigInt));
+    for (const { commitment, status } of account.notes) {
+      if (status === "SPENT" || status === "EXITED" || gone.has(commitment) || !claimed.has(BigInt(commitment))) continue;
+      if ((await spentAt(nullifierOf(commitment as Hex))) > 0n) gone.add(commitment);
+    }
+    // They stay on the list: the payment that left one over is read with its help.
+    return { ...account, notes: account.notes.map((n) => (gone.has(n.commitment) ? { ...n, status: NoteStatus.EXITED } : n)) };
+  };
+}
+const spentAbi = parseAbi(["function spentNullifiers(uint256) view returns (uint256)"]);
 
 export interface Pool {
   session: EvmPoolSession;
-  /** Null in a session that can only take out in public. */
+  /** Null when it did not answer, and in a session that can only take out in public. */
   relayer: RelayerInfo | null;
-  /** Null when the public index did not answer. */
-  deposits: PublicDeposit[] | null;
   address: Address;
   keys: ProtocolKeys;
   chain: Chain;
   send: Send;
   keystore: Keystore;
+  /** The pool's public record as the last look at the notes found it. Null in a session that does without. */
+  latest(): PublicRecord | null;
+  /** Why `latest` is older than the last look at the notes. Null when it is not. */
+  missed(): unknown;
 }
 
 /**
@@ -302,51 +311,46 @@ export async function registerKeystore(pool: Pool): Promise<void> {
   }
 }
 
-export interface SessionOptions {
-  address: Address;
-  keys: ProtocolKeys;
-  chain: Chain;
-  rpcUrl: string;
+export interface PoolOptions {
+  account: LocalAccount;
+  /** Reads through `ways`. */
+  client: PublicClient;
+  ways: Ways;
   send: Send;
   circuits: Parameters<PoolSessionBuilder["withCircuitArtifacts"]>[0];
   services?: Services;
   /**
-   * For taking deposits back in public when the relayer or the public index is
-   * down or wrong. The relayer is not asked, and the notes are read from the
-   * chain itself, which takes minutes and needs a node that serves old logs.
+   * For taking deposits back in public when the public index is down or wrong.
+   * One that is wrong looks just like one that is right, so it is not asked at
+   * all, nor is the relayer. `client` has to know the pool's past: see history.ts.
    */
   exitOnly?: boolean;
 }
 
-export async function createSession(o: SessionOptions): Promise<Pool> {
-  const services = o.services ?? LIVE;
-  const details = o.exitOnly ? null : await fetchRelayerDetails(services);
+/** Opens this wallet's account in the pool, registered or not. */
+export async function openPool({ account, client, ways, send, circuits, services = LIVE, exitOnly }: PoolOptions): Promise<Pool> {
+  const { address } = account;
+  ways.home(address);
+  const keys = await openKeys(account, await readRegistration(client, address));
+  // Only what the relayer pays out needs its answer.
+  const details = exitOnly ? null : await fetchRelayerDetails(services).catch(() => null);
   if (details) assertKnownContracts(details);
-  // An index that is wrong looks just like one that is right, so its notes are not used on the way home.
-  let record = await fetchPublicRecord(services).catch((e) => {
-    if (o.exitOnly) return null;
-    throw e;
-  });
+  const record = exitOnly ? null : await fetchPublicRecord(services);
 
-  const rpc = chainReader(o.rpcUrl);
-  const wallet = sdkWallet(o.address, o.send);
-  const accounts = (seed?: NonNullable<typeof record>["keystoreLeaves"]) => createEvmKeystoreInteractor({ rpcInteractor: rpc, contractAddress: POOL.keystore, deploymentBlock: KEYSTORE_START_BLOCK }, { seed: seed as never });
-  let keystore = accounts(record?.keystoreLeaves);
-  let known = await knownAccounts(keystore);
-  if (!known && record && o.exitOnly) {
-    record = null;
-    keystore = accounts();
-    known = await knownAccounts(keystore);
-  }
-  if (!known) throw new Error("The pool's list of accounts could not be read in full. Nothing was moved. Try again in a minute.");
+  let index: SidedIndex | null = null;
+  const unread = new Map<bigint, unknown>();
+  const rpc = chainReader(client, (note) => index?.made(note), unread);
+  const keystore = createEvmKeystoreInteractor({ rpcInteractor: rpc, contractAddress: POOL.keystore, deploymentBlock: KEYSTORE_START_BLOCK }, { seed: record?.keystoreLeaves as never });
+  if (!(await knownAccounts(keystore))) throw new Error("The pool's list of accounts could not be read in full. Nothing was moved. Try again in a minute.");
 
+  index = record && new SidedIndex(services, rpc, ways, record);
   const relayer: RelayerInfo = { url: services.relayer, name: "0xbow", status: "active", chainId: CHAIN_ID, chainType: "evm", address: RELAYER_ADDRESS, processorAddress: POOL.relay };
   const builder = PoolSessionBuilder.fromConfig({
     chainId: CHAIN_ID,
-    rpcUrl: o.rpcUrl,
-    ownerAddress: o.address,
-    protocolKeys: o.keys,
-    ...(record && !o.exitOnly && { aspUrl: services.asp }),
+    // Asked for, but never used: every read goes through the interactor below.
+    rpcUrl: "https://bsc-dataseed.bnbchain.org",
+    ownerAddress: address,
+    protocolKeys: keys,
     aspPublicKey: ASP_PUBLIC_KEY,
     deployment: {
       poolAddress: POOL.poolVault,
@@ -361,21 +365,27 @@ export async function createSession(o: SessionOptions): Promise<Pool> {
     keystoreLeafCacheSeed: keystore.exportLeafCache() as never,
     persistentStorage: { type: "memory" },
   });
-  const hands = new Hands({ relayers: [relayer], httpClient: new HTTPClient(), addressSchema: AddressSchema });
   builder
     .withRpcInteractor(rpc)
-    .withWalletInteractor(wallet as never)
+    .withWalletInteractor(sdkWallet(address, send) as never)
     .withYieldDeployments([{ ppRouter: PP_USDT_ROUTER, zap: PP_USDT_ZAP, ppUSDC: PP_USDT, ppUSDCDecimals: 18, underlying: USDT, underlyingDecimals: 18, underlyingSymbol: "USDT" }])
-    .withCircuitArtifacts(o.circuits)
-    .withRelayerInteractor(hands)
-    .withSwapQuoteProvider(swapQuotes)
-    .withSwapAndDepositQuoteProvider(sharedName);
+    .withCircuitArtifacts(circuits)
+    .withRelayerInteractor(new RelayerInteractor({ relayers: [relayer], httpClient: new HTTPClient(), addressSchema: AddressSchema }))
+    .withAspDataProvider((index ?? noIndex) as never);
   if (details) builder.withRelayerDetails(details);
-  if (!record || o.exitOnly) builder.withAspDataProvider(noIndex as never);
   const session = (await builder.create()) as EvmPoolSession;
   const poseidon = await PoseidonHashService.create();
-  insides.set(session, { hands, nullifierOf: (commitment) => BigInt(poseidon.hash([o.keys.privateNullifyingKey, commitment])) });
+  const latest = () => index?.latest ?? null;
+  const nullifierOf = (commitment: Hex) => BigInt(poseidon.hash([keys.privateNullifyingKey, commitment]));
+  insides.set(session, { nullifierOf, latest });
+  corrected(session, {
+    unread,
+    takenOut: () => latest()?.ragequits.map((r) => r.commitment) ?? [],
+    nullifierOf,
+    // A public exit shows this number next to the refill wallet's address.
+    spentAt: (n) => (ways.home(n), client.readContract({ address: POOL.poolVault, abi: spentAbi, functionName: "spentNullifiers", args: [n] })),
+  });
   // The first scan starts at the pool's first block, not at the chain's.
   await answered(session.discoverNotes({ fromBlock: numberToHex(POOL_START_BLOCK) }));
-  return { session, relayer: details && relayer, deposits: record?.deposits ?? null, address: o.address, keys: o.keys, chain: o.chain, send: o.send, keystore };
+  return { session, relayer: details && relayer, address, keys, chain: client, send, keystore, latest, missed: () => index?.missed ?? null };
 }

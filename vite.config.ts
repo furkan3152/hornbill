@@ -8,7 +8,7 @@ function api(): Plugin {
   const serve = (use: Connect.Server) => {
     Object.assign(process.env, loadEnv("", import.meta.dirname, ""), { ...process.env });
     use.use("/api", async (req, res) => {
-      const name = /^\/(rpc|courier)$/.exec(req.url ?? "")?.[1];
+      const name = /^\/(rpc|links|payouts)$/.exec(req.url ?? "")?.[1];
       if (!name) return void res.writeHead(404).end();
       let body = "";
       for await (const c of req) body += c;
@@ -22,9 +22,10 @@ function api(): Plugin {
   return { name: "api", configureServer: (s) => serve(s.middlewares), configurePreviewServer: (s) => serve(s.middlewares) };
 }
 
-/** The fork test adds its own service. */
+/** The fork test puts services of its own in the place of the real ones. */
 const headers = { ...HEADERS };
-if (process.env.VITE_ASP_URL) headers["Content-Security-Policy"] = headers["Content-Security-Policy"]!.replace("connect-src", `connect-src ${new URL(process.env.VITE_ASP_URL).origin}`);
+const own = [process.env.VITE_ASP_URL, ...(process.env.VITE_PUBLIC_NODES?.split(",") ?? [])].flatMap((u) => (u ? new URL(u).origin : []));
+headers["Content-Security-Policy"] = headers["Content-Security-Policy"]!.replace("connect-src", ["connect-src", ...new Set(own)].join(" "));
 
 export default defineConfig({
   preview: { headers },

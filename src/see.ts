@@ -1,0 +1,54 @@
+/**
+ * One step back from a wallet, the way anybody takes it in a block explorer: who
+ * filled it, and what lies there now. Our own server is asked, about public data.
+ */
+import { type Address, type Hex, type PublicClient, createPublicClient, erc20Abi, http, isAddress } from "viem";
+import { bsc } from "viem/chains";
+import { POOL, PP_USDT_ROUTER, USDC, USDT } from "./core/config.ts";
+import { COMPANY, isPersonal } from "./core/pocket.ts";
+
+export interface Filled {
+  from: Address;
+  coin: "USDT" | "USDC" | "BNB";
+  value: bigint;
+  /** Seconds. */
+  time: number;
+  hash: Hex;
+  kind: "wallet" | "company" | "contract" | "pool";
+  /** What lies there now: USDT and USDC together, and BNB. */
+  dollars: bigint;
+  bnb: bigint;
+  /** Transactions it has made. */
+  made: number;
+}
+type Reader = Pick<PublicClient, "readContract" | "getBalance" | "getTransactionCount" | "getCode" | "getTransaction">;
+
+const PAYS_OUT = [...Object.values(POOL), PP_USDT_ROUTER].map((a) => a.toLowerCase());
+const COINS: unknown[] = ["USDT", "USDC", "BNB"];
+const unread = () => new Error("The history of this address could not be read. Try again in a minute.");
+
+const ours = (): Reader => createPublicClient({ chain: bsc, transport: http(`${location.origin}/api/rpc`), batch: { multicall: true } });
+async function askLinks(of: Address): Promise<{ last?: unknown; complete?: unknown }> {
+  const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }) });
+  if (!res.ok) throw unread();
+  return res.json();
+}
+
+/** The newest first, each wallet once. `complete`: nothing older was left out. */
+export async function oneStepBack(of: Address, chain: Reader = ours(), ask = askLinks): Promise<{ filled: Filled[]; complete: boolean }> {
+  const { last, complete } = await ask(of);
+  if (!Array.isArray(last)) throw unread();
+  const filled = await Promise.all(
+    last.map(async (l): Promise<Filled> => {
+      const { from, coin, value, time, hash } = l as Record<string, unknown>;
+      if (typeof from !== "string" || !isAddress(from, { strict: false }) || !COINS.includes(coin) || !/^\d{1,78}$/.test(String(value)) || !((time as number) > 0) || !/^0x[0-9a-f]{64}$/i.test(String(hash))) throw unread();
+      const holds = (token: Address) => chain.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [from] });
+      const [usdt, usdc, bnb, made, code] = await Promise.all([holds(USDT), holds(USDC), chain.getBalance({ address: from }), chain.getTransactionCount({ address: from }), chain.getCode({ address: from })]);
+      // The pool's USDT comes out of Aave's contract, as anybody's does who lends there. The contract that was called tells them apart.
+      const called = isPersonal(code) ? null : (await chain.getTransaction({ hash: hash as Hex })).to?.toLowerCase();
+      const kind = called && PAYS_OUT.includes(called) ? "pool" : !isPersonal(code) ? "contract" : made >= COMPANY ? "company" : "wallet";
+      return { from, coin: coin as Filled["coin"], value: BigInt(value as string), time: time as number, hash: hash as Hex, kind, dollars: usdt + usdc, bnb, made };
+    }),
+  );
+  return { filled, complete: complete === true };
+}
