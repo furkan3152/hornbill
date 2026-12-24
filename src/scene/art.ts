@@ -224,6 +224,10 @@ export const PEOPLE: Pal[] = [PERSON, { ...PERSON, c: "#5a7fa8", C: "#3d5877", h
 
 /** A small notebook-tick that floats over a watcher who has seen something. */
 export const SEEN = [".yy.", ".yy.", ".yy.", "....", ".yy."];
+/** And one who has lost the trail. */
+export const UNSURE = ["yyy.", "..yy", ".yy.", "....", ".yy."];
+/** What a hornbill brings home. */
+export const FIG = [".oo..", "oyyo.", "oyyo.", ".oo.."];
 
 // ---------- still objects ----------
 
@@ -274,22 +278,18 @@ export function oldTree(c: Ctx, x: number, top: number, ground: number, half: nu
   for (let i = 0; i < half * 2; i++) if (hash(i, 91) < 0.6) R(c, i & 1 ? P.leaf : P.grassD, x - half + i, ground - 3 - Math.round(hash(i, 92) * 8), 1, 2 + Math.round(hash(i, 93) * 3));
 }
 
-export type Nest = "bare" | "open" | "full";
 export const HOLLOW = { w: 17, h: 23 };
-/** The hollow, centred on (x, y): bare, walled with mud, or walled with someone in it. */
-export function hollow(c: Ctx, x: number, y: number, nest: Nest, tint: readonly [number, number, number] = [1, 1, 1]) {
-  const T = { mud: lit(P.mud, tint), mudL: lit(P.mudL, tint), barkL: lit(P.barkL, tint), barkD: lit(P.barkD, tint) };
+/** The hollow, centred on (x, y), walled up with mud but for one slit. */
+export function hollow(c: Ctx, x: number, y: number) {
   const rx = HOLLOW.w / 2;
   const ry = HOLLOW.h / 2;
   for (let dy = -12; dy <= 12; dy++)
     for (let dx = -10; dx <= 10; dx++) {
       const d = (dx / rx) ** 2 + (dy / ry) ** 2;
       if (d > 1.45) continue;
-      if (d > 1) R(c, dy < 0 && dx < 3 ? T.mudL : dx < 0 ? T.barkL : T.barkD, x + dx, y + dy);
-      else if (nest === "bare") R(c, d > 0.7 && dy < 0 ? T.barkD : P.ink, x + dx, y + dy);
-      else R(c, hash(dx, dy) < 0.16 ? T.barkL : dz(x + dx, y + dy, 5 - dx - dy) ? T.mudL : T.mud, x + dx, y + dy);
+      if (d > 1) R(c, dy < 0 && dx < 3 ? P.mudL : dx < 0 ? P.barkL : P.barkD, x + dx, y + dy);
+      else R(c, hash(dx, dy) < 0.16 ? P.barkL : dz(x + dx, y + dy, 5 - dx - dy) ? P.mudL : P.mud, x + dx, y + dy);
     }
-  if (nest === "bare") return;
   R(c, P.ink, x - 1, y - 7, 3, 14);
   R(c, P.ink, x, y - 8, 1, 16);
 }

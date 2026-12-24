@@ -1,39 +1,77 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { type Address, type Hex, formatEther, formatUnits, isAddress } from "viem";
-import { Unconfirmed } from "../core/flows.ts";
-import { readable } from "../wallet.ts";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { encode } from "uqr";
+import { type Address, type Hex, formatEther } from "viem";
+import type { Job, View } from "../core/keeper.ts";
+import { Unconfirmed } from "../core/tx.ts";
+import { readable } from "../readable.ts";
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const amount = (wei: bigint, digits = 2) => Number(formatEther(wei)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-/** Any token, to about six figures: 0.000512 BTC and 12.3456 SGOVon are both readable. Rounded down. */
-export function tokens(n: bigint, decimals: number) {
-  const v = formatUnits(n, decimals);
-  const [whole, part = ""] = v.split(".");
-  const lead = whole !== "0" ? Math.max(2, 6 - whole!.length) : (/^0*/.exec(part)![0].length + 4);
-  const cut = part.slice(0, Math.min(lead, 8)).replace(/0+$/, "");
-  return `${BigInt(whole!).toLocaleString("en-US")}${cut ? `.${cut}` : ""}`;
+/** What is safe to promise: rounded down to the cent. */
+export const cents = (wei: bigint) => amount((wei / 10n ** 16n) * 10n ** 16n);
+export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const CENT = 10n ** 16n;
+/** What lies in the refill wallet itself, in USDT. Shares of the pool are left there when somebody's way out was interrupted. */
+export const outside = (v: View) => (v.loose ? v.loose.usdt + (v.loose.shares * (v.rate ?? 0n)) / 10n ** 18n : 0n);
+/** What the refill wallet is doing right now. */
+export const SAYS: Record<Job["step"], string> = {
+  open: "Opening the pool",
+  read: "Reading the pool’s whole past from BNB Chain. This can take a few minutes",
+  register: "Signing your refill wallet up with the pool",
+  check: "Checking that your small wallet is tied to nothing of yours",
+  quote: "Asking the relayer for its fee",
+  prove: "Working out the proof on your device",
+  proof: "Working out the proof on your device",
+  send: "Handing it to the relayer",
+  wait: "Waiting for BNB Chain",
+  allow: "Letting the pool’s contract take it",
+  deposit: "Paying it in",
+  leave: "Taking it out of the pool",
+  redeem: "Turning it back into USDT",
+  pay: "Sending it",
+};
+/** "just now", "3 days ago" and "in 4 days", from seconds. */
+export function when(at: number, now = Date.now() / 1000) {
+  const d = at - now;
+  if (Math.abs(d) < 60) return "just now";
+  const [n, unit] = Math.abs(d) < 5_400 ? [d / 60, "minute" as const] : Math.abs(d) < 129_600 ? [d / 3_600, "hour" as const] : [d / 86_400, "day" as const];
+  return new Intl.RelativeTimeFormat("en", { numeric: "always" }).format(d > 0 ? Math.ceil(n) : Math.round(n), unit);
 }
-export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-/** Rounded up to the next cent, for amounts someone has to have. */
-export const atLeast = (wei: bigint) => amount(((wei + 10n ** 16n - 1n) / 10n ** 16n) * 10n ** 16n);
-
-/** Mixed-case addresses carry a checksum, so a typo shows. */
-export function parseAddress(text: string): Address {
-  const a = text.trim();
-  if (!isAddress(a, { strict: false })) throw new Error("That is not a wallet address. It starts with 0x and has 42 characters.");
-  if (/[a-f]/.test(a.slice(2)) && /[A-F]/.test(a.slice(2)) && !isAddress(a)) throw new Error("There is a typo in that address. Copy it again.");
-  return a;
-}
-
-/** The name, with the T-bill in it. */
 export const Name = () => (
   <>
     Horn<span className="bill">bill</span>
   </>
 );
 
-/** A panel over the forest: from the side on a wide screen, from below on a phone. It stays open while something runs. */
+/** One step on the way: it lies over the sky, so the forest below stays in sight and answers. */
+export function Panel({ title, step, onClose, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; onClose?: () => void; children: ReactNode }) {
+  const el = useRef<HTMLElement>(null);
+  const id = useId();
+  useEffect(() => el.current?.focus(), [step]);
+  return (
+    <section className="panel" ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
+      <div className="sheet-head">
+        <h2 id={id}>{title}</h2>
+        {onClose && <button className="close" aria-label="Close" onClick={onClose}>×</button>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Puts something on the clipboard and says so for a moment. */
+export function Copy({ text, children }: { text: string; children: ReactNode }) {
+  const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(null), 2500);
+    return () => clearTimeout(t);
+  }, [done]);
+  return <button type="button" className="plain" onClick={() => void navigator.clipboard.writeText(text).then(() => setDone("Copied"), () => setDone("Could not copy"))}><span aria-live="polite">{done ?? children}</span></button>;
+}
+
+/** A panel from the side on a wide screen, from below on a phone. It stays open while something runs. */
 export function Sheet({ title, onClose, busy = false, className = "", children }: { title: string; className?: string; onClose: () => void; busy?: boolean; children: ReactNode }) {
   const el = useRef<HTMLDialogElement>(null);
   const gone = useRef(false);
@@ -81,32 +119,15 @@ export function Sheet({ title, onClose, busy = false, className = "", children }
 export function TxLink({ hash, children }: { hash: Hex; children: ReactNode }) {
   return <a href={`https://bscscan.com/tx/${hash}`} target="_blank" rel="noreferrer">{children}</a>;
 }
-export function AddressLink({ address, children }: { address: Address; children?: ReactNode }) {
-  return <a href={`https://bscscan.com/address/${address}`} target="_blank" rel="noreferrer">{children ?? short(address)}</a>;
-}
 
 /** A whole address, wrapped, for when every character counts. */
 export const Whole = ({ address }: { address: Address }) => <span className="whole">{address.match(/.{1,6}/g)!.map((g, i) => <span key={i}>{g}</span>)}</span>;
 
-/** When the content of a sheet changes, reading starts at its top again. */
-export function useStep(step: unknown) {
-  const last = useRef(step);
-  useEffect(() => {
-    if (last.current === step) return;
-    last.current = step;
-    document.querySelector<HTMLElement>("dialog[open] h2")?.focus();
-  }, [step]);
-}
-
-/** One choice from a short list, in one line. */
-export function Select<T extends string>({ label, options, value, onChange, disabled }: { label: string; options: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void; disabled?: boolean }) {
-  return (
-    <label className="pick"><span>{label}</span>
-      <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    </label>
-  );
+/** An address for the camera of a phone, where the wallet app often is. */
+export function Code({ address }: { address: Address }) {
+  const { size, data } = useMemo(() => encode(address, { ecc: "M", border: 0 }), [address]);
+  const dots = data.map((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : "")).join("")).join("");
+  return <svg className="code" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="The address as a code for your phone’s camera"><path d={dots} /></svg>;
 }
 
 /** A row of choices that look like buttons. */
@@ -123,19 +144,6 @@ export function Choices<T extends string | number>({ legend, name, options, valu
         ))}
       </div>
     </fieldset>
-  );
-}
-
-/** Lets the screen show the message before a second of hashing blocks it. */
-export const paint = () => new Promise((r) => setTimeout(r, 50));
-export type Act = Pick<ReturnType<typeof useAction>, "busy" | "run">;
-
-/** What is about to happen, line by line, before anything is signed. */
-export function Review({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) {
-  return (
-    <dl className="rows review">
-      {rows.map(([name, v]) => <div key={name}><dt>{name}</dt><dd>{v}</dd></div>)}
-    </dl>
   );
 }
 

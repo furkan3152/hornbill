@@ -1,58 +1,50 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
-import { isOpen } from "../core/config.ts";
+import { type RefObject, useState } from "react";
 import type { Scene, SceneState } from "../scene/scene.ts";
+import { Panel } from "./bits.tsx";
 
 /** The product told as five pictures. It moves the scene only; nothing here touches a wallet. */
 export const storyScene = (page: number, flock: number | null): SceneState => ({
-  flock: page >= 2 || flock === null ? flock : Math.max(0, flock - 12),
-  mine: page === 1 || page === 2 ? 1 : 0,
-  home: page === 0,
-  nest: page >= 3 ? "full" : "bare",
-  mist: page === 0 ? 1 : page === 1 ? 2 : 3,
+  flock,
+  after: page >= 3 ? 6 : 0,
+  mine: page >= 2,
+  home: true,
+  figs: page === 1 ? 1 : page === 4 ? 2 : 0,
+  trail: page === 1 ? "nest" : page === 4 ? "pool" : null,
+  mist: page < 2 ? 2 : 3,
 });
+const FLIGHTS = { 1: "straight", 2: "in", 4: "refill" } as const;
 
-const pages = (others: string) => [
-  ["Your wallet is open to everyone", "Say you paid someone once. They now know your address, so they can look up what you own today and every time you add to it. The two people watching from the tower are anyone with a browser."],
-  ["Your USDT joins a shared pool", `The pool is Privacy Pools. ${others} Everyone sees that you put money in, how much and when. From here on the chain does not show which money in the pool is yours.`],
-  ["It waits, and earns", "0xbow, the company behind the pool, checks every deposit against sanctions and blocklists. That can take up to 7 days, and you earn interest meanwhile. The more people join, the harder you are to pick out. A refused deposit can always be taken back, in public."],
-  ["Someone in the pool buys", "One transaction takes USDT from the pool, buys the asset you chose and sends it to a new address. Everyone sees the purchase. The chain does not say who made it. With few people in the pool, amount and time can still give you away."],
-  ["Your savings sit in a separate vault", "It holds a token that follows US Treasury bills, gold, Bitcoin or BNB. It opens with its own key, which has nothing to do with your wallet. Someone who knows your wallet no longer finds your savings there."],
+const PAGES = [
+  ["You pay from a small wallet", "Your savings stay in a big one, walled up in the old tree. Whoever you pay sees the small one only. That is a good habit, and many people have it."],
+  ["Then it runs empty", "You refill it from the big one, and that payment stays on the chain for good. The two on the tower are anyone you ever paid: they look one step back and stand in front of your savings."],
+  ["Hornbill takes the way through the crowd", "The money goes into Privacy Pools first, a shared pool that the company 0xbow screens. Everyone sees it go in. Inside, it sits among the money of other people."],
+  ["Now you wait a few days", "Whoever pays out right after putting money in is easy to guess. So you wait until other people have come in after you. The page counts the ones who could have sent your refill, and warns you while there are too few."],
+  ["The pool refills your small wallet", "Whoever looks one step back now finds the pool, and the chain does not say whose money it was. Time and amount can still give hints. That is why the page counts, and why you wait."],
 ] as const;
 
-export function Story({ flock, scene, onPage, onStart, onClose }: { flock: number | null; scene: RefObject<Scene | null>; onPage: (n: number) => void; onStart: () => void; onClose: () => void }) {
+export function Story({ scene, onPage, onTry, onClose }: { scene: RefObject<Scene | null>; onPage: (n: number) => void; onTry: () => void; onClose: () => void }) {
   const [page, setPage] = useState(0);
   const [flying, setFlying] = useState(false);
-  const all = pages(flock === null ? "Other people already use it." : `${flock} wallets have put in USDT before.`);
-  const panel = useRef<HTMLElement>(null);
-  useEffect(() => panel.current?.focus(), []);
   const go = async (n: number) => {
     if (flying) return;
     setPage(n);
-    const flight = n > page ? (n === 1 ? "in" : n === 3 ? "nest" : null) : null;
-    if (flight) {
-      setFlying(true);
-      if (n === 3) onPage(2.5);
-      await scene.current?.fly(flight);
-      setFlying(false);
-    }
     onPage(n);
+    const flight = n > page && FLIGHTS[n as keyof typeof FLIGHTS];
+    if (n === 3 && n > page) scene.current?.turn();
+    if (!flight) return;
+    setFlying(true);
+    await scene.current?.fly(flight);
+    setFlying(false);
   };
   return (
-    <section className="story" aria-label="How it works" ref={panel} tabIndex={-1} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-      <div className="pages" aria-live="polite">
-        {all.map(([title, text], i) => (
-          <div key={i} className={i === page ? "on" : ""}>
-            <h2>{title}</h2>
-            <p>{text}</p>
-          </div>
-        ))}
-      </div>
-      <div className="story-nav">
+    <Panel title={PAGES[page]![0]} step="story" onClose={onClose}>
+      {/* All pages share one cell, so the panel keeps its height. */}
+      <div className="pages" aria-live="polite">{PAGES.map(([title, text], i) => <p key={title} className={i === page ? "on" : ""}>{text}</p>)}</div>
+      <div className="row">
         <button className="plain" onClick={() => (page === 0 ? onClose() : void go(page - 1))} aria-disabled={flying}>{page === 0 ? "Close" : "Back"}</button>
-        <span className="dots" role="img" aria-label={`${page + 1} of ${all.length}`}>{all.map((_, i) => <i key={i} className={i === page ? "on" : ""} />)}</span>
-        {page < all.length - 1 ? <button className="go" onClick={() => void go(page + 1)} aria-disabled={flying}>Next</button> : isOpen() ? <button className="go" onClick={onStart}>Start saving</button> : <a className="go" href="/demo.mp4" target="_blank" rel="noreferrer">Watch the app</a>}
+        <span className="dots" role="img" aria-label={`${page + 1} of ${PAGES.length}`}>{PAGES.map((p, i) => <i key={p[0]} className={i === page ? "on" : ""} />)}</span>
+        {page < PAGES.length - 1 ? <button className="go" onClick={() => void go(page + 1)} aria-disabled={flying}>Next</button> : <button className="go" onClick={onTry}>Try it with play money</button>}
       </div>
-      <button className="close" aria-label="Close" onClick={onClose}>×</button>
-    </section>
+    </Panel>
   );
 }
