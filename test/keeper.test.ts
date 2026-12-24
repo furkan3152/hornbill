@@ -29,6 +29,9 @@ const HASH = toHex(77, { size: 32 });
 const NOTE = toHex(7, { size: 32 });
 const e = (n: number) => parseEther(String(n));
 const SILENT = new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
+/** The pool's relayer, through our own server and asked straight. */
+const THROUGH_US = { url: "http://ours/relayer" };
+const STRAIGHT = { url: "http://relayer" };
 
 let kept: Kept | null;
 /** What happens between the page's reading and the arrival of its answer. */
@@ -60,8 +63,12 @@ let sent: { to: string; data?: string; value?: string | bigint }[];
 let receipts: Record<Hex, "success" | "reverted">;
 let nonce: number;
 let opened: { exitOnly?: boolean }[];
-/** Who does not answer. */
-let down: "relayer" | "index" | null;
+/** Who does not answer. "ours": only our own server does not reach the relayer. */
+let down: "relayer" | "ours" | "index" | null;
+/** How often the relayer was asked straight. It sees the IP address then. */
+let straight: number;
+/** The account is opened without the pool's lists, as scripts/recover.ts does until somebody wants a payment in private. */
+let onlyOut: boolean;
 /** What stands on the chain does not lead to this account's payments. */
 let sealed: boolean;
 /** The last look got no new list from the index. */
@@ -121,7 +128,8 @@ function tools(): Tools {
     open: async (_, o = {}) => {
       opened.push(o);
       if (down === "index" && !o.exitOnly) throw SILENT;
-      return { session, relayer: down || o.exitOnly ? null : {}, address: D, chain: client, keys: { viewingPublicKey: "0x99" }, sealed, latest: () => record, screening: () => (o.exitOnly ? null : lists), missed: () => missed } as never;
+      const pays = !o.exitOnly && !onlyOut;
+      return { session, relayer: pays && !down ? THROUGH_US : null, home: pays ? async () => (straight++, down === "relayer" ? null : STRAIGHT) : null, address: D, chain: client, keys: { viewingPublicKey: "0x99" }, sealed, latest: () => record, screening: () => (o.exitOnly ? null : lists), missed: () => missed } as never;
     },
     send: () => async (tx, onSent) => (sent.push(tx), onSent?.(HASH, nonce), HASH),
     pause: async () => {},
@@ -138,7 +146,7 @@ beforeEach(() => {
   [usdt, bnb, shares, registered, nonce, down, missed] = [0n, 0n, 0n, false, 3, null, null];
   [notes, sent, opened, incoming, asked] = [[], [], [], [], []];
   [partners, receipts, marks] = [{}, {}, { home: [], away: [], open: false }];
-  [near, looked, mute, counting, lists, sealed, meanwhile, listed] = [0, [], false, null, null, true, null, 0];
+  [near, looked, mute, counting, lists, sealed, meanwhile, listed, straight, onlyOut] = [0, [], false, null, null, true, null, 0, 0, false];
   record = { toBlock: 1n, stateLeaves: {} as never, keystoreLeaves: {} as never, deposits: [], ragequits: [], spends: [] };
   vi.clearAllMocks();
   vi.mocked(pools.registerKeystore).mockImplementation(async () => void (registered = true));
@@ -334,7 +342,8 @@ const ready = async (o: Partial<Kept> = {}) => {
 it("pays a refill to the small wallet, with BNB when it has none", async () => {
   await ready();
   expect(await k.refill(20)).toBe(true);
-  expect(vi.mocked(spend.payOut).mock.calls[0]![0]).toMatchObject({ to: SMALL, usdt: e(20), gas: true, repeats: undefined });
+  expect(vi.mocked(spend.payOut).mock.calls[0]![0]).toMatchObject({ to: SMALL, usdt: e(20), gas: true, repeats: undefined, relayer: THROUGH_US });
+  expect(straight).toBe(0);
   expect(marks.away).toEqual(expect.arrayContaining([SMALL, toHex(8, { size: 32 })]));
   expect(marks.home).not.toContain(SMALL);
   expect(kept!.attempt).toBeUndefined();
@@ -424,6 +433,25 @@ it("an open payment is only ever tried again as it was, and never after it has g
   }
 });
 
+it("waits for nothing after a payment that was turned away: any other may go next, home as well, with the same note", async () => {
+  vi.mocked(spend.settleAttempt).mockResolvedValue("unspent");
+  await ready();
+  const attempt = { to: SMALL, usdt: String(e(20)), shares: "1", input: NOTE, at: 1, outputs: [HASH], turnedAway: true as const };
+  const refuse: typeof spend.payOut = async ({ save }) => {
+    await save(attempt);
+    throw new Error("The payment was turned away, so nothing was sent.");
+  };
+  vi.mocked(spend.payOut).mockImplementationOnce(refuse);
+  expect(await k.refill(20)).toBe(false);
+  expect(k.view()).toMatchObject({ open: null, trouble: "The payment was turned away, so nothing was sent." });
+  await ready({ attempt });
+  expect(k.view().open).toBeNull();
+  expect(await k.home(BIG, 50), k.view().trouble ?? "").toBe(true);
+  expect(vi.mocked(spend.payOut).mock.calls.at(-1)![0]).toMatchObject({ to: BIG, repeats: attempt, relayer: STRAIGHT });
+  await ready({ attempt });
+  expect(await k.forget()).toBe(true);
+});
+
 const CHANGE = toHex(8, { size: 32 });
 const paidTo = (to: Address, time = 1): spend.Payment => ({ to, usdt: e(20), shares: e(20.1), time, hash: HASH });
 
@@ -442,11 +470,41 @@ it("brings money home in private to any other wallet, but not to a small one", a
     return { state: "done", txHash: HASH, received: usdt };
   });
   expect(await k.home(BIG, 50)).toBe(true);
-  expect(vi.mocked(spend.payOut).mock.calls[0]![0]).toMatchObject({ to: BIG, usdt: e(50), gas: false, home: true });
+  expect(vi.mocked(spend.payOut).mock.calls[0]![0]).toMatchObject({ to: BIG, usdt: e(50), gas: false, home: true, relayer: STRAIGHT });
   // All of it belongs to the big wallet's side, which Hornbill's server never hears of: the address, the change, the transaction and the exact sums.
   expect(marks.home).toEqual(expect.arrayContaining([BIG, CHANGE, HASH]));
   for (const m of [BIG, CHANGE, HASH]) expect(marks.away).not.toContain(m);
   expect(asked).toBe(1);
+});
+
+it("asks the relayer straight only for a payment home, and only when nothing else stands in its way", async () => {
+  const attempt = { to: BIG, usdt: String(e(50)), shares: "1", input: NOTE, at: 1, outputs: [CHANGE], home: true as const };
+  const state = vi.mocked(spend.settleAttempt);
+  state.mockResolvedValue("open");
+  await ready({ attempt });
+  expect(await k.home(BIG, 50)).toBe(false);
+  expect(k.view().trouble).toContain("still open");
+  expect([opened.length, straight]).toEqual([1, 0]);
+  state.mockResolvedValue("lost");
+  // Its answer from our server is not needed for that.
+  down = "ours";
+  await ready();
+  expect(await k.home(BIG, 50), k.view().trouble ?? "").toBe(true);
+  expect(straight).toBe(1);
+  expect(await k.refill(20)).toBe(false);
+  expect(k.view().trouble).toContain("The relayer did not answer, so nothing was sent.");
+  expect([straight, vi.mocked(spend.payOut).mock.calls.length]).toEqual([1, 1]);
+});
+it("opens the account again for a payment home when it was opened only to take money out in public", async () => {
+  onlyOut = true;
+  await ready();
+  onlyOut = false;
+  expect(await k.home(BIG, 50), k.view().trouble ?? "").toBe(true);
+  expect(opened).toHaveLength(2);
+  expect(vi.mocked(spend.payOut).mock.calls[0]![0].relayer).toEqual(STRAIGHT);
+  // After that it stays open.
+  expect(await k.home(BIG, 20)).toBe(true);
+  expect(opened).toHaveLength(2);
 });
 
 it("a payment home that is still open stays on the big wallet's side after a reload", async () => {

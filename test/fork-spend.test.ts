@@ -4,7 +4,7 @@
  * never becomes a second payment.
  */
 import { formatEther, parseEther } from "viem";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { PP_USDT_ROUTER } from "../src/core/config.ts";
 import type { Keeper } from "../src/core/keeper.ts";
 import { mined } from "./support/anvil.ts";
@@ -20,6 +20,8 @@ beforeAll(async () => {
   ({ words } = await w.approved(k, "250"));
 }, 120_000);
 afterAll(() => w?.stop());
+// Our server keeps for a minute what the relayer says about itself. Here every test has a new one, which knows nothing yet.
+beforeEach(() => void vi.resetModules());
 afterEach(() => void ([w.fork.relays, w.fork.lie, w.fork.aside.length] = ["well", null, 0]));
 
 /** A wallet that never did anything, and what it has got so far. */
@@ -29,13 +31,26 @@ const wallet = () => {
 };
 const left = () => k.view().pool!.ready.reduce((s, n) => s + n.shares, 0n);
 
+/** The relayer names another router, on whichever way this path belongs to. */
+const names = (router: string, on: string) => (path: string, said: any) => (path === `${on}/v1/details` ? JSON.parse(JSON.stringify(said).replaceAll(PP_USDT_ROUTER, router).replaceAll(PP_USDT_ROUTER.toLowerCase(), router)) : said);
 it("does not open when the relayer names another router", async () => {
-  w.fork.lie = (path, said) => (path.endsWith("/v1/details") ? JSON.parse(JSON.stringify(said).replaceAll(PP_USDT_ROUTER, THIEF).replaceAll(PP_USDT_ROUTER.toLowerCase(), THIEF)) : said);
+  w.fork.lie = names(THIEF, "/relayer");
   const other = w.browser();
   await other.keep(words);
   await other.look();
   expect(other.view()).toMatchObject({ pool: null, trouble: expect.stringContaining("other contracts") });
 });
+it("sends no money home when the relayer names another router to the browser alone", async () => {
+  const home = wallet();
+  const before = left();
+  w.fork.lie = names(THIEF, "/direct/relayer");
+  expect(await k.home(home.address, 10)).toBe(false);
+  expect(k.view().trouble).toContain("other contracts");
+  expect([await home.got(), left(), k.view().open]).toEqual(["0.000", before, null]);
+  w.fork.lie = null;
+  expect(await k.home(home.address, 10), k.view().trouble ?? "").toBe(true);
+  expect(await home.got()).toBe("10.000");
+}, 60_000);
 
 it("refuses a relayer that takes 20 shares for itself, whether it hides that or not", async () => {
   const fee = parseEther("20");

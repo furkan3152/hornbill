@@ -35,7 +35,7 @@ export class Limiter {
   }
 }
 
-/** One IPv6 customer usually has a whole /64, so that counts as one visitor. */
+/** One IPv6 line usually has a whole /56, so that counts as one visitor. */
 export function visitor(ip: string): string {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
   if (mapped) return mapped;
@@ -45,5 +45,5 @@ export function visitor(ip: string): string {
   const front = head ? head.split(":") : [];
   const back = tail ? tail.split(":") : [];
   const words = tail === undefined ? front : [...front, ...Array<string>(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
-  return `${words.slice(0, 4).map((w) => parseInt(w, 16).toString(16)).join(":")}::/64`;
+  return `${words.slice(0, 4).map((w, i) => (parseInt(w, 16) & (i < 3 ? 0xffff : 0xff00)).toString(16)).join(":")}::/56`;
 }

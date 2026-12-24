@@ -9,7 +9,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { PP_ROUTER_DEPOSIT_ABI, PP_ROUTER_WITHDRAW_ABI } from "@0xbow/privacy-pools-v2-sdk";
-import { decodeFunctionData, formatEther, formatGwei, getAbiItem, numberToHex, parseAbi, parseEther, parseEventLogs, toFunctionSelector } from "viem";
+import { decodeFunctionData, formatEther, formatGwei, getAbiItem, numberToHex, parseAbi, parseEther, parseEventLogs, toEventSelector, toFunctionSelector } from "viem";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { poolAbi } from "../src/core/abi.ts";
 import { KEYSTORE_START_BLOCK, POOL, PP_USDT, PP_USDT_ROUTER } from "../src/core/config.ts";
@@ -22,6 +22,9 @@ import { world } from "./support/world.ts";
 const say = (line: string) => appendFileSync(process.env.SAY ?? "/dev/null", `${line}\n`);
 const LIST = "/ours/payouts ";
 const SPENT = toFunctionSelector("spentNullifiers(uint256)").slice(2);
+const TREE = toEventSelector("LeavesInserted(uint256[],uint256,uint256)");
+/** The first block of each list of the pool's events that our server was asked for. The pool's tree is left out: this page goes on there from where it was. */
+const starts = () => w.fork.heard.ours.filter((q) => q.includes('"eth_getlogs"') && q.includes(POOL.poolVault.toLowerCase()) && !q.includes(TREE)).map((q) => BigInt(JSON.parse(q.slice(q.indexOf("{"))).params[0].fromblock));
 /** Which of these numbers and addresses somebody has heard. */
 const told = (who: keyof typeof w.fork.heard, what: string[], from = 0) => what.filter((x) => w.fork.heard[who].slice(from).some((q) => !q.startsWith(LIST) && q.includes(x)));
 const bare = (x: string | bigint) => (typeof x === "bigint" ? [x.toString(16), x.toString()] : [x.replace(/^0x0*/, "").toLowerCase()]);
@@ -34,6 +37,7 @@ const must = async (k: Keeper, done: Promise<boolean>) => expect(await done, k.v
 it("one plain payment in, refills out, and nobody but this browser is told that they belong together", async () => {
   const { client, fork, usdt } = w;
   const t0 = Date.now();
+  const first = await client.getBlockNumber();
   const at = (what: string) => say(`${((Date.now() - t0) / 1000).toFixed(1)}s ${what}`);
   const big = await w.rich("5000");
   const k = w.browser();
@@ -125,10 +129,15 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   const near = [...deposited, ...[big.address, ...toBig.map((p) => p.hash), ...(await change(toBig))].flatMap(bare)];
   const far = [S, ...toSmall.map((p) => p.hash), ...(await change(toSmall))].flatMap(bare);
   expect([near.length, far.length]).toEqual([10, 7]);
-  // The relayer has to know whom it pays. It hears of the big wallet when money goes home to it, and never of the refill wallet.
-  expect({ ours: told("ours", near), node: told("node", far), asp: told("asp", [...near, ...far]), relayer: told("relayer", deposited) }).toEqual({ ours: [], node: [], asp: [], relayer: [] });
+  // The relayer has to know whom it pays. Our server names the small wallet to it, this browser the big one, and nobody the refill wallet.
+  expect({ ours: told("ours", near), node: told("node", far), asp: told("asp", [...near, ...far]), relayer: told("relayer", near), direct: told("direct", [...deposited, ...far]) }).toEqual({ ours: [], node: [], asp: [], relayer: [], direct: [] });
+  // Nor does the start of a question say in which block something of this person's happened. Whoever looks there finds the refill wallet or the big one.
+  expect(starts().length).toBeGreaterThan(20);
+  expect(starts().filter((n) => n >= first)).toEqual([]);
   // And the lists above are not empty for want of asking.
-  expect([told("node", bare(D)), told("node", bare(toBig[0]!.hash)), told("ours", bare(S)), told("relayer", bare(S))].flat()).toHaveLength(4);
+  expect([told("node", bare(D)), told("node", bare(toBig[0]!.hash)), told("ours", bare(S)), told("relayer", bare(S)), told("direct", bare(big.address))].flat()).toHaveLength(5);
+  // That one payment home is all that 0xbow hears from the browser itself, and so with its IP address.
+  expect(fork.heard.direct.map((q) => q.split(" ")[0])).toEqual(["/direct/relayer/v1/details", "/direct/relayer/v1/quote/evm/56/receive", "/direct/relayer/v1/relay/evm/56/withdrawal"]);
   // Hornbill's server was asked who got the payments, but always for everybody's and never for one of them.
   const everybody = (await fetchPublicRecord(fork.services)).spends.filter((s) => s.asset === PP_USDT.toLowerCase()).map((s) => s.hash);
   const lists = fork.heard.ours.filter((q) => q.startsWith(LIST)).map((q) => JSON.parse(q.slice(LIST.length)).hashes as string[]);
@@ -142,6 +151,8 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
 
   // The rest in public, while the index and the relayer are both down: the words and the chain are enough.
   fork.down = "both";
+  // Our server still has the index's last answer for a few seconds.
+  await fork.settle();
   const last = w.browser();
   await last.keep(words);
   await last.look();
@@ -150,6 +161,8 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   fork.down = null;
   at("the rest out in public");
   expect(last.view().loose!.usdt).toBeGreaterThan(parseEther("54.7"));
+  // Our server says for five seconds more that the index does not answer.
+  await new Promise((r) => setTimeout(r, 5_000));
   await last.look();
   expect(last.view()).toMatchObject({ pool: { ready: [], waiting: [], refused: [] }, trouble: null });
   // Not to an address that the pool has paid: nobody has told this device that it is the small wallet.

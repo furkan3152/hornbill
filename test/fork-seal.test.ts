@@ -34,7 +34,7 @@ vi.spyOn(CryptoService.prototype, "generateEphemeralKeyPair").mockImplementation
   return pair;
 });
 
-/** A refill wallet as the pool's docs make it: keys out of the wallet's signature, and the viewing key published. */
+/** A refill wallet as the pool's docs make it: keys out of the wallet's signature, and the viewing key published. Its app asks 0xbow itself. */
 async function usual() {
   const { fork } = w;
   const words = makeWords();
@@ -44,7 +44,7 @@ async function usual() {
   await w.payBnb(big, me.address, "0.001");
   const signature = await me.signTypedData(derivationPayload(me.address));
   const account = { ...me, seal: signature };
-  const tools = connect({ ours: fork.ours, nodes: [fork.node], services: fork.services, circuits: localCircuits, store: null as never, pause: async () => {} });
+  const tools = connect({ ours: fork.ours, nodes: [fork.node], services: fork.direct, circuits: localCircuits, store: null as never, pause: async () => {} });
   const pool = await tools.open(account);
   const send = tools.send(account);
   await registerKeystore(pool);

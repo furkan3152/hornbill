@@ -50,10 +50,13 @@ async function sit(places: Places, answers: string[]) {
   for (const list of Object.values(w.fork.heard)) list.length = 0;
   const screen: string[] = [];
   const left = [...answers];
+  const relayer = () => w.fork.heard.direct.filter((q) => q.startsWith("/direct/relayer"));
   const ask = async (question: string, hidden?: boolean) => {
     screen.push(question);
     if (!left.length) throw new Error(`No answer to "${question}" after:\n${screen.join("\n")}`);
     const typed = left.shift()!;
+    // Whatever the person looks at or begins, the relayer hears nothing before the yes to a payment in private.
+    if (left.length > 0) expect(relayer()).toEqual([]);
     if (!hidden) screen.push(`> ${typed}`);
     return typed;
   };
@@ -62,10 +65,11 @@ async function sit(places: Places, answers: string[]) {
   const shown = screen.join("\n");
   note(`${shown}\n(${((Date.now() - t0) / 1000).toFixed(0)} seconds)\n`);
   expect(left, shown).toEqual([]);
-  // The words show nowhere, and the page's server hears nothing. The relayer is asked only by whoever wants it.
+  // The words show nowhere, and Hornbill's server is not asked, so it asks nobody either. The relayer is asked only by whoever wants it.
   expect(shown).not.toContain(answers[0]!.split(" ").slice(0, 2).join(" "));
-  expect(w.fork.heard.ours).toEqual([]);
-  if (!places.relayer) expect(w.fork.heard.relayer).toEqual([]);
+  const { ours, asp, relayer: through } = w.fork.heard;
+  expect([ours, asp, through]).toEqual([[], [], []]);
+  if (!places.relayer) expect(relayer()).toEqual([]);
   return shown;
 }
 
@@ -104,7 +108,7 @@ it("gets everything out with free nodes while the relayer and the page are gone"
   const others = await strict(fork.node, (method) => (method === "eth_getLogs" ? [200, -32005] : null));
   const before = await usdt(big.address);
 
-  const free = { nodes: [lists.url, others.url], index: fork.services.asp };
+  const free = { nodes: [lists.url, others.url], index: fork.direct.asp };
   const shown = await sit(free, [words, "3", "1", "2", "no", "2", "yes", "3", "0x1234", "3", USDC, "yes", "3", big.address, "", "3", big.address.toLowerCase(), "yes"]);
   // The deposit that waits for approval is there, the old one is not. Nothing happens without a yes, or by a number that is not on the list.
   expect(shown.match(/In the pool: .*/g)).toEqual([...Array(4).fill("In the pool: 49.99 USDT"), ...Array(5).fill("In the pool: 0 USDT")]);
@@ -122,7 +126,7 @@ it("gets everything out with free nodes while the relayer and the page are gone"
 
 it("says what a public exit shows after a refill, goes on where it was interrupted, and tells nobody about the small wallet", async () => {
   const { words, address, big, small, home } = await refilled();
-  const free = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.services.asp };
+  const free = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.direct.asp };
   // Enough BNB to leave the pool, too little for the last step.
   await w.client.setBalance({ address, value: parseEther("0.00004") });
   const first = await sit(free, [words, "2", "yes", ""]);
@@ -143,22 +147,22 @@ it("says what a public exit shows after a refill, goes on where it was interrupt
 it("pays out in private when only the page is gone, and shows the key for 0xbow's own app", async () => {
   const { words, address, small } = await refilled();
   const to = w.someone().address;
-  const places = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.services.asp, relayer: w.fork.services.relayer };
+  const places = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.direct.asp, relayer: w.fork.direct.relayer };
   const shown = await sit(places, [words, "4", "no", "4", "yes", "1", to, "99", "1", to, "15", "no", "1", to, "15", "yes", ""]);
   expect(shown.split(accountKeyOf(address, accountOf(words).seal))).toHaveLength(2);
   expect(shown).toContain("Do not connect it there");
   expect(shown).toContain("At most 28");
   expect(Number(formatEther(await w.usdt(to)))).toBeCloseTo(15, 2);
   expect(shown.match(/In the pool: .*/g)!.at(-1)).toMatch(/ 14\.[89]\d USDT$/);
-  // It hears who gets the money, and never whose it was.
-  const told = (a: Address) => w.fork.heard.relayer.filter((q) => q.includes(bare(a))).length;
+  // 0xbow hears who gets the money, and never whose it was.
+  const told = (a: Address) => w.fork.heard.direct.filter((q) => q.includes(bare(a))).length;
   expect([told(address), told(small)]).toEqual([0, 0]);
   expect(told(to)).toBeGreaterThan(0);
 }, 280_000);
 
 it("needs nothing but the chain when the index is down too", async () => {
   const { words, address, big, small, home } = await refilled();
-  const free = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.services.asp };
+  const free = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.direct.asp };
   w.fork.down = "both";
   try {
     await w.pay(big, address, "5");

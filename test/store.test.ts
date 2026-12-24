@@ -12,7 +12,7 @@ const hash = `0x${"1f".repeat(32)}` as Hex;
 const words = "test test test test test test test test test test test junk";
 const attempt: Attempt = { to: SMALL, usdt: "20", shares: "21", input: `0x${"07".repeat(32)}`, at: 5 };
 const bare: Kept = { words, small: [], payers: [] };
-const all: Kept = { words, small: [{ at: SMALL, since: 3, big: BIG }], payers: [BIG], homes: [BIG], deposit: { hash, count: 3, commitment: hash, at: 6 }, attempt: { ...attempt, gas: true, home: true, outputs: [hash], txHash: hash } };
+const all: Kept = { words, small: [{ at: SMALL, since: 3, big: BIG }], payers: [BIG], homes: [BIG], deposit: { hash, count: 3, commitment: hash, at: 6 }, attempt: { ...attempt, gas: true, home: true, outputs: [hash], txHash: hash, turnedAway: true } };
 const { attempt: _, ...settled } = all;
 
 let box: ReturnType<typeof fakeStorage>;
@@ -54,7 +54,7 @@ describe("the store", () => {
     const bad = [
       "", "null", "{}", "[]", good.slice(0, -2), good.replace('"version":1', '"version":2'), good.replace(words, "too few words"), good.replace(SMALL, "0x12"), good.replace(/"small":\[.*?\]/, '"small":7'),
       good.replace(/"payers":\[.*?\]/, '"payers":[5]'), good.replace('"count":3', '"count":"3"'), good.replace('"at":6', '"at":-6'), good.replace('"usdt":"20"', '"usdt":20'), good.replace(/"outputs":\[.*?\]/, '"outputs":["x"]'),
-      good.replace(/"homes":\[.*?\]/, '"homes":["x"]'), good.replace('"home":true', '"home":1'),
+      good.replace(/"homes":\[.*?\]/, '"homes":["x"]'), good.replace('"home":true', '"home":1'), good.replace('"turnedAway":true', '"turnedAway":1'),
     ];
     for (const text of bad) {
       expect(text).not.toBe(good);

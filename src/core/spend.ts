@@ -1,7 +1,8 @@
 /**
  * Money that leaves the pool in private: USDT to an address, carried out by the
  * relayer. Its terms are checked in full before the proof is made, and no failure
- * after the hand-over is ever taken for "nothing happened".
+ * after the hand-over is ever taken for "nothing happened", unless somebody has
+ * turned it away. Even then the next payment spends the same note.
  */
 import { AddressSchema, type EvmPoolSession, FeeCommitmentExpired, HTTPClient, PAYOUT_ROUTING_ABI, type RelayerInfo, RelayerInteractor, type Hex as SdkHex } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, type Log, type PublicClient, decodeAbiParameters, isAddressEqual, numberToHex, parseAbi, parseEventLogs, zeroAddress } from "viem";
@@ -31,11 +32,16 @@ export interface Attempt {
   /** The notes that its proofs make, one for each try. Missing: no proof has left this device. */
   outputs?: Hex[];
   txHash?: Hex;
+  /** Nobody acted on it, so any other payment may go next. But its proof has left this device, so that one has to spend the same note. */
+  turnedAway?: true;
 }
 export type SpendStage = "quote" | "prove" | "send" | "wait";
 export type Relayed = { state: "done"; txHash: Hex; received: bigint } | { state: "open"; attempt: Attempt };
 
 const STAYS = "Your money is still in the pool.";
+const AWAY = `The payment was turned away, so nothing was sent. ${STAYS} Try again in a minute.`;
+/** How our own server refuses what it does not pass on, and how a relayer refuses somebody who has asked too often. */
+const TURNED_AWAY = /^HTTP (403|404|405|413|429):/;
 /** The relayer's fee is mostly network gas, which does not grow with the amount: about 0.05 USDT in December 2026. */
 const FEE_PART = 200n;
 const FEE_FLOOR = 10n ** 17n;
@@ -98,10 +104,11 @@ export async function pickNote(session: EvmPoolSession, shares: bigint): Promise
   if (able.length === 0) throw new Error("Not enough approved money in the pool for this amount.");
   return able.reduce((a, b) => (BigInt(b.value) < BigInt(a.value) ? b : a)).commitment;
 }
-/** The note of an earlier try. Only with exactly this one can no more than one of the two succeed. If the fee has risen since, a little less stays behind: better than a try that nobody can repeat. */
-async function sameNote(session: EvmPoolSession, input: Hex, shares: bigint): Promise<Hex> {
+/** The note of an earlier try. Only with exactly this one can no more than one of the two succeed. */
+async function sameNote(session: EvmPoolSession, input: Hex, least: bigint): Promise<Hex> {
   const note = find(await notesOf(session), input);
-  if (note?.status !== "ACTIVE" || BigInt(note.value) < shares) throw new Error("The money of your last try is no longer there to spend: it may have gone through. Look at your balances before you try again.");
+  if (note?.status !== "ACTIVE") throw new Error("The money of your last try is no longer there to spend: it may have gone through. Look at your balances before you try again.");
+  if (BigInt(note.value) < least) throw new Error("After your last try only the same part of your money can leave the pool next, and that is not enough for this. Nothing was sent. Choose a smaller amount.");
   return input;
 }
 
@@ -138,7 +145,7 @@ async function askTerms({ client, relayer, to, usdt, gas }: Asked) {
   const said = await interactor(relayer)
     .getWithdrawalQuote(relayer, { asset: PP_USDT, amount: String(net), recipient: to, extraGas: gas, commit: true })
     .catch((cause) => {
-      throw new Error(`The relayer made no offer. ${STAYS} Try again in a minute.`, { cause });
+      throw new Error(TURNED_AWAY.test(cause.message) ? AWAY : `The relayer made no offer. ${STAYS} Try again in a minute.`, { cause });
     });
   const until = Date.now() + TERMS_MS;
   const { signed, shares, fee } = checkPayout(said as Parameters<typeof checkPayout>[0], { to, net, gas });
@@ -154,11 +161,12 @@ const madeBy = (p: { proof: { publicSignals: readonly string[] }; inputNullifier
   p.proof.publicSignals.slice(p.inputNullifierNumber, p.inputNullifierNumber + p.outputCommitmentNumber).map((s) => numberToHex(BigInt(s), { size: 32 }));
 
 /**
- * Pays from the pool. Throws only while nothing has been handed over. After that
- * it is "done" when the chain shows it, or "open". `repeats` is an open attempt
- * that this one tries again, with the same note. A payment that the pool turns
- * down is tried again here in the same way: of two that spend one note, at most
- * one can go through, whatever became of the first.
+ * Pays from the pool. Throws only while nothing has been handed over, or when it
+ * was turned away. After that it is "done" when the chain shows it, or "open".
+ * `repeats` is an open attempt that this one tries again, with the same note, or
+ * one that was turned away. A payment that the pool turns down is tried again here
+ * in the same way: of two that spend one note, at most one can go through,
+ * whatever became of the first.
  */
 export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void | Promise<void>; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
   const { session, client, relayer, to, usdt, gas, home, save, onStage } = o;
@@ -172,13 +180,15 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
     }
   };
   assertReceiver(to);
-  if (repeats && (!same(repeats.to, to) || BigInt(repeats.usdt) !== usdt)) throw new Error("Your last payment is still open, and this is not the same one. Nothing was sent.");
+  const again = (a: Attempt) => same(a.to, to) && BigInt(a.usdt) === usdt;
+  if (repeats && !repeats.turnedAway && !again(repeats)) throw new Error("Your last payment is still open, and this is not the same one. Nothing was sent.");
   await assertClock(client);
   rounds: for (let round = 1; ; round++) {
     onStage?.("quote");
     const { signed, shares, expires } = await askTerms(o);
     await refresh(session);
-    const input = repeats ? await sameNote(session, repeats.input, shares) : await pickNote(session, shares);
+    // If the fee has risen since the same payment was tried, a little less stays behind: better than a try that nobody can repeat.
+    const input = repeats ? await sameNote(session, repeats.input, again(repeats) ? shares : shares + LEFT_IN) : await pickNote(session, shares);
 
     let attempt: Attempt = {
       to,
@@ -189,7 +199,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       ...(home && { home: true as const }),
       at: Math.floor(Date.now() / 1000),
       // The first try may still land, and that would be this one landing too.
-      ...(repeats?.outputs && { outputs: repeats.outputs }),
+      ...(repeats?.outputs && again(repeats) && { outputs: repeats.outputs }),
     };
     await save(attempt);
     onStage?.("prove");
@@ -217,7 +227,12 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
         if (round < ROUNDS) continue;
         throw new Error(expires - started >= PROOF_MS ? `This device needs longer for the proof than the relayer waits, so nothing was sent. ${STAYS} Try again, or use a faster device.` : `The relayer's offer ran out before the proof was ready, so nothing was sent. ${STAYS} Check that your device's clock is right, then try again.`, { cause: e });
       }
-      if (round < ROUNDS && OUTDATED.test(e instanceof Error ? e.message : "")) {
+      const words = e instanceof Error ? e.message : "";
+      const [away, outdated] = [TURNED_AWAY.test(words), OUTDATED.test(words)];
+      // Nothing comes of either, but an earlier one that is still open stays so.
+      if ((away || outdated) && (!repeats || repeats.turnedAway)) await note((attempt = { ...attempt, turnedAway: true }));
+      if (away) throw new Error(AWAY, { cause: e });
+      if (round < ROUNDS && outdated) {
         repeats = attempt;
         continue;
       }
@@ -237,6 +252,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
         continue rounds;
       }
     }
+    if (attempt.turnedAway) throw new Error(AWAY);
     return { state: "open", attempt };
   }
 }

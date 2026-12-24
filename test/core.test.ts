@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
+import { AUTH_TYPE_DIRECT_KEY, EvmAddressFieldConverter, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
+import { type Address, numberToHex, toFunctionSelector } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { POOL, PUBLIC_NODES, RELAYER_URL, servicesAt } from "../src/core/config.ts";
+import { deriveKeys } from "../src/core/pool.ts";
 import { LIVE, lookAtIndex, parsePublicRecord } from "../src/core/record.ts";
+import { accountOf } from "../src/core/words.ts";
+import { shelf } from "../src/shelf.ts";
+import { type Real, run } from "../src/threads/real.ts";
+import { reach, reachKeeper, serve } from "../src/threads/wire.ts";
+import { fakeStorage } from "./fixtures/storage.ts";
 
 const record = () => JSON.parse(readFileSync(new URL("./fixtures/record.json", import.meta.url), "utf8")) as Record<string, any>;
 
@@ -94,5 +103,158 @@ describe("the pool's index", () => {
   });
   it("says nothing about refused deposits when it cannot read both lists", async () => {
     for (const lists of [{ rejected: { labels: ["7"] } }, { rejected: { labels: ["7"] }, "poi-required": { labels: "none" } }, { rejected: { labels: ["x"] }, "poi-required": { labels: [] } }]) expect((await index({ "": { notes: [], ...record() } }, lists).read()).screening).toBeNull();
+  });
+  it("says in our own server's words how long there will be no lists, and in its own when somebody else refuses", async () => {
+    const words = "The pool's lists were read too often from your network. Try again in 50 minutes.";
+    const refused = (body: string, headers: Record<string, string> = {}) => {
+      vi.stubGlobal("fetch", async () => new Response(body, { status: 429, headers }));
+      return expect(lookAtIndex(LIVE)).rejects;
+    };
+    await refused(JSON.stringify({ error: words }), { "retry-after": "3000" }).toThrow(`${words} Your money has not moved.`);
+    for (const [body, headers] of [[JSON.stringify({ error: "Too Many Requests" })], ["<html>", { "retry-after": "60" }], ["{}", { "retry-after": "60" }]] as const) await refused(body, headers).toThrow("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
+  });
+  it("keeps its last copy of each list, and only takes the newer block over when our server says that nothing else is new", async () => {
+    const all = { notes: [{ hint: "0x5" }], ...record() } as Record<string, any>;
+    const later = { ...all, snapshotBlockNumber: String(Number(all.snapshotBlockNumber) + 11) };
+    let [now, tag, down] = [all, 'W/"a"', false];
+    /** Our server names the block that the lists reach by now. */
+    let names = true;
+    let asked: string[] = [];
+    vi.stubGlobal("fetch", async (u: string, init: RequestInit) => {
+      const known = new Headers(init.headers).get("if-none-match");
+      asked.push(`${new URL(u).pathname.split("/").at(-1)} ${known}`);
+      if (down) return new Response("{}", { status: 502 });
+      const [said, etag] = u.includes("/labels/") ? [{ labels: ["7"] }, 'W/"list"'] : [now, tag];
+      const headers = { etag, ...(names && said === now && { "x-snapshot-block": now.snapshotBlockNumber }) };
+      return known === etag ? new Response(null, { status: 304, headers }) : Response.json(said, { headers });
+    });
+    const read = () => ((asked = []), lookAtIndex({ ...LIVE, asp: "http://ours/api/asp" }));
+
+    const first = await read();
+    expect(first.record).toEqual(parsePublicRecord(all));
+    expect(asked.sort()).toEqual(["payload null", "poi-required null", "rejected null"]);
+    // Whatever becomes of the lists, the copy stays as it came.
+    (first.raw.notes as unknown[]).length = 0;
+
+    now = later;
+    const same = await read();
+    expect(asked.sort()).toEqual(['payload W/"a"', 'poi-required W/"list"', 'rejected W/"list"']);
+    // As if all of it had come once more.
+    expect(same).toEqual({ record: parsePublicRecord(later), screening: { refused: new Set([7n]), asks: new Set([7n]) }, raw: { ...later, snapshotBlockNumber: String(same.record.toBlock) } });
+
+    // Without the newer block it is the copy as it came, which is as good and costs the node a longer list.
+    names = false;
+    expect((await read()).record).toEqual(parsePublicRecord(all));
+
+    down = true;
+    await expect(read()).rejects.toThrow("The pool's public index did not answer. Your money has not moved.");
+    down = false;
+    [now, tag] = [{ ...later, notes: [{ hint: "0x5" }, { hint: "0x6" }] }, 'W/"b"'];
+    expect((await read()).raw.notes).toHaveLength(2);
+    await read();
+    expect(asked).toContain('payload W/"b"');
+  });
+});
+
+describe("the page and everybody it asks", () => {
+  // Whatever 0xbow is asked goes through the server the page came from, so 0xbow does not see this device's IP address.
+  const HERE = "https://hornbill.example";
+  const WORDS = "test test test test test test test test test test test junk";
+  /** The block in which the wallet of these words has registered. Everyone can look up whose it is. */
+  const REGISTERED = 140_111_222;
+  const NOW = 141_000_000;
+  const BIG: Address = "0x00000000000000000000000000000000000a11ce";
+  const word = (n: bigint) => `0x${n.toString(16).padStart(64, "0")}`;
+  const OPENING = ["/api/asp/56/public/event-snapshot/payload", "/api/asp/labels/poi-required", "/api/asp/labels/rejected", "/api/relayer/v1/details", "/api/rpc", "a public node"];
+  afterEach(() => void vi.unstubAllGlobals());
+
+  /** The code of the live page. `index` is what our server says when it is asked for the pool's record, and `calls` what BNB Chain's contracts say. */
+  async function page(index: () => object | null, calls: Record<string, bigint>) {
+    vi.stubGlobal("location", { origin: HERE, hash: "" });
+    vi.stubGlobal("document", { addEventListener: () => {}, visibilityState: "visible" });
+    vi.stubGlobal("addEventListener", () => {});
+    vi.stubGlobal("localStorage", fakeStorage());
+    vi.stubGlobal("navigator", { locks: { request: (_: string, __: object, fn: (l: object) => unknown) => fn({}) } });
+    const said = new Map(Object.entries(calls).map(([name, n]) => [toFunctionSelector(name), word(n)]));
+    const chain: Record<string, (p: any[]) => unknown> = { eth_blockNumber: () => numberToHex(net.head), eth_gasPrice: () => "0x5", eth_getBalance: () => "0xde0b6b3a7640000", eth_getTransactionCount: () => "0x3", eth_getCode: () => "0x", eth_getBlockByNumber: () => null, eth_getLogs: () => [], eth_call: ([{ data }]) => said.get(data.slice(0, 10)) ?? word(0n) };
+    const heard: { who: string; what: string }[] = [];
+    const asked = () => [...new Set(heard.map(({ who, what }) => (who === "ours" ? what.split(/[ ?]/)[0]! : who)))].sort();
+    /** The newest block, and whether the pool's events can be read. */
+    const net = { head: NOW + 20, events: true };
+    vi.stubGlobal("fetch", async (u: string | Request, init?: RequestInit) => {
+      const { origin, pathname, search } = new URL(u instanceof Request ? u.url : u, HERE);
+      const body = u instanceof Request ? await u.text() : String(init?.body ?? "");
+      if (!pathname.startsWith("/circuits/")) heard.push({ who: origin === HERE ? "ours" : PUBLIC_NODES.some((n) => new URL(n).origin === origin) ? "a public node" : origin, what: `${pathname}${search} ${body}`.toLowerCase() });
+      const no = new Response("{}", { status: 502 });
+      if (!body.includes('"jsonrpc"')) {
+        const list = pathname.includes("/labels/") ? { labels: [] } : pathname.includes("/association-set/") ? { leaves: [] } : pathname.endsWith("/payload") ? index() : null;
+        return list ? Response.json(list) : no;
+      }
+      const { id, method, params } = JSON.parse(body);
+      if (method === "eth_getLogs" && params[0].address === POOL.poolVault && !net.events) return no;
+      return Response.json({ jsonrpc: "2.0", id, result: chain[method]!(params) });
+    });
+    const [work, desk] = [new MessageChannel(), new MessageChannel()];
+    run(work.port1);
+    serve(desk.port1, shelf);
+    const k = await reachKeeper(await reach<Real>(work.port2).open(desk.port2));
+    await k.keep(WORDS);
+    return { k, heard, asked, net };
+  }
+  /** The wallet of these words, which the pool knows and which has nothing in it, and what the index says about it. */
+  async function registered(more: object = {}) {
+    const { address, seal } = accountOf(WORDS);
+    const keys = deriveKeys(address, seal);
+    const poseidon = await PoseidonHashService.create();
+    const hash = poseidon.hash([keys.privateNullifyingKey]);
+    const leaf = poseidon.hash([new EvmAddressFieldConverter().toField(address), hash, poseidon.hash([AUTH_TYPE_DIRECT_KEY, keys.privateRevocableKey])]);
+    const row = (leaf: bigint, i: number, block: number) => ({ leaf: String(leaf), leafIndex: String(i), blockNumber: String(block), eventType: "inserted", root: "5", txHash: word(9n), logIndex: 0, blockTimestamp: "2026-12-01T00:00:00.000Z" });
+    const list = { chainId: "56", entrypoint: POOL.entrypoint, snapshotBlockNumber: String(NOW), generatedAt: "2026-12-24T00:00:00.000Z", hasMore: false, deposits: [], transacts: [], ragequits: [], leaves: [row(77n, 0, 139_000_000)], keystoreLeaves: [row(55n, 0, 139_000_000), row(BigInt(leaf), 1, REGISTERED)], notes: [], ...more };
+    return page(() => list, { "nullifyingKeys(address)": BigInt(hash), "viewingKeys(address)": 5n, "previewRedeem(uint256)": 10n ** 18n, "isKnownRoot(uint256)": 1n });
+  }
+  /** What our server was asked with this block in the question. */
+  const named = (heard: { who: string; what: string }[], block: number) => heard.filter(({ who, what }) => who === "ours" && [String(block), block.toString(16)].some((n) => what.includes(n)));
+
+  it("asks nobody but our server and the public nodes when it opens an account to put money in", async () => {
+    const { k, asked } = await page(() => null, { "balanceOf(address)": 10n ** 20n, "previewRedeem(uint256)": 10n ** 18n });
+    expect(await k.start()).toBe(false);
+    expect(k.view().trouble).toContain("The pool's public index did not answer.");
+    await k.stop();
+    expect(asked()).toEqual(OPENING);
+  });
+  it("never tells our server in which block the refill wallet has registered, also when the pool's events cannot be read", async () => {
+    const { k, heard, net } = await registered();
+    net.events = false;
+    await k.look();
+    expect(named(heard, REGISTERED)).toEqual([]);
+    expect(k.view()).toMatchObject({ pool: null, trouble: "BNB Chain did not answer. Try again in a minute." });
+    net.events = true;
+    await k.look();
+    expect(k.view()).toMatchObject({ pool: { ready: [], waiting: [], refused: [] }, trouble: null });
+    Object.assign(net, { head: NOW + 500, events: false });
+    await k.look();
+    await k.stop();
+    expect(k.view().trouble).toBe("BNB Chain did not answer. Try again in a minute.");
+    expect(named(heard, REGISTERED)).toEqual([]);
+  });
+  it("nor when the index leaves its list of notes out", async () => {
+    const { k, heard, asked } = await registered({ notes: undefined });
+    await k.look();
+    await k.stop();
+    expect(named(heard, REGISTERED)).toEqual([]);
+    expect(asked()).toEqual(OPENING);
+    expect(k.view()).toMatchObject({ pool: null, trouble: "The pool's public index answered with something unexpected, so nothing was done. Try again in a minute." });
+  });
+  it("asks the relayer itself for money that goes home, and does not tell our server where that is", async () => {
+    expect(servicesAt(HERE)).toEqual({ asp: `${HERE}/api/asp`, relayer: `${HERE}/api/relayer`, home: RELAYER_URL });
+    const { k, heard, asked } = await registered();
+    await k.look();
+    expect(asked()).not.toContain(RELAYER_URL);
+    expect(await k.home(BIG, 10)).toBe(false);
+    await k.stop();
+    expect(k.view().trouble).toContain("The relayer did not answer, so nothing was sent.");
+    expect(heard.filter(({ who }) => who === RELAYER_URL).map(({ what }) => what)).toEqual(["/v1/details "]);
+    const home = BIG.slice(2).toLowerCase();
+    expect([heard.some(({ who, what }) => who === "a public node" && what.includes(home)), heard.some(({ who, what }) => who === "ours" && what.includes(home))]).toEqual([true, false]);
   });
 });

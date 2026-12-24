@@ -47,11 +47,12 @@ const NOBODY = "http://127.0.0.1:9";
 
 /** A keeper that forgets everything with the program, looks only when it is told to, and never asks who was paid. */
 function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"]) {
-  /** While a payment in private is made. It is the only time that the relayer is asked, and that the chain is asked about a payment. */
+  /** While a payment in private is made. Only then is the chain asked about a payment. */
   let paying = false;
   // Who was paid and who paid in is nobody's business, so nobody is asked about it.
   const never = async () => Promise.reject(new Error("Nobody is asked about payments here."));
-  const services = { asp: index, get relayer() { return paying ? relayer : NOBODY; } };
+  // There are no refills here. What leaves in private goes home.
+  const services = { asp: index, relayer: NOBODY, home: relayer };
   const tools = connect({
     ours: own ?? nodes[0]!,
     nodes: own ? [...nodes, own] : nodes.slice(1),

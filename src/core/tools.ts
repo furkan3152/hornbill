@@ -14,7 +14,7 @@ export interface Places {
   ours: string;
   /** Public nodes, the other way round. */
   nodes: readonly string[];
-  services?: Services;
+  services: Services;
   circuits: PoolOptions["circuits"];
   store: Tools["store"];
   pause: Tools["pause"];

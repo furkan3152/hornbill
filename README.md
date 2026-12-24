@@ -103,7 +103,7 @@ The pool, the check, the relayer and paying any address are 0xbow's work. New he
 - **Time and amount.** Put in many times what you take at once, and leave days between. The page tells you when.
 - **Your new wallet.** The refill wallet has sent four transactions and nothing else. Only 4 of the pool's 53 wallets looked like that on 24 December 2026.
 - **Repeating it.** All refills of one small wallet belong together for everybody. After two or three, take a new one.
-- **Whoever is asked.** Our server hears of the small wallet and sees your IP address. 0xbow checks the deposit and runs the relayer.
+- **Whoever is asked.** Our server hears of the small wallet and every refill, and sees your IP address. It asks 0xbow for you, so 0xbow, which checks the deposit and runs the relayer, sees that address only when money goes home in private.
 - **The maths behind the pool.** The Ethereum Foundation [said on 6 December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that the curve under the pool's proofs should be treated as insecure. A break could let somebody take pooled money. So Overcoat takes 1,000 USDT at most, and you should put in less if losing it would hurt.
 
 [Everything we know that can go wrong](docs/privacy.md), who hears what, and when not to use it.
@@ -175,7 +175,7 @@ The tests on a copy need [Foundry](https://getfoundry.sh)'s `anvil`.
 | [`src/core`](src/core) | The refill wallet, the pool, the seal, the list of suspects, the guards. No interface code |
 | [`src/threads`](src/threads) | Everything that takes time runs in workers, so the page never waits for it |
 | [`src/ui`](src/ui), [`src/film`](src/film) | The screens and the street in the snow |
-| [`server`](server) | Serves the page and answers questions about the small wallet. It keeps nothing |
+| [`server`](server) | Serves the page, answers questions about the small wallet, and asks the pool's index and relayer for it. It keeps nothing |
 | [`scripts`](scripts) | Attack, measurement, recovery |
 | [`test`](test), [`docs`](docs) | Tests and explanations |
 

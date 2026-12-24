@@ -14,7 +14,7 @@ import { type Address, createPublicClient, http } from "viem";
 import { bsc } from "viem/chains";
 import { PP_USDT } from "../src/core/config.ts";
 import { type Registration, readRegistration } from "../src/core/pool.ts";
-import { fetchPublicRecord } from "../src/core/record.ts";
+import { LIVE, fetchPublicRecord } from "../src/core/record.ts";
 
 /** Of all wallets that put this token in, or any: how many are registered, and how many of these show a viewing key. */
 export function doors(deposits: readonly { from: string; asset: string }[], chain: ReadonlyMap<string, Registration | null>, asset?: string) {
@@ -24,7 +24,7 @@ export function doors(deposits: readonly { from: string; asset: string }[], chai
 }
 
 if (process.argv[1]?.endsWith("keys.ts")) {
-  const { deposits } = await fetchPublicRecord();
+  const { deposits } = await fetchPublicRecord(LIVE);
   const client = createPublicClient({ chain: bsc, transport: http("https://bsc-dataseed.bnbchain.org", { batch: { batchSize: 20 }, retryCount: 7 }), batch: { multicall: { wait: 20 } } });
   const block = await client.getBlock();
   const chain = new Map(await Promise.all([...new Set(deposits.map((d) => d.from))].map(async (w) => [w, await readRegistration(client, w as Address)] as const)));

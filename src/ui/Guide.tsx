@@ -24,8 +24,8 @@ const LEAVES: Leaf[] = [
     title: "Who hears what",
     scene: "idle",
     points: [
-      `${NAME}’s server hears of your small wallet and never of the refill wallet. Free public nodes hear the other half.`,
-      "0xbow checks the deposit and also runs the relayer. It sees each address that the pool pays for you, the amount and your IP address.",
+      `${NAME}’s server hears of your small wallet, each refill and your IP address, and never of the refill wallet. Free public nodes hear the other half.`,
+      `0xbow checks the deposit and also runs the relayer. It sees each address that the pool pays for you and the amount. ${NAME}’s server asks it for you, so 0xbow sees your IP address only when money goes home in private.`,
       "Your wallet app knows every wallet you keep in it.",
     ],
   },

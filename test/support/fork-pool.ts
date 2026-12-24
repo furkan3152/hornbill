@@ -3,17 +3,19 @@
  * over HTTP, so the app under test is the production code. The pool's index and
  * the relayer are the live ones except where a fork cannot use them: our own
  * deposits are approved here, and the relayer's transaction is sent from its
- * account by the test. Contracts, proofs and the relayer's quotes are real.
- * Whatever each of them is told is written down in `heard`.
+ * account by the test. Contracts, proofs and the relayer's quotes are real, and
+ * so is the code of Hornbill's own server, which asks the index and the relayer
+ * for the browser. Whatever each of them is told is written down in `heard`.
  */
-import { type IncomingMessage, createServer } from "node:http";
+import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { PAYOUT_ROUTING_ABI, PoseidonHashService, type RelayerChainDetails } from "@0xbow/privacy-pools-v2-sdk";
+import { Readable } from "node:stream";
+import { PAYOUT_ROUTING_ABI, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
 import { LeanIMT } from "@zk-kit/lean-imt";
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, erc20Abi, getAbiItem, keccak256, numberToHex, parseAbi, parseEther, parseEventLogs, toHex } from "viem";
 import { poolAbi } from "../../src/core/abi.ts";
-import { ASP_URL, CHAIN_ID, POOL, PP_USDT_ROUTER, RELAYER_URL } from "../../src/core/config.ts";
-import { fetchRelayerDetails } from "../../src/core/pool.ts";
+import { ASP_URL, CHAIN_ID, POOL, PP_USDT_ROUTER, RELAYER_ADDRESS, RELAYER_URL } from "../../src/core/config.ts";
+import type { Services } from "../../src/core/record.ts";
 import { type Client, mined } from "./anvil.ts";
 
 const ACCESS_ROUTER: Address = "0x40a6bC296D87f71Ab31Ca3Bfb50513441fBD5160";
@@ -35,6 +37,14 @@ const read = async (req: IncomingMessage) => {
 };
 const getJson = async (url: string) => (await fetch(url)).json() as Promise<any>;
 
+/** Hornbill's own server, as its page would ask it. The node has no path of its own here. */
+async function ourServer(req: IncomingMessage, body: string, res: ServerResponse) {
+  const { api } = await import("../../server/index.ts");
+  const url = `/api${req.url!.slice("/ours".length) || "/rpc"}`;
+  const same = { method: req.method, url, headers: { ...req.headers, "sec-fetch-site": "same-origin" }, socket: req.socket };
+  await api(url.split("?")[0]!, Object.assign(Readable.from([Buffer.from(body)]), same) as never, res);
+}
+
 export class ForkServices {
   /** The node that Hornbill pays for. Only its server knows this address. */
   readonly paid: string;
@@ -42,9 +52,12 @@ export class ForkServices {
   readonly ours: string;
   /** Any public node. */
   readonly node: string;
-  readonly services: { asp: string; relayer: string };
-  /** Every question as it arrived. */
-  readonly heard = { ours: [] as string[], node: [] as string[], asp: [] as string[], relayer: [] as string[] };
+  /** Where a browser asks for the index and the relayer: at our server, and straight for money that goes home. */
+  readonly services: Services;
+  /** Asked straight, as by a program on somebody's own computer. */
+  readonly direct: Services;
+  /** Every question as it arrived. 0xbow hears `asp` and `relayer` from our server, and `direct` from the person's own device. */
+  readonly heard = { ours: [] as string[], node: [] as string[], asp: [] as string[], relayer: [] as string[], direct: [] as string[] };
   /** Who does not answer: the relayer, or the pool's index as well. */
   down: "relayer" | "both" | null = null;
   /** What happens to a payment that is handed to the relayer: it is sent, sent without an answer, or put aside. */
@@ -59,26 +72,32 @@ export class ForkServices {
   private approved: bigint[] = [];
   private client: Client;
   private anvil: string;
-  private details: RelayerChainDetails;
   private forkBlock: bigint;
 
-  private constructor(client: Client, anvil: string, base: string, details: RelayerChainDetails, forkBlock: bigint) {
-    [this.client, this.anvil, this.details, this.forkBlock] = [client, anvil, details, forkBlock];
+  private constructor(client: Client, anvil: string, base: string, forkBlock: bigint) {
+    [this.client, this.anvil, this.forkBlock] = [client, anvil, forkBlock];
     this.paid = `${base}/paid`;
     this.ours = `${base}/ours`;
     this.node = `${base}/node`;
-    this.services = { asp: `${base}/asp`, relayer: `${base}/relayer` };
+    const relayer = `${base}/direct/relayer`;
+    this.direct = { asp: `${base}/direct/asp`, relayer, home: relayer };
+    this.services = { asp: `${this.ours}/asp`, relayer: `${this.ours}/relayer`, home: relayer };
   }
 
   static async start(client: Client, anvilPort: number, port: number) {
-    process.env.BSC_RPC_URL = `http://127.0.0.1:${port}/paid`;
-    const fork = new ForkServices(client, `http://127.0.0.1:${anvilPort}`, `http://127.0.0.1:${port}`, await fetchRelayerDetails(), await client.getBlockNumber());
+    const base = `http://127.0.0.1:${port}`;
+    Object.assign(process.env, { BSC_RPC_URL: `${base}/paid`, ASP_URL: `${base}/asp`, RELAYER_URL: `${base}/relayer` });
+    const fork = new ForkServices(client, `http://127.0.0.1:${anvilPort}`, base, await client.getBlockNumber());
     const server = createServer(async (req, res) => {
       for (const h of ["origin", "headers", "methods"]) res.setHeader(`access-control-allow-${h}`, "*");
       res.setHeader("content-type", "application/json");
       if (req.method === "OPTIONS") return res.end();
       try {
-        const said = await fork.handle(req.url!, await read(req));
+        const body = await read(req);
+        const at = (Object.keys(fork.heard) as (keyof ForkServices["heard"])[]).find((who) => req.url!.startsWith(`/${who}`));
+        if (at) fork.heard[at].push(`${req.url} ${body}`.toLowerCase());
+        if (at === "ours") return await ourServer(req, body, res);
+        const said = await fork.handle(req.url!, body);
         if (said === null) return res.writeHead(504).end("{}");
         res.end(JSON.stringify(said));
       } catch (e) {
@@ -93,23 +112,18 @@ export class ForkServices {
 
   /** Null: no answer. */
   private async handle(url: string, body: string): Promise<unknown> {
-    const at = (Object.keys(this.heard) as (keyof ForkServices["heard"])[]).find((who) => url.startsWith(`/${who}`));
-    if (at) this.heard[at].push(`${url} ${body}`.toLowerCase());
     if (url === "/paid") return this.chain(body);
-    if (at === "node") {
+    if (url.startsWith("/node")) {
       const { method, params } = JSON.parse(body);
       if (method === "eth_getLogs" && BigInt(params[0].toBlock) - BigInt(params[0].fromBlock) >= 5_000n) throw new Error("exceed maximum block range: 5000");
       return this.chain(body);
     }
-    if (at === "ours") {
-      const { POST } = (await import(`../../server/${{ links: "links", payouts: "payouts" }[url.split("/").at(-1)!] ?? "rpc"}.ts`)) as { POST: (r: Request) => Promise<Response> };
-      const res = await POST(new Request("http://localhost/", { method: "POST", headers: { "x-client-ip": "192.0.2.1" }, body }));
-      if (!res.ok) throw new Error(`our server: ${res.status}`);
-      return res.json();
-    }
-    if (this.down === "both" || this.down === at) return null;
-    if (at === "relayer") {
-      if (url.endsWith("/withdrawal")) {
+    const service = url.replace(/^\/direct/, "");
+    const who = service.startsWith("/relayer") ? "relayer" : "asp";
+    const path = service.slice(who.length + 1);
+    if (this.down === "both" || this.down === who) return null;
+    if (who === "relayer") {
+      if (path.endsWith("/withdrawal")) {
         const p = JSON.parse(body);
         if (this.relays === "not at all") return this.aside.push(p), null;
         const { newList } = this;
@@ -119,12 +133,11 @@ export class ForkServices {
         const txHash = await this.relay(p);
         return this.relays === "well" ? { txHash } : null;
       }
-      const r = await fetch(RELAYER_URL + url.slice("/relayer".length), body ? { method: "POST", headers: { "content-type": "application/json" }, body } : {});
+      const r = await fetch(RELAYER_URL + path, body ? { method: "POST", headers: { "content-type": "application/json" }, body } : {});
       if (!r.ok) throw new Error(`relayer ${r.status}: ${await r.text()}`);
       const said = await r.json();
       return this.lie ? this.lie(url, said) : said;
     }
-    const path = url.slice("/asp".length);
     const live = await getJson(ASP_URL + path);
     if (path.includes("/leaves")) return { ...live, leaves: [...live.leaves, ...this.approved.map(String)] };
     // The live index runs ahead of the fork, so it is cut at the fork block. What happened on the fork itself follows.
@@ -236,8 +249,11 @@ export class ForkServices {
     }));
   }
 
-  /** Lets the index read everything that happened until now. On the live chain that takes about ten seconds. */
-  readonly settle = () => this.client.mine({ blocks: Number(BEHIND) });
+  /** Lets the index read everything that happened until now, and our server forget what the index said before. On the live chain that takes about ten seconds. */
+  async settle() {
+    await this.client.mine({ blocks: Number(BEHIND) });
+    await new Promise((r) => setTimeout(r, 6_000));
+  }
 
   /** Approves a deposit made on the fork and publishes the new root, as the ASP's postman would. */
   async approve(label: Hex) {
@@ -259,10 +275,9 @@ export class ForkServices {
 
   /** The relayer's own account, which sends what it relays. */
   private async relayer(): Promise<Address> {
-    const from = this.details.relayerAddress as Address;
-    await this.client.impersonateAccount({ address: from });
-    await this.client.setBalance({ address: from, value: parseEther("1") });
-    return from;
+    await this.client.impersonateAccount({ address: RELAYER_ADDRESS });
+    await this.client.setBalance({ address: RELAYER_ADDRESS, value: parseEther("1") });
+    return RELAYER_ADDRESS;
   }
 
   /** A withdrawal of yield shares: the router redeems them and pays the recipient in USDT. */

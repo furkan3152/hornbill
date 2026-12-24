@@ -1,6 +1,6 @@
 /** The worker without any money at stake: who is in the pool, who filled a wallet, the practice run and the attack on the seal. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PLAY, PP_USDT } from "../src/core/config.ts";
+import { PLAY } from "../src/core/config.ts";
 import type { Practice } from "../src/core/practice.ts";
 import { type PublicRecord, parsePublicRecord } from "../src/core/record.ts";
 import { type Play, run } from "../src/threads/play.ts";
@@ -20,20 +20,30 @@ beforeEach(async () => {
   run(port1, { read, wait: async () => {} });
   expect(await up).toBe("up");
 });
-afterEach(() => open.splice(0).forEach((p) => p.close()));
-
-it("counts the wallets that have paid into the pool, and reads the record once for everything", async () => {
-  const people = new Set(record.deposits.filter((d) => d.asset === PP_USDT.toLowerCase()).map((d) => d.from)).size;
-  expect(people).toBeGreaterThan(40);
-  expect(await far.people()).toBe(people);
-  open.push(await far.practise());
-  expect(read).toHaveBeenCalledTimes(1);
+afterEach(() => {
+  open.splice(0).forEach((p) => p.close());
+  vi.unstubAllGlobals();
 });
 
-it("asks again when the record could not be read, and says so in a sentence", async () => {
+it("asks our own server for the number of people, and leaves the long record alone", async () => {
+  const asked: string[] = [];
+  let answer = () => Response.json({ people: 53 });
+  vi.stubGlobal("location", { origin: "https://page.example" });
+  vi.stubGlobal("fetch", async (u: string) => (asked.push(u), answer()));
+  expect(await far.people()).toBe(53);
+  expect(asked).toEqual(["https://page.example/api/people"]);
+  for (const bad of [() => Response.json({ error: "The pool's public index did not answer." }, { status: 502 }), () => Response.json({ people: "many" }), () => new Response("<html>")]) {
+    answer = bad;
+    await expect(far.people()).rejects.toThrow(/did not answer/);
+  }
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("reads the record once for everybody who practises, asks again when that went wrong, and says so in a sentence", async () => {
   read.mockRejectedValueOnce(new TypeError("fetch failed"));
-  await expect(far.people()).rejects.toThrow("A service did not answer. Check your connection and try again in a minute.");
-  expect(await far.people()).toBeGreaterThan(40);
+  await expect(far.practise()).rejects.toThrow("A service did not answer. Check your connection and try again in a minute.");
+  open.push(await far.practise(), await far.practise());
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 it("hands over a refill wallet with play money, each time a new one", async () => {

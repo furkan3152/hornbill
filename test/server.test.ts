@@ -5,10 +5,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
+import type { Plugin } from "vite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Limiter, visitor } from "../server/limit.ts";
 import { HEADERS } from "../server/headers.ts";
-import { ASP_URL, POOL, PUBLIC_NODES, RELAYER_URL, USDT } from "../src/core/config.ts";
+import { POOL, PP_USDT, PP_USDT_ROUTER, PUBLIC_NODES, RELAYER_ADDRESS, RELAYER_URL, USDT } from "../src/core/config.ts";
 
 const at = (s: Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
 const listen = (s: Server) => new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
@@ -46,11 +47,30 @@ const call = (method: string, params: unknown[] = [], id: unknown = 1) => ({ jso
 const logs = (o: object = {}) => call("eth_getLogs", [{ address: POOL.poolVault, topics: [], fromBlock: "0x7000000", toBlock: "0x700270f", ...o }]);
 const loadRpc = async () => (await import("../server/rpc.ts")).POST;
 
+/** Where the web server under test stands. */
+let url: string;
+/** node:http, because fetch does not let a test choose these headers. */
+const ask = (path: string, headers: Record<string, string> = {}, method = "GET", body?: string) =>
+  new Promise<{ status: number; headers: IncomingMessage["headers"]; body: Buffer }>((ok, no) => {
+    const req = request(`${url}${path}`, { method, headers }, async (res) => {
+      const parts: Buffer[] = [];
+      try {
+        for await (const c of res) parts.push(c as Buffer);
+        ok({ status: res.statusCode!, headers: res.headers, body: Buffer.concat(parts) });
+      } catch (e) {
+        no(e);
+      }
+    });
+    req.on("error", no).end(body);
+  });
+const own = { "sec-fetch-site": "same-origin" };
+
 describe("visitors", () => {
-  it("one IPv6 /64 is one visitor, and an IPv4 address is itself however it is written", () => {
-    expect(new Set(["2001:db8::1", "2001:db8::ffff:2", "2001:0db8:0:0:9:8:7:6", "2001:DB8:0:0::4"].map(visitor)).size).toBe(1);
-    expect(visitor("2001:db8:0:1::1")).not.toBe(visitor("2001:db8::1"));
-    expect(visitor("::1")).toBe("0:0:0:0::/64");
+  it("one IPv6 line is one visitor, and an IPv4 address is itself however it is written", () => {
+    // An ordinary line has a /56, which is 256 networks.
+    expect(new Set(["2001:db8::1", "2001:db8::ffff:2", "2001:0db8:0:ff:9:8:7:6", "2001:DB8:0:0::4"].map(visitor)).size).toBe(1);
+    expect(visitor("2001:db8:0:100::1")).not.toBe(visitor("2001:db8::1"));
+    expect(visitor("::1")).toBe("0:0:0:0::/56");
     expect(visitor("::ffff:9.8.7.6")).toBe("9.8.7.6");
     expect(visitor("junk")).toBe("unknown");
   });
@@ -209,7 +229,6 @@ describe("the web server", () => {
   const PROOF = 40_000_000;
   let root: string;
   let server: Server;
-  let url: string;
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), "hornbill-test-"));
     await mkdir(join(root, "dist/assets"), { recursive: true });
@@ -231,21 +250,6 @@ describe("the web server", () => {
   });
   afterEach(() => void (server.closeAllConnections(), server.close()));
 
-  /** node:http, because fetch does not let a test choose these headers. */
-  const ask = (path: string, headers: Record<string, string> = {}, method = "GET", body?: string) =>
-    new Promise<{ status: number; headers: IncomingMessage["headers"]; body: Buffer }>((ok, no) => {
-      const req = request(`${url}${path}`, { method, headers }, async (res) => {
-        const parts: Buffer[] = [];
-        try {
-          for await (const c of res) parts.push(c as Buffer);
-          ok({ status: res.statusCode!, headers: res.headers, body: Buffer.concat(parts) });
-        } catch (e) {
-          no(e);
-        }
-      });
-      req.on("error", no).end(body);
-    });
-  const own = { "sec-fetch-site": "same-origin" };
   const chainId = JSON.stringify(call("eth_chainId"));
 
   it("serves the page, with every security header, and compresses", async () => {
@@ -253,8 +257,8 @@ describe("the web server", () => {
     expect(page.body.toString()).toContain("front page");
     for (const [k, v] of Object.entries(HEADERS)) expect(page.headers[k.toLowerCase()]).toBe(v);
     expect(HEADERS["Content-Security-Policy"]).toMatch(/script-src 'self' 'wasm-unsafe-eval';/);
-    // The page may talk to these and to nobody else.
-    expect(/connect-src ([^;]*);/.exec(HEADERS["Content-Security-Policy"]!)![1]!.split(" ").sort()).toEqual(["'self'", ASP_URL, RELAYER_URL, ...PUBLIC_NODES].sort());
+    // The page may talk to these and to nobody else. The pool's index is not among them: only this server asks it.
+    expect(/connect-src ([^;]*);/.exec(HEADERS["Content-Security-Policy"]!)![1]!.split(" ").sort()).toEqual(["'self'", RELAYER_URL, ...PUBLIC_NODES].sort());
     const js = await ask("/assets/a.js", { "accept-encoding": "br, gzip" });
     expect([js.headers["content-encoding"], js.headers["cache-control"]]).toEqual(["gzip", "public, max-age=31536000, immutable"]);
     expect(gunzipSync(js.body)).toEqual(await readFile(join(root, "dist/assets/a.js")));
@@ -317,16 +321,41 @@ describe("the web server", () => {
     expect((await ask("/api/payouts", {}, "POST", "{}")).status).toBe(403);
     expect((await ask("/api/payouts", own, "POST", "{}")).status).toBe(400);
   });
-  it("treats a whole IPv6 /64 as one visitor, and believes the header only on Render", async () => {
+  it("treats a whole IPv6 line as one visitor, and believes the header only on Render", async () => {
     const batch = JSON.stringify(Array.from({ length: 10 }, (_, i) => call("eth_chainId", [], i)));
     const flood = async (n: number, ip: (i: number) => string) => {
       const got: number[] = [];
       for (let i = 0; i < n; i++) got.push((await ask("/api/rpc", { ...own, "cf-connecting-ip": ip(i) }, "POST", batch)).status);
       return got.filter((s) => s === 200).length;
     };
-    expect(await flood(110, (i) => `2001:db8::${i.toString(16)}`)).toBe(100);
+    expect(await flood(110, (i) => `2001:db8:0:${i.toString(16)}::1`)).toBe(100);
     vi.stubEnv("RENDER", "");
     expect(await flood(110, (i) => `9.9.9.${i}`)).toBe(100);
+  });
+  it("holds 16 unfinished requests of one visitor and 400 of all, and the oldest makes room for whoever comes", async () => {
+    const begin = (ip: string) => {
+      const req = request(`${url}/api/links`, { method: "POST", agent: false, headers: { ...own, "cf-connecting-ip": ip, "content-length": 100 } });
+      const status = new Promise<number>((ok) => req.on("response", (res) => ok(res.resume().statusCode!)).on("error", () => ok(0)));
+      req.write("{");
+      return { req, status };
+    };
+    /** What each was told so far. 0 is a closed line, 1 is nothing. */
+    const told = async (all: ReturnType<typeof begin>[], status: number) => (await Promise.all(all.map((r) => Promise.race([r.status, wait(500).then(() => 1)])))).filter((s) => s === status).length;
+    const many = (n: number, ip: (i: number) => string) => Array.from({ length: n }, (_, i) => begin(ip(i)));
+    const greedy = many(20, () => "10.0.0.1");
+    expect([await told(greedy, 429), await told(greedy, 1)]).toEqual([4, 16]);
+    for (const { req } of greedy) req.end(" ".repeat(99));
+    // Read to its end, and no list of addresses. Now all places are free again.
+    expect(await told(greedy, 400)).toBe(16);
+    const log = vi.spyOn(console, "error");
+    const crowd = many(400, (i) => `10.0.1.${i % 25}`);
+    expect(await told(crowd, 1)).toBe(400);
+    expect((await ask("/api/links", { ...own, "cf-connecting-ip": "10.0.0.2" }, "POST", "{}")).status).toBe(400);
+    expect([await told(crowd, 0), await told(crowd, 1)]).toEqual([1, 399]);
+    for (const { req } of crowd) req.destroy();
+    // Nothing here is an error of the server, and nobody can fill its log this way.
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
   it("limits how much of the proof files one visitor can take, and counts only what was sent", async () => {
     const drop = () => new Promise<void>((ok) => request(`${url}/circuits/deposit/zkey`, { headers: { ...own, "cf-connecting-ip": "2001:db8::1" } }, (r) => (r.destroy(), ok())).end());
@@ -357,5 +386,520 @@ describe("the web server", () => {
     answer = plain;
     await wait(20);
     expect((await ask("/api/rpc", own, "POST", chainId)).status).toBe(200);
+  });
+});
+
+describe("what the page asks 0xbow through this server", () => {
+  const SNAPSHOT = "/api/asp/56/public/event-snapshot/payload";
+  const LEAVES = "/api/asp/association-set/leaves";
+  const LABELS = ["/api/asp/labels/rejected", "/api/asp/labels/poi-required"];
+  const DETAILS = "/api/relayer/v1/details";
+  const QUOTE = "/api/relayer/v1/quote/evm/56/receive";
+  const RELAY = "/api/relayer/v1/relay/evm/56/withdrawal";
+  /** The index and the relayer in one. */
+  let bow: Server;
+  let heard: { method: string; url: string; headers: string; body: string }[];
+  let reply: (res: ServerResponse, url: string) => void;
+  let server: Server;
+  /** What the page writes when it asks for the terms of a refill. */
+  const WISH = JSON.stringify({ asset: PP_USDT, commit: true, recipient: `0x${"5".repeat(40)}`, extraGas: false, amount: "20000000000000000000" });
+  let offers = 0;
+  const signed = (n: number) => ({ feeAmount: "5", signedRelayerCommitment: `0x${String(n).padStart(130, "aB")}` });
+  const offer = (res: ServerResponse) => void res.writeHead(201).end(JSON.stringify({ feeAmount: "5", feeCommitment: signed(++offers) }));
+  /** A payment with an offer that this server has just handed out. */
+  const payment = async () => {
+    const before = reply;
+    reply = offer;
+    await ask(QUOTE, own, "POST", WISH);
+    reply = before;
+    heard.pop();
+    return JSON.stringify({ proof: 1, signedFeeCommitment: signed(offers) });
+  };
+  beforeAll(async () => {
+    bow = createServer(async (req, res) => {
+      let body = "";
+      for await (const c of req) body += c;
+      heard.push({ method: req.method!, url: req.url!, headers: JSON.stringify(req.headers), body });
+      reply(res, req.url!);
+    });
+    await listen(bow);
+  });
+  afterAll(() => void (bow.closeAllConnections(), bow.close()));
+  beforeEach(async () => {
+    heard = [];
+    reply = (res) => void res.end("{}");
+    vi.stubEnv("ASP_URL", `${at(bow)}/index`);
+    vi.stubEnv("RELAYER_URL", `${at(bow)}/relayer`);
+    ({ server } = await (await import("../server/index.ts")).app(await mkdtemp(join(tmpdir(), "hornbill-test-"))));
+    await listen(server);
+    url = at(server);
+  });
+  afterEach(() => void (vi.unstubAllGlobals(), server.closeAllConnections(), server.close()));
+
+  it("passes these questions on and no other", async () => {
+    const asked = async (method: string, path: string, body?: string) => {
+      heard = [];
+      const { status } = await ask(path, own, method, body);
+      return [status, ...heard.map((h) => `${h.method} ${h.url} ${h.body}`.trim())];
+    };
+    const which = `chainId=56&entrypoint=${POOL.entrypoint}`;
+    expect(await asked("GET", SNAPSHOT)).toEqual([200, `GET /index/56/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`]);
+    for (const list of ["labels/rejected", "labels/poi-required", "association-set/leaves"]) expect(await asked("GET", `/api/asp/${list}`)).toEqual([200, `GET /index/${list}?${which}`]);
+    expect(await asked("GET", DETAILS)).toEqual([200, "GET /relayer/v1/details"]);
+    expect(await asked("POST", QUOTE, WISH)).toEqual([200, `POST /relayer/v1/quote/evm/56/receive ${WISH}`]);
+    const paid = await payment();
+    expect(await asked("POST", RELAY, paid)).toEqual([200, `POST /relayer/v1/relay/evm/56/withdrawal ${paid}`]);
+    for (const path of [SNAPSHOT, LEAVES, DETAILS, "/api/people"]) expect(await asked("POST", path, "{}")).toEqual([405]);
+    for (const path of [QUOTE, RELAY]) expect(await asked("GET", path)).toEqual([405]);
+    // The first two would name a single note, and nobody needs the third.
+    for (const path of ["/api/asp/labels/5/status", "/api/asp/56/public/note-events", "/api/asp/association-set/root", "/api/asp", "/api/asp/", "/api/asp/public-key", "/api/asp/1/public/event-snapshot/payload", "/api/relayer", "/api/relayer/v1/quote/evm/1/receive", "/api/relayer/v1/relay/evm/56/transfer", `${LEAVES}/`]) expect([path, ...(await asked("GET", path))]).toEqual([path, 404]);
+  });
+
+  it("writes each question itself, and takes nothing from the page but the block that a long list goes on from", async () => {
+    await ask(`${LEAVES}?chainId=1&entrypoint=0x1&label=5`, own);
+    await ask(`${DETAILS}?a=1`, own);
+    expect(heard.map((h) => h.url)).toEqual([`/index/association-set/leaves?chainId=56&entrypoint=${POOL.entrypoint}`, "/relayer/v1/details"]);
+    // Every other number would be another long list for this server to work on.
+    const since = async (block: string) => (await ask(`${SNAPSHOT}?entrypoint=0x1&sinceBlock=${block}&since=3`, own)).status;
+    const refused = async (blocks: string[]) => {
+      heard = [];
+      for (const block of blocks) expect([block, await since(block)]).toEqual([block, 400]);
+      expect(heard).toEqual([]);
+    };
+    await refused(["", "-1", "1e9", "0x10", "7%20", "7%26label%3D5", "7".repeat(30), "141000000"]);
+    reply = (res) => void res.end(page({ hasMore: true }));
+    await ask(SNAPSHOT, own);
+    await refused(["141000001"]);
+    reply = (res) => void res.end(page({ snapshotBlockNumber: "141000001" }));
+    expect(await since("141000000")).toBe(200);
+    expect(heard.map((h) => h.url)).toEqual([`/index/56/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}&sinceBlock=141000000`]);
+    // That was the end of the list.
+    await refused(["141000001"]);
+  });
+
+  it("asks the relayer for nothing but a refill's terms, and hands over no payment without an offer that came through here", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    for (const odd of ["", "{}", '{"a":1}', WISH.replace("true", "false"), WISH.replace(PP_USDT, USDT), WISH.replace('"amount":"', '"amount":"-'), WISH.replace("}", ',"more":1}')]) expect([odd, (await ask(QUOTE, own, "POST", odd)).status]).toEqual([odd, 400]);
+    for (const odd of ["", "{}", '{"proof":1}', JSON.stringify({ proof: 1, signedFeeCommitment: signed(5_000) })]) expect([odd, (await ask(RELAY, own, "POST", odd)).status]).toEqual([odd, 403]);
+    expect(heard).toEqual([]);
+    const [paid, later] = [await payment(), await payment()];
+    // The SDK sends a payment up to four times when the line breaks.
+    const got: number[] = [];
+    for (let i = 0; i < 7; i++) got.push((await ask(RELAY, own, "POST", paid)).status);
+    expect(got).toEqual([200, 200, 200, 200, 200, 403, 403]);
+    vi.advanceTimersByTime(4 * 60_000);
+    expect((await ask(RELAY, own, "POST", later)).status).toBe(200);
+    vi.advanceTimersByTime(60_000);
+    expect((await ask(RELAY, own, "POST", later)).status).toBe(403);
+  });
+
+  it("understands what the SDK writes when it asks for terms and hands a payment over", async () => {
+    const { interactor } = await import("../src/core/spend.ts");
+    const real = fetch;
+    vi.stubGlobal("fetch", (to: string, o: RequestInit) => real(to, { ...o, headers: { ...(o.headers as object), ...own } }));
+    const relayer = { url: `${url}/api/relayer`, name: "0xbow", status: "active", chainId: 56, chainType: "evm", address: RELAYER_ADDRESS, processorAddress: POOL.relay } as const;
+    const terms = { recipient: USDT, asset: PP_USDT, amountSent: "7", amountReceived: "5", data: "0x00", expiration: Date.now() + 60_000, ...signed(++offers) };
+    reply = (res, path) => void res.writeHead(201).end(JSON.stringify(path.includes("quote") ? { txCost: "1", gasPrice: "1", feeAmount: "5", amountSent: "7", amountReceived: "5", feeCommitment: terms } : { txHash: "0x5" }));
+    for (const extraGas of [true, false]) await interactor(relayer).getWithdrawalQuote(relayer, { asset: PP_USDT, amount: "20000000000000000000", recipient: USDT, extraGas, commit: true });
+    const two = ["0x1", "0x2"];
+    const paid = { proof: { proof: { pi_a: two, pi_b: [two, two], pi_c: two, protocol: "groth16", curve: "bn128" }, publicSignals: two }, noteData: [], signedFeeCommitment: terms, inputNullifierNumber: 1, outputCommitmentNumber: 1, processorAddress: PP_USDT_ROUTER, minUnderlyingOut: "0x5" };
+    expect(await interactor(relayer).relayWithdrawal(relayer, paid as never)).toBe("0x5");
+    expect(heard).toHaveLength(3);
+  });
+
+  it("answers its own page only", async () => {
+    for (const site of ["cross-site", "same-site", "none"]) {
+      for (const path of [SNAPSHOT, DETAILS]) expect((await ask(path, { "sec-fetch-site": site })).status).toBe(403);
+      for (const path of [QUOTE, RELAY]) expect((await ask(path, { "sec-fetch-site": site }, "POST", "{}")).status).toBe(403);
+    }
+    expect((await ask(RELAY, { origin: "https://evil.example" }, "POST", "{}")).status).toBe(403);
+    expect(heard).toEqual([]);
+  });
+
+  it("tells 0xbow nothing about who asked", async () => {
+    const paid = await payment();
+    const visitor = { ...own, cookie: "a=visitor-mark", "user-agent": "visitor-mark/1.0", referer: "https://visitor-mark.example/", "accept-language": "tr-TR", authorization: "visitor-mark", origin: "https://visitor-mark.example", "x-forwarded-for": "203.0.113.9", "cf-connecting-ip": "203.0.113.9", "x-client-ip": "203.0.113.9", "x-other": "visitor-mark" };
+    vi.stubEnv("RENDER", "true");
+    for (const path of [SNAPSHOT, LEAVES, DETAILS]) expect((await ask(path, visitor)).status).toBe(200);
+    for (const [path, body] of [[QUOTE, WISH], [RELAY, paid]] as const) expect((await ask(path, visitor, "POST", body)).status).toBe(200);
+    expect(heard).toHaveLength(5);
+    expect(JSON.stringify(heard)).not.toMatch(/visitor-mark|203\.0\.113\.9|tr-TR/);
+  });
+
+  it("hands on what 0xbow says and how, also when it says no", async () => {
+    const paid = await payment();
+    // By these words the page knows that the pool has a new list of approved deposits, and proves the payment again.
+    const words = '{"error":"execution reverted: InvalidASPRoot() 0xbc158616"}';
+    for (const [path, status, body] of [[QUOTE, 201, WISH], [RELAY, 400, paid], [RELAY, 500, paid], [DETAILS, 429], [LEAVES, 503], [SNAPSHOT, 404]] as const) {
+      reply = (res) => void res.writeHead(status, { "content-type": "text/html", "set-cookie": "a=b" }).end(words);
+      const r = await ask(path, own, body ? "POST" : "GET", body);
+      expect([path, r.status, r.body.toString(), r.headers["content-type"], r.headers["cache-control"], r.headers["set-cookie"]]).toEqual([path, status, words, "application/json", "no-store", undefined]);
+    }
+  });
+
+  it("asks again when the line breaks, but not after any other failure, and says which of the two did not answer", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const paid = await payment();
+    const all = () => {
+      // What is kept has been forgotten by then.
+      vi.advanceTimersByTime(60_000);
+      heard = [];
+      return Promise.all(([[SNAPSHOT], [LEAVES], [DETAILS], [QUOTE, WISH], [RELAY, paid]] as const).map(async ([path, body]) => {
+        const r = await ask(path, own, body ? "POST" : "GET", body);
+        return [r.status, JSON.parse(r.body.toString()).error];
+      }));
+    };
+    const [index, relayer] = [[502, "The pool's public index did not answer. Try again in a minute."], [502, "The pool's relayer did not answer. Try again in a minute."]];
+    // Nobody can say what became of a payment that was handed over.
+    const silent = [index, index, relayer, relayer, [502, "The pool's relayer did not answer. The payment may still go through."]];
+    // The line breaks before a word is said, or in the middle of one.
+    const breaks = [(res: ServerResponse) => void res.destroy(), (res: ServerResponse) => void (res.writeHead(200, { "content-length": 100 }).write('{"labels":'), setTimeout(() => res.destroy(), 20))];
+    for (const broken of breaks) {
+      const tries = new Map<string, number>();
+      reply = (res, path) => (tries.set(path, (tries.get(path) ?? 0) + 1), tries.get(path)! < 4 ? broken(res) : void res.end("{}"));
+      expect(await all()).toEqual(Array(5).fill([200, undefined]));
+      expect(heard).toHaveLength(20);
+    }
+    reply = breaks[0]!;
+    expect(await all()).toEqual(silent);
+    expect(heard).toHaveLength(20);
+    // The relayer may have taken what it heard before the line broke. That it has heard enough by now says nothing about that.
+    reply = (res) => (heard.length === 1 ? void res.destroy() : void res.writeHead(429).end("{}"));
+    heard = [];
+    const later = await ask(RELAY, own, "POST", paid);
+    expect([later.status, JSON.parse(later.body.toString()).error, heard.length]).toEqual([...silent[4]!, 2]);
+  });
+
+  it("follows 0xbow nowhere else", async () => {
+    const paid = await payment();
+    // Somewhere else there may be anybody. And one answer without a word in it.
+    for (const reached of [(res: ServerResponse, path: string) => void (path === "/stranger" ? res.end("{}") : res.writeHead(307, { location: "/stranger" }).end()), (res: ServerResponse) => void res.writeHead(204).end()]) {
+      heard = [];
+      reply = reached;
+      expect((await ask(LEAVES, own)).status).toBe(502);
+      for (const [path, body] of [[QUOTE, WISH], [RELAY, paid]] as const) expect((await ask(path, own, "POST", body)).status).toBe(502);
+      expect(heard.map((h) => h.url.split("?")[0])).toEqual(["/index/association-set/leaves", "/relayer/v1/quote/evm/56/receive", "/relayer/v1/relay/evm/56/withdrawal"]);
+    }
+  });
+
+  it("gives up before the page does, and waits a minute for an answer about a payment", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const paid = await payment();
+    const asked: number[] = [];
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => (asked.push(ms), real(50)));
+    for (const silence of [() => {}, (res: ServerResponse) => void res.writeHead(200).write("{")]) {
+      reply = silence;
+      for (const path of [SNAPSHOT, LEAVES, DETAILS]) expect((await ask(path, own)).status).toBe(502);
+      for (const [path, body] of [[QUOTE, WISH], [RELAY, paid]] as const) expect((await ask(path, own, "POST", body)).status).toBe(502);
+      vi.advanceTimersByTime(60_000);
+    }
+    spy.mockRestore();
+    // The SDK waits 15 seconds for anything.
+    expect(asked).toEqual([12_000, 12_000, 12_000, 12_000, 60_000, 12_000, 12_000, 12_000, 12_000, 60_000]);
+  });
+
+  it("takes a long list, and stops an answer that does not end", async () => {
+    const long = JSON.stringify({ notes: "x".repeat(15_000_000) });
+    reply = (res) => void res.end(long);
+    expect(gunzipSync((await ask(SNAPSHOT, { ...own, "accept-encoding": "gzip" })).body).length).toBe(long.length);
+    let given = 0;
+    reply = (res) => {
+      const more = () => {
+        while (!res.destroyed && given < 600e6) {
+          given += 1e6;
+          if (!res.write(Buffer.alloc(1e6, 0x20))) return void res.once("drain", more);
+        }
+      };
+      more();
+    };
+    expect((await ask(LEAVES, own)).status).toBe(502);
+    await wait(100);
+    expect(given).toBeLessThan(60e6);
+  });
+
+  it("asks once what several want to know at the same moment, and whoever leaves takes nothing from the others", async () => {
+    let held: ServerResponse[] = [];
+    reply = (res) => void held.push(res);
+    for (const path of [SNAPSHOT, LEAVES, DETAILS]) {
+      [heard, held] = [[], []];
+      const leaves = request(`${url}${path}`, { headers: own }).on("error", () => {});
+      leaves.end();
+      await expect.poll(() => held.length).toBe(1);
+      const others = [ask(path, own), ask(path, own)];
+      await wait(30);
+      leaves.destroy();
+      await wait(30);
+      for (const res of held) res.end('{"leaves":["5"]}');
+      for (const r of await Promise.all(others)) expect([r.status, r.body.toString()]).toEqual([200, '{"leaves":["5"]}']);
+      expect([path, heard.length]).toEqual([path, 1]);
+    }
+  });
+
+  it("hands a payment over once when the page sends it again before the relayer has answered", async () => {
+    const [one, other] = [await payment(), await payment()];
+    // The SDK waits 15 seconds and then sends the same payment again.
+    const held: ServerResponse[] = [];
+    reply = (res) => void held.push(res);
+    const twice = [ask(RELAY, own, "POST", one), ask(RELAY, own, "POST", one)];
+    const another = ask(RELAY, own, "POST", other);
+    await expect.poll(() => held.length).toBeGreaterThanOrEqual(2);
+    await wait(30);
+    expect(heard.map((h) => h.body).sort()).toEqual([one, other].sort());
+    for (const res of held) res.end('{"txHash":"0x5"}');
+    for (const r of await Promise.all([...twice, another])) expect(r.body.toString()).toBe('{"txHash":"0x5"}');
+    // Later it is a new question, and the relayer knows best what to say to it.
+    reply = (res) => void res.writeHead(400).end('{"error":"spent"}');
+    expect((await ask(RELAY, own, "POST", one)).status).toBe(400);
+  });
+
+  it("keeps the pool's record for five seconds and the relayer's details for a minute, and nothing else", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const paid = await payment();
+    let n = 0;
+    reply = (res) => void res.end(JSON.stringify({ n: ++n }));
+    const told = async (path: string, body?: string) => JSON.parse((await ask(path, own, body ? "POST" : "GET", body)).body.toString()).n;
+    for (const [path, ms] of [[SNAPSHOT, 5_000], [DETAILS, 60_000]] as const) {
+      const first = await told(path);
+      vi.advanceTimersByTime(ms - 1);
+      expect([path, await told(path)]).toEqual([path, first]);
+      vi.advanceTimersByTime(1);
+      expect([path, await told(path)]).toEqual([path, first + 1]);
+    }
+    // A new list of approved deposits has to be seen at once, and each payment has its own terms.
+    for (const [path, body] of [[LEAVES], [LABELS[0]!], [LABELS[1]!], [QUOTE, WISH], [RELAY, paid]] as const) {
+      const first = await told(path, body);
+      expect([path, await told(path, body)]).toEqual([path, first + 1]);
+    }
+  });
+
+  it("does not ask on and on while 0xbow refuses, and asks again after five seconds", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    for (const path of [SNAPSHOT, DETAILS]) {
+      heard = [];
+      reply = (res) => void res.writeHead(500).end("{}");
+      for (let i = 0; i < 20; i++) expect((await ask(path, own)).status).toBe(500);
+      expect([path, heard.length]).toEqual([path, 1]);
+      vi.advanceTimersByTime(5_000);
+      reply = (res) => void res.end("{}");
+      expect((await ask(path, own)).status).toBe(200);
+    }
+  });
+
+  /** A page of the index. */
+  const page = (o: object = {}) => JSON.stringify({ chainId: "56", snapshotBlockNumber: "141000000", generatedAt: "2026-12-24T08:00:00.000Z", notes: [{ hint: "0x5" }], hasMore: false, ...o });
+
+  it("tells a page that has the newest lists so without sending them, and which block they reach by now", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    reply = (res) => void res.end(page());
+    const first = await ask(SNAPSHOT, own);
+    const tag = first.headers.etag!;
+    expect([first.status, tag, first.headers["x-snapshot-block"]]).toEqual([200, expect.stringMatching(/^W\/"[0-9a-f]{32}"$/), "141000000"]);
+    // Another block and another time, and nothing new on the lists.
+    vi.advanceTimersByTime(5_000);
+    const later = page({ snapshotBlockNumber: "141000011", generatedAt: "2026-12-24T08:00:05.000Z" });
+    reply = (res) => void res.end(later);
+    for (const known of [tag, tag.slice(2), `"older", ${tag}`]) {
+      const same = await ask(SNAPSHOT, { ...own, "if-none-match": known });
+      expect([same.status, same.body.length, same.headers.etag, same.headers["x-snapshot-block"]]).toEqual([304, 0, tag, "141000011"]);
+    }
+    const whole = await ask(SNAPSHOT, own);
+    expect([whole.status, whole.headers.etag, whole.body.toString()]).toEqual([200, tag, later]);
+    // One more note, or another one in its place: then the list is no longer than before.
+    for (const notes of [[{ hint: "0x5" }, { hint: "0x6" }], [{ hint: "0x7" }]]) {
+      vi.advanceTimersByTime(5_000);
+      reply = (res) => void res.end(page({ snapshotBlockNumber: "141000022", notes }));
+      const changed = await ask(SNAPSHOT, { ...own, "if-none-match": tag });
+      expect([changed.status, JSON.parse(changed.body.toString() || "{}").notes, changed.headers.etag === tag]).toEqual([200, notes, false]);
+    }
+  });
+
+  it("does so for every list of the index, and for nothing else", async () => {
+    const paid = await payment();
+    reply = (res) => void res.end('{"leaves":["5"]}');
+    for (const path of [LEAVES, ...LABELS]) {
+      const { headers } = await ask(path, own);
+      const same = await ask(path, { ...own, "if-none-match": headers.etag! });
+      expect([path, same.status, same.body.length, same.headers["x-snapshot-block"]]).toEqual([path, 304, 0, undefined]);
+    }
+    for (const [path, body] of [[DETAILS], [QUOTE, WISH], [RELAY, paid]] as const) expect((await ask(path, own, body ? "POST" : "GET", body)).headers.etag).toBeUndefined();
+    // What is no list gets no tag either. Whoever kept it would never ask again.
+    reply = (res) => void res.writeHead(500).end('{"leaves":["5"]}');
+    expect((await ask(LEAVES, own)).headers.etag).toBeUndefined();
+    for (const odd of ["<html>", "null", ""]) {
+      reply = (res) => void res.end(odd);
+      expect([odd, (await ask(LEAVES, own)).status]).toEqual([odd, 502]);
+    }
+    // Only a number is handed on as one.
+    reply = (res) => void res.end(page({ snapshotBlockNumber: "a block" }));
+    const strange = await ask(SNAPSHOT, own);
+    expect([strange.status, strange.headers["x-snapshot-block"]]).toEqual([200, undefined]);
+  });
+
+  it("sends a long answer compressed to whoever takes that", async () => {
+    const long = page({ notes: Array.from({ length: 500 }, (_, i) => ({ hint: `0x${i}` })) });
+    reply = (res) => void res.end(long);
+    for (const path of [SNAPSHOT, LEAVES, DETAILS]) {
+      const packed = await ask(path, { ...own, "accept-encoding": "gzip, deflate, br, zstd" });
+      expect([path, packed.headers["content-encoding"], gunzipSync(packed.body).toString() === long, packed.body.length < long.length / 3]).toEqual([path, "gzip", true, true]);
+      for (const other of ["br", "gzip;q=0", "identity"]) {
+        const plain = await ask(path, { ...own, "accept-encoding": other });
+        expect([path, other, plain.headers["content-encoding"], plain.body.toString() === long]).toEqual([path, other, undefined, true]);
+      }
+    }
+    // A short one would get longer.
+    reply = (res) => void res.end("{}");
+    expect((await ask(LABELS[0]!, { ...own, "accept-encoding": "gzip" })).headers["content-encoding"]).toBeUndefined();
+  });
+
+  /** Somebody at another address. Only Render's own edge can say that. */
+  const from = (ip: string) => ({ ...own, "cf-connecting-ip": ip });
+  const quote = (ip: string) => ask(QUOTE, from(ip), "POST", WISH);
+
+  it("tells the front page how many wallets have put USDT in, and sends it none of the lists", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const deposits = [[PP_USDT, "0xAb"], [PP_USDT.toLowerCase(), "0xab"], [PP_USDT, "0x6"], [USDT, "0x7"]].map(([asset, depositAddress]) => ({ asset, depositAddress }));
+    reply = (res) => void res.end(page({ deposits }));
+    const people = async () => {
+      const { status, body } = await ask("/api/people", own);
+      return [status, body.toString()];
+    };
+    for (let i = 0; i < 20; i++) expect(await people()).toEqual([200, '{"people":2}']);
+    expect(heard).toHaveLength(1);
+    // Whoever wants the lists still gets them.
+    expect(JSON.parse((await ask(SNAPSHOT, own)).body.toString()).deposits).toHaveLength(4);
+    vi.advanceTimersByTime(600_000);
+    reply = (res) => void res.writeHead(500).end('{"error":"down"}');
+    expect((await people())[0]).toBe(502);
+  });
+
+  it("stays below what the relayer allows one address, however many people ask", async () => {
+    vi.stubEnv("RENDER", "true");
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const [offers, details]: [number[], number[]] = [[], []];
+    // As long as the details fail, everybody asks for them again.
+    reply = (res, path) => (path.includes("quote") ? (offers.push(Date.now()), res.writeHead(201).end("{}")) : (details.push(Date.now()), res.writeHead(500).end("{}"))) as unknown as void;
+    // One asks twice early and the crowd comes late, so that three of our half minutes fall into one of the relayer's minutes.
+    for (let s = 0; s < 150; s++) {
+      const n = s === 0 ? 2 : s < 26 ? 0 : 4;
+      for (let i = 0; i < n; i++) await Promise.all([quote(`10.0.${s}.${s && i}`), ask(DETAILS, from(`10.1.${s}.${i}`))]);
+      vi.advanceTimersByTime(1_000);
+    }
+    const most = (l: number[]) => Math.max(...l.map((t) => l.filter((x) => x >= t && x < t + 60_000).length));
+    // It allows 40 and 60.
+    expect([most(offers), most(details)]).toEqual([34, 12]);
+  });
+
+  it("does not count who gets an answer that is there already", async () => {
+    vi.stubEnv("RENDER", "true");
+    for (const path of [DETAILS, SNAPSHOT]) {
+      heard = [];
+      for (let i = 0; i < 100; i++) expect((await ask(path, from(`10.0.${i}.1`))).status).toBe(200);
+      expect(heard).toHaveLength(1);
+    }
+  });
+
+  it("has an offer and the lists for whoever comes, however much a few strangers ask for, and says when to come back", async () => {
+    vi.stubEnv("RENDER", "true");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Three of them take every offer they can get, for twenty minutes. Somebody new comes in each half minute.
+    const came: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      for (let j = 0; j < 12; j++) await quote(`10.0.0.${j % 3}`);
+      came.push((await quote(`10.0.1.${i}`)).status);
+      vi.advanceTimersByTime(30_000);
+    }
+    expect(came).toEqual(Array(40).fill(200));
+    for (let i = 0; i < 1500; i++) await ask(LEAVES, from(`10.0.0.${i % 5}`));
+    expect((await ask(LEAVES, from("10.0.0.9"))).status).toBe(200);
+    const passes = async (n: number, one: () => ReturnType<typeof ask>) => {
+      const all: Awaited<ReturnType<typeof ask>>[] = [];
+      for (let i = 0; i < n; i++) all.push(await one());
+      const no = all.filter((r) => r.status !== 200);
+      for (const r of no) expect([r.status, JSON.parse(r.body.toString()), Number(r.headers["retry-after"]) > 0, Number(r.headers["retry-after"]) <= 60]).toEqual([429, { error: "Too many requests. Wait a minute." }, true, true]);
+      return all.length - no.length;
+    };
+    expect(await passes(15, () => quote("10.0.0.8"))).toBe(7);
+    expect(await passes(320, () => ask(LEAVES, from("10.0.0.8")))).toBe(300);
+    // Out of the pool in public goes without any of this.
+    expect((await ask("/api/rpc", from("10.0.0.8"), "POST", JSON.stringify(call("eth_chainId")))).status).toBe(200);
+    vi.advanceTimersByTime(60_000);
+    expect(await passes(1, () => quote("10.0.0.8"))).toBe(1);
+    expect(await passes(1, () => ask(LEAVES, from("10.0.0.8")))).toBe(1);
+  });
+
+  it("counts what it really sends of the lists, and has something left for whoever comes when others have used up the rest", async () => {
+    vi.stubEnv("RENDER", "true");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // An open wallet needs about a quarter of this for all lists together.
+    const long = `{"leaves":"${"x".repeat(1_900_000)}"}`;
+    reply = (res) => void res.end(long);
+    const got = (ip: string, more: Record<string, string> = {}) => ask(SNAPSHOT, { ...from(ip), ...more });
+    const { etag } = (await got("10.0.0.1")).headers;
+    // Whoever hangs up before the answer comes is sent nothing.
+    const held: ServerResponse[] = [];
+    reply = (res) => void held.push(res);
+    await wait(5_000);
+    const gone = Array.from({ length: 20 }, () => request(`${url}${SNAPSHOT}`, { agent: false, headers: from("10.0.0.2") }).on("error", () => {}));
+    for (const req of gone) req.end();
+    await expect.poll(() => held.length).toBe(1);
+    await wait(100);
+    for (const req of gone) req.destroy();
+    await wait(100);
+    held[0]!.end(long);
+    expect((await got("10.0.0.2")).status).toBe(200);
+    // 2 MB of its own and 10 MB of what is there for all are the most that one visitor gets in an hour.
+    for (let i = 0; i < 5; i++) expect([i, (await got("10.0.0.1")).status]).toEqual([i, 200]);
+    vi.advanceTimersByTime(600_000);
+    const no = await got("10.0.0.1");
+    expect([no.status, JSON.parse(no.body.toString()).error, no.headers["retry-after"]]).toEqual([429, "The pool's lists were read too often from your network. Try again in 50 minutes. Until then your money can still leave the pool in public, for everyone to see.", "3000"]);
+    expect((await got("10.0.0.1", { "if-none-match": etag! })).status).toBe(304);
+    expect((await ask("/api/rpc", from("10.0.0.1"), "POST", JSON.stringify(call("eth_chainId")))).status).toBe(200);
+    // Three others take as much, and a fourth the rest of the 40 MB for all.
+    const times: number[] = [];
+    for (let i = 10; i < 20; i++) {
+      times.push(0);
+      while ((await got(`10.0.0.${i}`)).status === 200) times.push(times.pop()! + 1);
+    }
+    expect(times).toEqual([6, 6, 6, 2, 1, 1, 1, 1, 1, 1]);
+    vi.advanceTimersByTime(3_000_000);
+    expect((await got("10.0.0.1")).status).toBe(200);
+  });
+
+  it("keeps one copy of a long list, however many people read it and however slowly", async () => {
+    vi.stubEnv("RENDER", "true");
+    const long = JSON.stringify({ leaves: "x".repeat(1_900_000) });
+    reply = (res) => void res.end(long);
+    expect((await ask(SNAPSHOT, from("10.0.0.1"))).status).toBe(200);
+    const before = process.memoryUsage().arrayBuffers;
+    const slow: IncomingMessage[] = [];
+    for (let i = 0; i < 40; i++) request(`${url}${SNAPSHOT}`, { headers: from(`10.0.1.${i}`) }, (res) => void slow.push(res.pause())).end();
+    await expect.poll(() => slow.length).toBe(40);
+    expect(slow.filter((res) => res.statusCode === 200)).toHaveLength(40);
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(20_000_000);
+    for (const res of slow) res.destroy();
+  });
+
+  it("is there in the same way when somebody runs the page on their own computer", async () => {
+    const { default: config } = await import("../vite.config.ts");
+    const { configureServer, configurePreviewServer } = config.plugins!.flat().find((p) => (p as Plugin).name === "api") as { [k in "configureServer" | "configurePreviewServer"]: (s: object) => void };
+    for (const start of [configureServer, configurePreviewServer]) {
+      let use!: (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
+      start({ middlewares: { use: (f: typeof use) => void (use = f) } });
+      const local = createServer((req, res) => use(req, res, () => void res.end("a page")));
+      await listen(local);
+      url = at(local);
+      heard = [];
+      const { status, headers } = await ask(`${LEAVES}?x=1`, own);
+      expect([status, heard.map((h) => h.url)]).toEqual([200, [`/index/association-set/leaves?chainId=56&entrypoint=${POOL.entrypoint}`]]);
+      expect((await ask(LEAVES, { ...own, "if-none-match": headers.etag! })).status).toBe(304);
+      const paid = await payment();
+      expect((await ask(RELAY, own, "POST", paid)).status).toBe(200);
+      expect(heard.at(-1)!.body).toBe(paid);
+      expect((await ask("/api/rpc", own, "POST", JSON.stringify(call("eth_chainId")))).status).toBe(200);
+      expect((await ask("/api/asp/labels/5/status", own)).status).toBe(404);
+      for (const path of ["/", "//", "/src/main.tsx?t=1"]) expect((await ask(path)).body.toString()).toBe("a page");
+      local.close();
+    }
   });
 });

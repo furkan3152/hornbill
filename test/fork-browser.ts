@@ -33,7 +33,7 @@ const check = (yes: boolean, what: string) => {
 
 const w = await world(8653);
 const { fork, client, usdt } = w;
-Object.assign(process.env, { VITE_ASP_URL: fork.services.asp, VITE_RELAYER_URL: fork.services.relayer, VITE_PUBLIC_NODES: fork.node });
+Object.assign(process.env, { VITE_RELAYER_URL: fork.services.home, VITE_PUBLIC_NODES: fork.node });
 await build({ logLevel: "error", build: { outDir: "test-results/app", emptyOutDir: true } });
 // The fork's stand-ins have an address of their own.
 HEADERS["Content-Security-Policy"] = HEADERS["Content-Security-Policy"]!.replace("connect-src", `connect-src ${new URL(fork.node).origin}`);
@@ -48,9 +48,9 @@ log("app is up");
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const browser = await chromium.launch();
 const broken: string[] = [];
-/** What the pages asked, and whom. */
-const PLACES = { ours: `${SITE}api/`, node: fork.node, asp: fork.services.asp, relayer: fork.services.relayer };
-const heard: Record<keyof typeof PLACES, string[]> = { ours: [], node: [], asp: [], relayer: [] };
+/** What the pages asked, and whom. The relayer hears from a page only when money goes home in private, and the index never. */
+const PLACES = { ours: `${SITE}api/`, node: fork.node, relayer: fork.services.home };
+const heard: Record<keyof typeof PLACES, string[]> = { ours: [], node: [], relayer: [] };
 const strangers = new Set<string>();
 let n = 0;
 /** One screen, with the few things that every step needs. */
@@ -287,10 +287,10 @@ try {
   const LIST = `${PLACES.ours}payouts `;
   const named = (who: keyof typeof heard, l: string[]) => l.filter((a) => heard[who].some((q) => !q.startsWith(LIST) && (q.includes(a.replace(/^0x0*/, "").toLowerCase()) || q.includes(BigInt(a).toString()))));
   // The relayer has to know whom it pays.
-  const told = { ours: named("ours", near), node: named("node", far), asp: named("asp", [...near, ...far]), relayer: named("relayer", put) };
+  const told = { ours: named("ours", near), node: named("node", far), relayer: named("relayer", [...put, ...far]) };
   check(Object.values(told).flat().length === 0, `somebody heard too much: ${JSON.stringify(told)}`);
-  const asked = { ours: named("ours", [small]), node: named("node", [D]), relayer: named("relayer", [small, reserve]) };
-  check(Object.values(asked).flat().length === 4, `the question itself is wrong, only these were found: ${JSON.stringify(asked)}`);
+  const asked = { ours: named("ours", [small]), node: named("node", [D]), relayer: named("relayer", [reserve]) };
+  check(Object.values(asked).flat().length === 3, `the question itself is wrong, only these were found: ${JSON.stringify(asked)}`);
   // Who got the payments was asked for everybody's at once, never for one of them.
   const everybody = (await fetchPublicRecord(fork.services)).spends.filter((p) => p.asset === PP_USDT.toLowerCase()).map((p) => p.hash);
   const lists = heard.ours.filter((q) => q.startsWith(LIST)).map((q) => JSON.parse(q.slice(LIST.length)).hashes as string[]);
@@ -300,6 +300,8 @@ try {
 
   // The worst day: the pool's index and its relayer do not answer, and the page is opened anew.
   fork.down = "both";
+  // Our server still has the index's last answer for a few seconds.
+  await fork.settle();
   await phone.page.reload();
   await phone.press("Try it with play money");
   await phone.sees("The pool's public index did not answer.");

@@ -1,12 +1,17 @@
 import type { Hex } from "viem";
-import { CHAIN_ID, POOL, SERVICE_URLS } from "./config.ts";
+import { ASP_URL, CHAIN_ID, POOL, RELAYER_URL } from "./config.ts";
 
-/** Where the two outside services live; the fork test points these at its own server. */
+/** Where 0xbow's two services are asked. */
 export interface Services {
+  /** The pool's public index. */
   asp: string;
+  /** The relayer, for refills. */
   relayer: string;
+  /** The same relayer, for money that goes home. */
+  home: string;
 }
-export const LIVE: Services = SERVICE_URLS;
+/** For whoever runs this on a computer of their own. The page asks through Hornbill's server: see `servicesAt`. */
+export const LIVE: Services = { asp: ASP_URL, relayer: RELAYER_URL, home: RELAYER_URL };
 
 export interface PublicDeposit {
   from: string;
@@ -126,7 +131,35 @@ export function parsePublicRecord(x: unknown) {
  */
 export type PublicRecord = ReturnType<typeof parsePublicRecord>;
 
-const ask = (url: string) => fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+/** Our own server gives out no more for now, and says until when. */
+export class TooOften extends Error {}
+/** The last good answer to each question, only for as long as the page is open: a tag on the disk would let our server know this browser again. */
+const copies = new Map<string, { tag: string; text: string }>();
+/**
+ * Asks the index for a list. Null: it refused. Our own server gives each list a tag,
+ * and sends no list to whoever shows the tag of the newest one: only the block that
+ * it reaches by now. Without that block the older one stays, which is right as well.
+ * The chain is then read from there on.
+ */
+export async function askIndex(url: string): Promise<Row | null> {
+  const known = copies.get(url);
+  const res = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", headers: known ? { "if-none-match": known.tag } : {}, signal: AbortSignal.timeout(20_000) });
+  if (known && res.status === 304) {
+    const block = res.headers.get("x-snapshot-block");
+    return { ...JSON.parse(known.text), ...(block && { snapshotBlockNumber: block }) };
+  }
+  // Our own server's refusal. One of 0xbow comes through without this header.
+  if (res.status === 429 && res.headers.has("retry-after")) {
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    if (error) throw new TooOften(error);
+  }
+  if (!res.ok) return null;
+  const text = await res.text();
+  const said = JSON.parse(text) as Row;
+  const tag = res.headers.get("etag");
+  if (tag) copies.set(url, { tag, text });
+  return said;
+}
 
 const SECTIONS = ["deposits", "transacts", "ragequits", "leaves", "keystoreLeaves", "notes"];
 /** One page holds 5,000 rows of each kind. */
@@ -134,9 +167,12 @@ const MOST_PAGES = 50;
 /** The index's answer as it came. A long one comes in pages: each starts behind the block that the page before it reached. */
 async function readPages({ asp }: Services): Promise<Row> {
   const page = async (since?: bigint): Promise<Row> => {
-    const res = await ask(`${asp}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}${since === undefined ? "" : `&sinceBlock=${since}`}`);
-    if (!res?.ok) throw new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
-    return (await res.json().catch(() => null)) as Row;
+    const said = await askIndex(`${asp}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}${since === undefined ? "" : `&sinceBlock=${since}`}`).catch((e) => {
+      if (e instanceof TooOften) throw new Error(`${e.message} Your money has not moved.`);
+      return null;
+    });
+    if (!said) throw new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
+    return said;
   };
   let all = await page();
   for (let i = 1; all?.hasMore === true && i < MOST_PAGES; i++) {
@@ -147,7 +183,7 @@ async function readPages({ asp }: Services): Promise<Row> {
   }
   return all;
 }
-export const fetchPublicRecord = async (services = LIVE): Promise<PublicRecord> => parsePublicRecord(await readPages(services));
+export const fetchPublicRecord = async (services: Services): Promise<PublicRecord> => parsePublicRecord(await readPages(services));
 
 /** Everybody's deposits that the pool has refused, and those whose owner it wants to know more from: each by the hash of its label. */
 export interface Screening {
@@ -156,11 +192,11 @@ export interface Screening {
 }
 /**
  * Both lists are read whole. The index would also answer about a single deposit,
- * but that question ties this device's IP address to the deposit, and the same
- * company runs the relayer, which sees the IP address again next to a small wallet.
+ * but whoever hears that question knows whose deposit it is. It would go through
+ * our own server, which knows the small wallet.
  */
 async function readScreening({ asp }: Services): Promise<Screening> {
-  const labels = async (kind: string) => new Set(numbers(((await (await ask(`${asp}/labels/${kind}?chainId=${CHAIN_ID}&entrypoint=${POOL.entrypoint}`))?.json()) as Row | null)?.labels).map(BigInt));
+  const labels = async (kind: string) => new Set(numbers((await askIndex(`${asp}/labels/${kind}?chainId=${CHAIN_ID}&entrypoint=${POOL.entrypoint}`))?.labels).map(BigInt));
   const [refused, asks] = await Promise.all([labels("rejected"), labels("poi-required")]);
   return { refused, asks };
 }
@@ -170,10 +206,10 @@ export interface Look {
   /** Null when it could not be read. It is asked for every time, so nobody can tell who is waiting for it. */
   screening: Screening | null;
   /** The same as `record`, as the SDK reads it. */
-  raw: Row;
+  raw: Row & { notes: Row[] };
 }
-export async function lookAtIndex(services = LIVE): Promise<Look> {
+export async function lookAtIndex(services: Services): Promise<Look> {
   const [all, screening] = await Promise.all([readPages(services), readScreening(services).catch(() => null)]);
   const record = parsePublicRecord(all);
-  return { record, screening, raw: { ...all, snapshotBlockNumber: String(record.toBlock) } };
+  return { record, screening, raw: { ...all, notes: list(all.notes), snapshotBlockNumber: String(record.toBlock) } };
 }

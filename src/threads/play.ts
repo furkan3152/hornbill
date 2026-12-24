@@ -1,7 +1,7 @@
 /** Everything that needs no money of anybody's: who is in the pool, who filled a wallet, the practice run and the attack on the seal. */
 import type { Address } from "viem";
 import type { Trace } from "../core/codebreaker.ts";
-import { PP_USDT } from "../core/config.ts";
+import { servicesAt } from "../core/config.ts";
 import { readAddress } from "../core/pocket.ts";
 import { createPractice } from "../core/practice.ts";
 import { type PublicRecord, fetchPublicRecord } from "../core/record.ts";
@@ -30,11 +30,19 @@ export interface Play {
   crack(sealed: number): Promise<Broken>;
 }
 
+/** Our server counts them, so that the front page need not load the whole record for one number. */
+async function count(): Promise<number> {
+  const res = await fetch(`${location.origin}/api/people`, { signal: AbortSignal.timeout(15_000) });
+  const { people } = (await res.json().catch(() => ({}))) as { people?: number };
+  if (!Number.isInteger(people)) throw new Error("The pool's public index did not answer. Try again in a minute.");
+  return people!;
+}
+
 /** Made-up people who use the pool the way its documents show. */
 const USUAL = 12;
 const WAYS: Trace["by"][] = ["signature", "viewing key", "throwaway key"];
 
-export function run(port: Port, { read = () => fetchPublicRecord(), wait }: { read?: () => Promise<PublicRecord>; wait?: (ms: number) => Promise<void> } = {}): void {
+export function run(port: Port, { read = () => fetchPublicRecord(servicesAt(location.origin)), wait }: { read?: () => Promise<PublicRecord>; wait?: (ms: number) => Promise<void> } = {}): void {
   let reading: Promise<PublicRecord> | null = null;
   const record = () => (reading ??= read().catch((e) => ((reading = null), Promise.reject(e))));
   let made: { sealed: number; people: ReturnType<typeof rehearse> } | null = null;
@@ -48,7 +56,7 @@ export function run(port: Port, { read = () => fetchPublicRecord(), wait }: { re
   };
 
   const play: Play = {
-    people: async () => new Set((await record()).deposits.filter((d) => d.asset === PP_USDT.toLowerCase()).map((d) => d.from)).size,
+    people: count,
     async behind(typed) {
       const of = readAddress(typed);
       return { of, ...(await (await import("../see.ts")).oneStepBack(of)) };

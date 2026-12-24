@@ -18,7 +18,7 @@ import { bsc } from "viem/chains";
 import { FAR, FEE_SHARES, LEAST_IN, LEFT_IN, MOST_IN, PP_USDT, REFILLS, type Refill } from "../src/core/config.ts";
 import { type Crowd, type Deal, type Match, type Paid, crowd, deal, dice, matches } from "../src/core/crowd.ts";
 import { type Rule, type Trace, byClock, bySize, lists, stand, traces } from "../src/core/guess.ts";
-import { type PublicDeposit, type PublicRecord, type PublicSpend, fetchPublicRecord, parsePublicRecord } from "../src/core/record.ts";
+import { LIVE, type PublicDeposit, type PublicRecord, type PublicSpend, fetchPublicRecord, parsePublicRecord } from "../src/core/record.ts";
 
 const [HOUR, DAY] = [3_600, 86_400];
 /** The made-up people refill in the last month of the record. */
@@ -266,7 +266,7 @@ if (job?.plans) {
   parentPort!.postMessage(answers);
 } else if (process.argv[1]?.endsWith("attack.ts")) {
   const file = process.argv[2];
-  const record = onlyUsdt(file ? parsePublicRecord(JSON.parse(await readFile(file, "utf8"))) : await fetchPublicRecord());
+  const record = onlyUsdt(file ? parsePublicRecord(JSON.parse(await readFile(file, "utf8"))) : await fetchPublicRecord(LIVE));
   if (!file) {
     // A refill wallet that was filled once has sent four transactions: two to register with the pool, one to allow the USDT and one to deposit it. The file has stand-ins for the wallets, so only the live record can say how many others have sent so few.
     const chain = createPublicClient({ chain: bsc, transport: http("https://bsc-dataseed.bnbchain.org", { batch: { batchSize: 20 } }) });

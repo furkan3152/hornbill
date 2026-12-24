@@ -75,8 +75,12 @@ export const PUBLIC_NODES: readonly string[] = env?.VITE_PUBLIC_NODES?.split(","
 const OPEN = false;
 /** We walk it first, on the page with #test at the end of its address. The way out never asks this. */
 export const isOpen = (): boolean => OPEN || !!env?.VITE_PUBLIC_NODES || globalThis.location?.hash === "#test";
-/** Only the fork test sets these. */
-export const SERVICE_URLS = { asp: env?.VITE_ASP_URL ?? ASP_URL, relayer: env?.VITE_RELAYER_URL ?? RELAYER_URL };
+/**
+ * Where the page asks the pool's index and relayer: through the server it came from,
+ * so that 0xbow does not see this device's IP address. Only money that goes home is
+ * handed over straight, because that server must not hear where home is.
+ */
+export const servicesAt = (origin: string) => ({ asp: `${origin}/api/asp`, relayer: `${origin}/api/relayer`, home: env?.VITE_RELAYER_URL ?? RELAYER_URL });
 
 /** The wallets of the practice run. Nobody has their keys. The page calls them by their names and never offers them to be copied. */
 export const PLAY = {

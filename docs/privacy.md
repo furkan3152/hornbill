@@ -1,6 +1,6 @@
 # What stays private, and what does not
 
-Hornbill hides one thing from people who read the chain: that your small wallet and your big wallet belong together. How well that works depends on how many others use the pool, and on you. It does not hide the refill wallet, which the big wallet fills in the open, or what the small wallet gets and pays. And 0xbow, which screens the deposits and runs the only relayer, sees both ends and can make a good guess. So can whoever runs our server.
+Hornbill hides one thing from people who read the chain: that your small wallet and your big wallet belong together. How well that works depends on how many others use the pool, and on you. It does not hide the refill wallet, which the big wallet fills in the open, or what the small wallet gets and pays. And whoever runs our server sees your IP address next to your small wallet and can make a good guess. 0xbow, which screens the deposits and runs the only relayer, sees your IP address only when money goes home in private. It can still guess by time and amount, like everybody who reads the chain.
 
 [How Hornbill works](how-it-works.md) explains the words and shows what each step leaves on the chain.
 
@@ -12,16 +12,19 @@ The browser asks one side about the refill wallet and the big one, and the other
 | --- | --- | --- |
 | Public nodes, free access points to the chain | IP address, refill wallet, big wallet, deposit, money that goes home | small wallet, refills |
 | Our server, its hosts Render and Cloudflare, and its node company Alchemy, which does not get your IP address | IP address, small wallet, refills | refill wallet, big wallet, deposit and its size, money that goes home |
-| 0xbow's public index | IP address, how far your browser has read | any wallet, deposit or payment of yours |
-| 0xbow's relayer | IP address, each address that you have paid out of the pool, amount | refill wallet, deposit |
+| 0xbow's public index, which only our server asks | when somebody wants the pool's lists | any wallet, deposit or payment of yours |
+| 0xbow's relayer, asked by our server for a refill | small wallet, amount | refill wallet, big wallet, deposit, money that goes home |
+| 0xbow's relayer, asked by your browser when money goes home in private | IP address, address that gets the money, amount | small wallet, refills, refill wallet, deposit |
+
+Our server asks 0xbow in its own name. It passes on neither your IP address nor anything else that your browser says about itself ([pool.ts](../server/pool.ts), checked in [a test of its own](../test/server.test.ts)). It can refuse a refill but not change one: the proof fixes the receiver and the amount. The most that a dishonest server could take is the relayer's fee, up to 0.1 USDT, or 0.5% if that is more.
 
 Your browser finds your payments by itself in the pool's public list. To learn who got them, it asks our server about everybody's payments at once, so that question does not say which are yours.
 
-The lists leave two things out. Your browser names Hornbill's page to the nodes and 0xbow. And our server sees when your page is open. A deposit can only happen then.
+The lists leave two things out. The nodes and 0xbow can tell that it is Hornbill that asks. And our server sees when your page is open, and that it asks more often while money moves. So it can guess the moment of a deposit or a payment.
 
-If a public node compares notes with our server or the relayer, the split is gone. Two things tell more by themselves:
+If a public node compares notes with our server, the split is gone. After a private payment home the same goes for 0xbow and our server. Two things tell more by themselves:
 
-- **Home in private to your big wallet.** The relayer has to know whom it pays, so it hears of both wallets from the same IP address. A new address avoids that.
+- **Home in private.** The relayer has to know whom it pays, and our server must not hear that. So your browser asks the relayer itself, and 0xbow sees the address that gets the money next to your IP address. A new address keeps your big wallet out of it.
 - **"What do they see?"** Our server hears the wallet you type and the wallets that filled it.
 
 ## What can still give you away
@@ -41,8 +44,8 @@ The numbers are from 23 December 2026.
 | **Public exit after a refill** | Everything, for good. 0xbow can [withdraw an approval](https://docs.privacypools.com/introduction/v1-vs-v2), and then no other way out is left. | Warns before. | Go home in private while you can. |
 | **Your wallet app** | A lot, if it holds both wallets. Its company may know both. | Does not connect to it. | Use two apps. |
 | **One exchange address** | A lot. If both wallets pay into your address at an exchange, everyone sees it. | Does not notice. | Pay in from one of them only. |
-| **IP address at 0xbow** | A lot. Its index hears from you within seconds of the deposit, its relayer gets the small wallet later. With fewer than two USDT deposits a day in December, that is a good guess. | Names no deposit to the index, unless it has waited for more than 7 days. | Before a refill, change the network and reload the page. While few people use Hornbill, that helps little. |
-| **IP address at our server** | A lot, if somebody keeps a list. It hears of the small wallet, and it sees when your page is open. With so few deposits a day, that points at yours. | Names neither the refill wallet nor the deposit there. Loads the proof files for a deposit when the wallet opens, not when the money goes in. Our code writes no log, the hosts may. | Run the page [on your own computer](how-it-works.md#run-it). |
+| **IP address at 0xbow** | Little, unless money goes home soon after a refill: then the time alone can tie the two together. It sees yours only when money goes home in private, next to the address that gets the money. | Asks for the pool's lists and for refills through our server. If that does not work, it says so and does not ask 0xbow itself. | Leave days between a refill and money home, or change the network in between. Let the money go home to a new address. |
+| **IP address at our server** | A lot, if somebody keeps a list. It hears of the small wallet and of every refill, and it sees when your page is open. With fewer than two USDT deposits a day in December, that points at yours. The same goes for its hosts Render and Cloudflare. | Names neither the refill wallet nor the deposit there. Loads the proof files for a deposit when the wallet opens, not when the money goes in. Our code writes no log, the hosts may. | Use another network. Or run the page [on your own computer](how-it-works.md#run-it): then our server hears nothing, and 0xbow sees that computer's address. |
 | **Notes on the chain** | Perhaps later. Each refill writes its leftover note there, encrypted. The [public half of the key](https://docs.privacypools.com/concepts/keys) is listed next to your refill wallet. A [large enough quantum computer](https://0xbow.io/blog/pqai-update-for-privacy-pools) could work out the secret half and see whose refill it was. | Nothing. | Hide nothing here that must stay hidden for decades. |
 | **This browser** | Everything, to whoever can open it. Words and wallets lie there in plain text. | Can forget them. | Lock your device. |
 

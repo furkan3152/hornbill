@@ -15,6 +15,7 @@ import { createGzip } from "node:zlib";
 import { Limiter, visitor } from "./limit.ts";
 import * as links from "./links.ts";
 import * as payouts from "./payouts.ts";
+import { PATHS } from "./pool.ts";
 import * as rpc from "./rpc.ts";
 import { HEADERS } from "./headers.ts";
 
@@ -23,6 +24,7 @@ const API = new Map<string, Record<string, Run>>([
   ["/api/rpc", { POST: rpc.POST }],
   ["/api/links", { POST: links.POST }],
   ["/api/payouts", { POST: payouts.POST }],
+  ...PATHS,
 ]);
 const MAX_BODY = 200_000;
 const TYPES: Record<string, string> = {
@@ -33,6 +35,10 @@ const TYPES: Record<string, string> = {
 const PACKED = new Set([".woff2", ".png", ".webp", ".mp4", ".webm"]);
 
 const requests = new Limiter(1200, 60_000);
+/** The requests that are still coming in, and whose they are. What has come of each lies in memory until it is whole. */
+const coming = new Map<IncomingMessage, string>();
+const MAX_COMING = 400;
+const MAX_COMING_EACH = 16;
 /** The proof files are 118 MB, and traffic is paid for. */
 const DAY = 24 * 3_600_000;
 const proofBytes = new Limiter(1_000_000_000, DAY);
@@ -93,28 +99,44 @@ function fromOurPage(req: IncomingMessage): boolean {
   }
 }
 
+const takesGzip = (req: IncomingMessage) => /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(String(req.headers["accept-encoding"] ?? ""));
+
 function say(res: ServerResponse, status: number, error: string, more: Record<string, string | number> = {}) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...more }).end(JSON.stringify({ error }));
 }
 
-async function api(methods: Record<string, Run>, req: IncomingMessage, res: ServerResponse) {
+/** Answers whatever is asked under /api/. */
+export async function api(path: string, req: IncomingMessage, res: ServerResponse) {
+  const methods = API.get(path);
+  if (!methods) return say(res, 404, "There is nothing at this address.");
   const run = methods[req.method ?? ""];
   if (!run) return say(res, 405, "This address does not take that method.", { allow: Object.keys(methods).join(", ") });
   if (!fromOurPage(req)) return say(res, 403, "Only Hornbill's own page can use this.", { connection: "close" });
   const who = whois(req);
   if (!requests.take(who)) return say(res, 429, "Too many requests. Wait a minute.", { "retry-after": requests.wait, connection: "close" });
+  if ([...coming.values()].filter((w) => w === who).length >= MAX_COMING_EACH) return say(res, 429, "Too many requests at once.", { "retry-after": 1, connection: "close" });
+  // The oldest makes room: an honest one is whole within a moment.
+  const [oldest] = coming.keys();
+  if (coming.size >= MAX_COMING) coming.delete(oldest!.destroy());
+  coming.set(req, who);
   const parts: Buffer[] = [];
   let size = 0;
-  for await (const c of req) {
-    size += (c as Buffer).length;
-    if (size > MAX_BODY) return say(res, 413, "This request is too large.", { connection: "close" });
-    parts.push(c as Buffer);
+  try {
+    for await (const c of req) {
+      size += (c as Buffer).length;
+      if (size > MAX_BODY) return say(res, 413, "This request is too large.", { connection: "close" });
+      parts.push(c as Buffer);
+    }
+  } finally {
+    coming.delete(req);
   }
   const gone = new AbortController();
   res.on("close", () => gone.abort());
-  const r = await run(new Request("http://localhost/", { method: req.method, headers: { "x-client-ip": who }, signal: gone.signal, ...(req.method === "POST" ? { body: Buffer.concat(parts) } : {}) }));
-  const wait = r.headers.get("retry-after");
-  res.writeHead(r.status, { "content-type": "application/json", "cache-control": "no-store", ...(wait ? { "retry-after": wait } : {}) });
+  // Nothing else that the browser says about itself goes any further.
+  const headers = { "x-client-ip": who, "accept-encoding": takesGzip(req) ? "gzip" : "identity", ...(req.headers["if-none-match"] && { "if-none-match": req.headers["if-none-match"] }) };
+  const r = await run(new Request(new URL(req.url!, "http://localhost"), { method: req.method, headers, signal: gone.signal, ...(req.method === "POST" ? { body: Buffer.concat(parts) } : {}) }));
+  res.writeHead(r.status, { ...Object.fromEntries(r.headers), "content-type": "application/json", "cache-control": "no-store" });
+  if (!r.body) return void res.end();
   await pipeline(Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]), res);
 }
 
@@ -122,7 +144,7 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   if (req.method !== "GET" && req.method !== "HEAD") return say(res, 405, "This address does not take that method.", { allow: "GET, HEAD" });
   const f = files.get(path === "/" ? "/index.html" : path);
   if (!f) return void res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("There is no page here. Hornbill lives at the front page: /");
-  const packed = /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(String(req.headers["accept-encoding"] ?? "")) ? f.gzip : undefined;
+  const packed = takesGzip(req) ? f.gzip : undefined;
   // Names under /assets carry a hash of the content, and the page asks for a proof file with its own. The rest is checked each time, which costs no download when it is unchanged.
   const named = path.startsWith("/assets/") || req.url!.split("?v=")[1]?.startsWith(f.etag);
   const keep = named ? "public, max-age=31536000, immutable" : "no-cache";
@@ -174,13 +196,11 @@ export async function app(root: string) {
     try {
       const path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
       if (path === "/healthz") return void res.end("ok");
-      const methods = API.get(path);
-      if (methods) return await api(methods, req, res);
-      if (path.startsWith("/api/")) return say(res, 404, "There is nothing at this address.");
+      if (path.startsWith("/api/")) return await api(path, req, res);
       await file(files, path, req, res);
     } catch (e) {
-      // A visitor who left is no error of ours.
-      if (res.destroyed) return;
+      // A visitor who left is no error of ours, nor one who had to make room.
+      if (req.socket.destroyed) return;
       if (res.headersSent) return void res.destroy();
       if (e instanceof URIError || (e as { code?: string }).code === "ERR_INVALID_URL") return say(res, 400, "This request could not be read.");
       console.error((e as Error).name);

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "../src/core/config.ts";
 import { poolNotes, screened, sharesFor, sharesToUsdt } from "../src/core/flows.ts";
 import { NotYet } from "../src/core/nodes.ts";
-import { assertKnownContracts, chainReader, corrected, expectCall, fetchRelayerDetails, indexOf, readRegistration } from "../src/core/pool.ts";
+import { askRelayer, chainReader, corrected, expectCall, indexOf, readRegistration } from "../src/core/pool.ts";
 import { LIVE, fetchPublicRecord, lookAtIndex } from "../src/core/record.ts";
 import type { TxRequest } from "../src/core/tx.ts";
 
@@ -22,15 +22,21 @@ const details = () => ({
   contracts: { entrypoint: POOL.entrypoint, poolVault: POOL.poolVault, relay: POOL.relay, relaySwaps: POOL.relaySwaps },
   yield: [{ ppToken: PP_USDT, underlying: USDT, router: PP_USDT_ROUTER, zap: PP_USDT_ZAP, ppDecimals: 18, underlyingDecimals: 18, underlyingSymbol: "USDT" }],
 });
-it("refuses a relayer that names any other contract", () => {
-  expect(() => assertKnownContracts(details() as never)).not.toThrow();
-  for (const k of ["router", "zap", "underlying", "ppToken"]) {
-    const d = details();
-    Object.assign(d.yield[0]!, { [k]: THIEF });
-    expect(() => assertKnownContracts(d as never)).toThrow("other contracts");
+it("refuses a relayer that names any other contract, whichever way it is asked", async () => {
+  const asked: string[] = [];
+  const says = (d: object) => (vi.stubGlobal("fetch", async (u: string) => (asked.push(u), Response.json({ chains: [{ id: 1 }, d] }))), askRelayer("http://there/relayer"));
+  expect(await says(details())).toEqual(details());
+  expect(asked).toEqual(["http://there/relayer/v1/details"]);
+  const wrong: object[] = [{ yield: [] }, { yield: undefined }, { contracts: undefined }, { relayerAddress: undefined }].map((gone) => ({ ...details(), ...gone }));
+  for (const k of ["router", "zap", "underlying", "ppToken"]) wrong.push({ ...details(), yield: [{ ...details().yield[0], [k]: THIEF }] });
+  for (const k of ["entrypoint", "poolVault", "relay", "relaySwaps"]) wrong.push({ ...details(), contracts: { ...details().contracts, [k]: THIEF } });
+  for (const d of wrong) await expect(says(d)).rejects.toThrow("The relayer names other contracts than the ones Hornbill knows, so Hornbill stopped. Nothing was moved.");
+});
+it("goes on without a relayer that does not answer", async () => {
+  for (const answer of [() => Promise.reject(new TypeError("Failed to fetch")), async () => new Response("{}", { status: 429 }), async () => new Response("<html>"), async () => Response.json({ chains: [{ id: 1 }] })]) {
+    vi.stubGlobal("fetch", answer);
+    expect(await askRelayer("http://there/relayer")).toBeNull();
   }
-  for (const k of ["entrypoint", "poolVault", "relay", "relaySwaps"]) expect(() => assertKnownContracts({ ...details(), contracts: { ...details().contracts, [k]: THIEF } } as never)).toThrow("other contracts");
-  for (const gone of [{ yield: [] }, { yield: undefined }, { contracts: undefined }, { relayerAddress: undefined }]) expect(() => assertKnownContracts({ ...details(), ...gone } as never)).toThrow("other contracts");
 });
 
 it("lets through only the expected call, to the expected contract, with no BNB", () => {
@@ -120,7 +126,7 @@ it("finds a refused deposit on the pool's whole list, on this device and without
 it("asks nobody when a note was made or spent, as long as the pool's public record has it", async () => {
   const asked: unknown[] = [];
   const chain = { readContract: async (c: { args: unknown[] }) => (asked.push(c.args[0]), 9n) };
-  const rpc = chainReader(chain as never, { made: (note) => (note === 5n ? 1234 : undefined), spent: (n) => (n === 7n ? 4321 : 0) });
+  const rpc = chainReader(chain as never, { made: (note) => (note === 5n ? 1234 : undefined), spent: (n) => (n === 7n ? 4321 : 0), reach: () => undefined });
   const abi = parseAbi(["function commitments(uint256) view returns (uint256)", "function spentNullifiers(uint256) view returns (uint256)"]);
   const made = (address: Address, functionName: string, n: bigint) => rpc.readContract({ address, abi, functionName, args: [n] } as never);
   expect(await made(POOL.poolVault, "commitments", 5n)).toBe(1234n);
@@ -132,6 +138,31 @@ it("asks nobody when a note was made or spent, as long as the pool's public reco
   expect(await made(POOL.poolVault, "commitments", 6n)).toBe(9n);
   expect(await made(THIEF, "commitments", 5n)).toBe(9n);
   expect(asked).toEqual([6n, 5n]);
+});
+it("reads the pool's newest events from the end of the public record on, like everybody", async () => {
+  // The SDK would start at the block of a deposit, of a payment home or of the account's registration, whenever it could not read something the first time. Each of these blocks tells whose it is.
+  let asked: bigint[] = [];
+  let reach: bigint | undefined = 7_000n;
+  const rpc = chainReader({ getLogs: async (q: { fromBlock: bigint }) => (asked.push(q.fromBlock), []) } as never, { made: () => undefined, spent: () => 0, reach: () => reach });
+  const scan = async (name: string, fromBlock: bigint, o: object = {}) => {
+    asked = [];
+    await rpc.getLogsPaginated({ address: POOL.poolVault, events: parseAbi([`event ${name}(uint256 a)`]), fromBlock, toBlock: 9_000n, ...o } as never);
+    return asked;
+  };
+  for (const name of ["Note", "Deposited", "Transacted", "Ragequit"]) {
+    for (const from of [7_000n, 7_001n, 8_123n]) expect([name, await scan(name, from)]).toEqual([name, [7_000n]]);
+    // What is older stands on the record, and whoever does not find it there must not go on without it.
+    await expect(scan(name, 6_999n)).rejects.toThrow("BNB Chain did not answer. Your money has not moved. Try again in a minute.");
+    expect(asked).toEqual([]);
+  }
+  // One block alone is a question for the public nodes. See nodes.ts.
+  expect(await scan("Ragequit", 8_123n, { toBlock: 8_123n })).toEqual([8_123n]);
+  // The pool's tree goes on from where this page has read it, and the list of accounts is everybody's.
+  expect(await scan("LeavesInserted", 6_000n)).toEqual([6_000n]);
+  expect(await scan("LeafInserted", 6_000n, { address: POOL.keystore })).toEqual([6_000n]);
+  // Without the record everything is read from the pool's first day on.
+  reach = undefined;
+  expect(await scan("Note", 5n)).toEqual([5n]);
 });
 
 describe("the pool's index, as the SDK reads it", () => {
@@ -192,6 +223,41 @@ describe("the pool's index, as the SDK reads it", () => {
     expect(index.latest().record.toBlock).toBe(7_000n);
     expect(index.missed()).toMatchObject({ message: expect.stringContaining("did not answer") });
   });
+  it("loads the list of approved deposits again only when it has changed", async () => {
+    const { index } = await open();
+    let [leaves, tag] = [["5", "255"], 'W/"a"'];
+    let asked: (string | null)[] = [];
+    const answer = async (_: string, init: RequestInit) => {
+      const known = new Headers(init.headers).get("if-none-match");
+      asked.push(known);
+      return known === tag ? new Response(null, { status: 304, headers: { etag: tag } }) : Response.json({ leaves }, { headers: { etag: tag } });
+    };
+    vi.stubGlobal("fetch", answer);
+    for (let i = 0; i < 2; i++) expect((await index.provider.getLeaves()).map(BigInt)).toEqual([5n, 255n]);
+    [leaves, tag] = [["5", "255", "6"], 'W/"b"'];
+    expect(await index.provider.getLeaves()).toHaveLength(3);
+    expect(asked).toEqual([null, 'W/"a"', 'W/"a"']);
+
+    // As patient as the SDK's own client: three more tries when the line breaks, and none when somebody says no.
+    asked = [];
+    let broken = 3;
+    vi.stubGlobal("fetch", async (u: string, init: RequestInit) => {
+      if (broken-- > 0) throw new TypeError("Failed to fetch");
+      return answer(u, init);
+    });
+    expect(await index.provider.getLeaves()).toHaveLength(3);
+    expect(asked).toEqual(['W/"b"']);
+    let tries = 0;
+    for (const headers of [{}, { "retry-after": "60" }] as Record<string, string>[]) {
+      tries = 0;
+      vi.stubGlobal("fetch", async () => (tries++, Response.json({ error: "Too many requests. Wait a minute." }, { status: 429, headers })));
+      await expect(index.provider.getLeaves()).rejects.toThrow();
+      expect(tries).toBe(1);
+    }
+    vi.stubGlobal("fetch", async () => (tries++, Promise.reject(new TypeError("Failed to fetch"))));
+    await expect(index.provider.getLeaves()).rejects.toThrow("Failed to fetch");
+    expect(tries).toBe(5);
+  });
 });
 
 describe("the notes that the SDK lists", () => {
@@ -223,7 +289,7 @@ describe("the notes that the SDK lists", () => {
   it("counts a note as unread from the first question until somebody says when it was made", async () => {
     const [unread, known] = [new Map<bigint, unknown>(), new Map<bigint, number>()];
     let answer: () => bigint = () => { throw new Error("down"); };
-    const rpc = chainReader({ readContract: async () => answer() } as never, { made: (n) => known.get(n), spent: () => 0 }, unread);
+    const rpc = chainReader({ readContract: async () => answer() } as never, { made: (n) => known.get(n), spent: () => 0, reach: () => undefined }, unread);
     const abi = parseAbi(["function commitments(uint256) view returns (uint256)"]);
     const ask = (n: bigint) => rpc.readContract({ address: POOL.poolVault, abi, functionName: "commitments", args: [n] } as never).catch(() => null);
     await ask(5n);
@@ -239,7 +305,6 @@ describe("the notes that the SDK lists", () => {
 
 it("says in plain words that a service did not answer", async () => {
   vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
-  await expect(fetchRelayerDetails(LIVE)).rejects.toThrow("The relayer did not answer. Your money has not moved.");
   await expect(fetchPublicRecord(LIVE)).rejects.toThrow("The pool's public index did not answer. Your money has not moved.");
   const down = { readContract: async () => { throw new Error("HTTP request failed."); } };
   await expect(readRegistration(down as never, account.address)).rejects.toThrow("BNB Chain did not answer. Your money has not moved.");

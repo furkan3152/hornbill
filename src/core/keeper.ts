@@ -14,7 +14,7 @@ import { type Count, counts } from "./guess.ts";
 import type { Ways } from "./nodes.ts";
 import { COMPANY, type Partners, type Pocket, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
 import type { Payee } from "./payout.ts";
-import { type Pool, assertSealed, readRegistration, registerKeystore } from "./pool.ts";
+import { type Pool, answered, assertSealed, readRegistration, registerKeystore } from "./pool.ts";
 import { type Attempt, type Payment, type SpendStage, assertReceiver, payOut, payments, settleAttempt } from "./spend.ts";
 import type { Send } from "./tx.ts";
 import { type Question, type RefillWallet, accountOf, makeWords, quiz, readWords } from "./words.ts";
@@ -174,12 +174,15 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     if (a) (a.home ? ways.home : ways.away)(a.to, ...(a.outputs ?? []), ...(a.txHash ? [a.txHash] : []));
   }
 
+  /** The payment that everything else has to wait for. */
+  const openIn = ({ attempt: a }: Kept) => (a && !a.turnedAway ? a : null);
+
   /** Changes what is kept of this wallet, starting from what is stored now: another tab may have written since. False when it is no longer kept. */
   const update = async ({ words }: Kept, change: (k: Kept) => Kept): Promise<boolean> => {
     const now = await store.change((k) => (k?.words === words ? change(k) : k));
     if (now?.words !== words) return false;
     mark(now);
-    patch({ small: now.small, sent: now.deposit ?? null, open: now.attempt ?? null });
+    patch({ small: now.small, sent: now.deposit ?? null, open: openIn(now) });
     return true;
   };
   /** For what has to stand there before any money moves. */
@@ -212,11 +215,15 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   /** The worth of one share, never of a whole deposit: that number would name it. */
   const readRate = () => client.readContract({ address: PP_USDT, abi: rateAbi, functionName: "previewRedeem", args: [ONE] });
   const session = async (of: RefillWallet) => (opened ??= await open(of));
+  const reached = <T>(relayer: T | null): T => {
+    if (!relayer) throw new Error("The relayer did not answer, so nothing was sent. Try again in a minute. What you have in the pool can still be taken out in public.");
+    return relayer;
+  };
   /** For everything that the relayer has to pay out, sooner or later. Without it the money still shows, and can leave in public. */
-  async function relayed(of: RefillWallet): Promise<Pool> {
-    if (opened && !opened.relayer) opened = null;
+  async function relayed(of: RefillWallet, way: "relayer" | "home"): Promise<Pool> {
+    if (opened && !opened[way]) opened = null;
     const pool = await session(of);
-    if (!pool.relayer) throw new Error("The relayer did not answer, so nothing was sent. Try again in a minute. What you have in the pool can still be taken out in public.");
+    reached(pool[way]);
     return pool;
   }
   /** Taken out in public by this page. The SDK lets go of such a note only once the chain can no longer take the block back. */
@@ -359,7 +366,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const { address } = me;
     mark(k);
     if (view.address !== address) patch({ ...EMPTY, address, trouble, by });
-    patch({ damaged: false, small: k.small, sent: k.deposit ?? null, open: k.attempt ?? null });
+    patch({ damaged: false, small: k.small, sent: k.deposit ?? null, open: openIn(k) });
 
     const [loose, registered] = await Promise.all([balances(address), readRegistration(client, address)]);
     if (gone()) return;
@@ -374,7 +381,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
 
     const fresh = !opened;
     const pool = await session(me);
-    if (!fresh) await pool.session.discoverNotes();
+    if (!fresh) await answered(pool.session.discoverNotes());
     const notes = await screened(await notesOf(pool), pool.screening());
     if (gone()) return;
     patch({ pool: notes, sealed: pool.sealed });
@@ -460,7 +467,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const result = await payOut({
       session: pool.session,
       client,
-      relayer: pool.relayer!,
+      relayer: reached(home ? await pool.home!() : pool.relayer),
       to,
       usdt: parseEther(String(usdt)),
       gas,
@@ -514,7 +521,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           if (!idle) throw new Error("Something is still on its way. Hornbill needs the words until it has arrived.");
         };
         free(!view.job);
-        await store.withLock("wallet", () => store.change((k) => (free(!k?.deposit && !k?.attempt), null)));
+        await store.withLock("wallet", () => store.change((k) => (free(!k || (!k.deposit && !openIn(k))), null)));
         clearTimeout(timer);
         reset();
         patch(EMPTY);
@@ -545,7 +552,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         const [has, price, rate, registered] = await Promise.all([balances(me.address), client.getGasPrice(), readRate(), readRegistration(client, me.address)]);
         if (has.usdt < parseEther(String(LEAST_IN))) throw new Error(`The refill wallet needs at least ${LEAST_IN} USDT to start. Send a little more to it from your big wallet.`);
         if (has.bnb < price * GAS_TO_START) throw new Error("The refill wallet has too little BNB for the network fees. Send 0.001 BNB to it from your big wallet, never from a small one. Then try again.");
-        const pool = await relayed(me);
+        const pool = await relayed(me, "relayer");
         await assertSealed(pool);
         const inside = registered ? (total(await notesOf(pool)) * rate) / ONE : 0n;
         const room = parseEther(String(MOST_IN)) - inside;
@@ -574,13 +581,13 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           throw new Error(`This small wallet and ${whom} had a payment with each other, so everyone can see that they belong together. Nothing was sent. Make a new small wallet and refill that one.`);
         }
         if (link === "unknown" && !anyway) throw new Error(UNREAD);
-        await pay(k, await relayed(account(k.words)), shown, { to: at, usdt, gas: needsGas }, step);
+        await pay(k, await relayed(account(k.words), "relayer"), shown, { to: at, usdt, gas: needsGas }, step);
       }),
 
     home: (typed, usdt, sure, shown = view.open) =>
       run("home", async (k, step) => {
         const to = atHome(k, typed, sure);
-        const pool = await relayed(account(k.words));
+        const pool = await relayed(account(k.words), "home");
         await remember(k, to);
         await ways.atHome(() => pay(k, pool, shown, { to, usdt, gas: false, home: true }, step));
       }),
