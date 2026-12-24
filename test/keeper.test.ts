@@ -81,6 +81,8 @@ const transfer = (from: Address, value: bigint) => ({ args: { from, to: D, value
 const note = (shares: bigint, status = "ACTIVE", commitment = NOTE) => ({ commitment, label: "0x9" as Hex, tokenId: "0x6C17bE9c864254CA4b2d36223f31AdE94B4d64c2", value: String(shares), status, createdAtBlock: "0x64" as Hex, txHash: HASH });
 const session = { exportAccount: async () => ({ notes }), discoverNotes: vi.fn(async () => {}) };
 let incoming: ReturnType<typeof transfer>[];
+/** How often a node was asked for the payments that came in. */
+let listed: number;
 /** Whose transactions were counted. */
 let asked: Address[];
 
@@ -96,7 +98,7 @@ function tools(): Tools {
       if (!receipts[hash]) throw new Error("not found");
       return { status: receipts[hash] };
     },
-    getLogs: async () => incoming,
+    getLogs: async () => (listed++, incoming),
     estimateGas: async () => 21_000n,
     readContract: async ({ address, functionName, args }: { address: Address; functionName: string; args: any[] }) => {
       if (args[0] === POOL.poolVault) await counting?.();
@@ -136,7 +138,7 @@ beforeEach(() => {
   [usdt, bnb, shares, registered, nonce, down, missed] = [0n, 0n, 0n, false, 3, null, null];
   [notes, sent, opened, incoming, asked] = [[], [], [], [], []];
   [partners, receipts, marks] = [{}, {}, { home: [], away: [], open: false }];
-  [near, looked, mute, counting, lists, sealed, meanwhile] = [0, [], false, null, null, true, null];
+  [near, looked, mute, counting, lists, sealed, meanwhile, listed] = [0, [], false, null, null, true, null, 0];
   record = { toBlock: 1n, stateLeaves: {} as never, keystoreLeaves: {} as never, deposits: [], ragequits: [], spends: [] };
   vi.clearAllMocks();
   vi.mocked(pools.registerKeystore).mockImplementation(async () => void (registered = true));
@@ -208,6 +210,30 @@ it("remembers who filled the refill wallet, but no company that fills thousands,
   usdt = e(100);
   incoming = [transfer(BIG, e(100)), transfer(OTHER, e(50)), transfer(ROUTER, e(20)), transfer(getAddress("0x00000000000000000000000000000000000d0057"), 5n)];
   await start();
+  expect(kept!.payers).toEqual([BIG]);
+});
+
+it("asks again who filled the refill wallet while a node's list is behind the balance, but not for ever", async () => {
+  usdt = e(100);
+  await start();
+  expect(kept!.payers).toEqual([]);
+  incoming = [transfer(BIG, e(100))];
+  await k.look();
+  expect(kept!.payers).toEqual([BIG]);
+  await k.look();
+  expect(listed).toBe(2);
+  // Older than any list that a public node still gives.
+  usdt = e(300);
+  for (let i = 0; i < 6; i++) await k.look();
+  expect(listed).toBe(5);
+});
+
+it("asks again who filled the refill wallet when a node did not say what kind of address it was", async () => {
+  [usdt, incoming, mute] = [e(100), [transfer(BIG, e(100))], true];
+  await start();
+  expect(kept!.payers).toEqual([]);
+  mute = false;
+  await k.look();
   expect(kept!.payers).toEqual([BIG]);
 });
 

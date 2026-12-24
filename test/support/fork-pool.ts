@@ -197,7 +197,7 @@ export class ForkServices {
 
   /** The paid node's index of payments, for the ones made on the fork. */
   private async transfers({ toAddress, fromAddress }: { toAddress?: Address; fromAddress?: Address }) {
-    const head = await this.client.getBlockNumber();
+    const head = await this.client.getBlockNumber({ cacheTime: 0 });
     const rows: { block: bigint; from: Address; to: Address | null; hash: Hex; value: bigint; address: Address | null }[] = [];
     const logs = await this.client.getLogs({ event: getAbiItem({ abi: erc20Abi, name: "Transfer" }), args: { from: fromAddress, to: toAddress }, fromBlock: this.forkBlock + 1n, toBlock: head });
     for (const l of logs) rows.push({ block: l.blockNumber, from: l.args.from!, to: l.args.to!, hash: l.transactionHash, value: l.args.value ?? 0n, address: l.address });

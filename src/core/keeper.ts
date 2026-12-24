@@ -160,7 +160,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   const account = (words: string) => (mine?.words === words ? mine : (mine = { words, account: accountOf(words) })).account;
   const reset = () => {
     life++;
-    [opened, rescue, mine, dealt, seenUsdt] = [null, null, null, null, 0n];
+    [opened, rescue, mine, dealt, seenUsdt, misses] = [null, null, null, null, 0n, 0];
     payees.clear();
   };
   /** Who got which payment, as far as this page has heard. */
@@ -254,15 +254,16 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   }
 
   let seenUsdt = 0n;
+  let misses = 0;
   /** Keeps the names of the wallets that filled this one. Public nodes forget such lists within the hour. */
   async function notePayers(k: Kept, usdt: bigint) {
     const { address } = account(k.words);
-    const more = usdt > seenUsdt;
-    seenUsdt = usdt;
-    if (!more) return;
-    await ways
+    const more = usdt - seenUsdt;
+    if (more <= 0n) return void (seenUsdt = usdt);
+    const my = life;
+    const complete = await ways
       .atHome(async () => {
-        const toBlock = await client.getBlockNumber();
+        const toBlock = await client.getBlockNumber({ cacheTime: 0 });
         const logs = await client.getLogs({ address: USDT, event: getAbiItem({ abi: erc20Abi, name: "Transfer" }), args: { to: address }, fromBlock: toBlock > LOG_BLOCKS ? toBlock - LOG_BLOCKS + 1n : 0n, toBlock });
         const known = (await latest(k))?.payers ?? [];
         // One that got money in private belongs to the other side, and is among this person's wallets already.
@@ -275,9 +276,12 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           }),
         );
         if (people.flat().length) await update(k, (k) => ({ ...k, payers: unique([...k.payers, ...people.flat()]) }));
+        return logs.reduce((sum, l) => sum + (l.args.value ?? 0n), 0n) >= more;
       })
       // It only sharpens a check that also asks the person.
-      .catch(() => {});
+      .catch(() => false);
+    // A node may be behind the one that told the balance, so the next look asks again. Not for ever: older money stands in no list.
+    if (my === life && (complete || ++misses === 3)) [seenUsdt, misses] = [usdt, 0];
   }
 
   /** Everybody who got money out of the pool from this person, on any device. */
