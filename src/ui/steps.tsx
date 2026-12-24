@@ -134,7 +134,7 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
   );
 }
 
-const RISK = "that this is new software nobody has audited, that the Ethereum Foundation calls the curve under the pool’s proofs insecure, and that I could lose everything I put in";
+const risk = (who: "I" | "you") => `that this is new software nobody has audited, that the Ethereum Foundation calls the curve under the pool’s proofs insecure, and that ${who} could lose everything ${who} put in`;
 
 /** An address for the camera of a phone, where the wallet app often is. */
 function Code({ address }: { address: Address }) {
@@ -178,10 +178,10 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
           <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
           {play && !some && <div className="row left"><button className="go" onClick={() => void play.give()}>Send 500 play USDT</button></div>}
-          {some && (play ? <p className="hint">With real money you confirm here {RISK}.</p> : (
+          {some && (play ? <p className="hint">With real money you confirm here {risk("you")}.</p> : (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-              <span>I know {RISK}.</span>
+              <span>I know {risk("I")}.</span>
             </label>
           ))}
           <Trouble v={v} />
