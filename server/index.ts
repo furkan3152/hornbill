@@ -46,8 +46,12 @@ const MAX_COMING_EACH = 16;
  * gives 5 GB a month for nothing, and whatever else its owner runs there shares them.
  */
 const share = (what: string, each: number, all: number) => ({ what, each: new Limiter(each * 1e6, 24 * 3_600_000), all: new Limiter(all * 1e6, 24 * 3_600_000) });
-/** Without them the page shows still pictures. */
-const films = share("the films", 30, 300);
+/**
+ * A long visit loads 2.2 MB of them, and 3.7 MB when the window changes from wide to
+ * narrow. So there is enough for ten people behind one address. Used up every day, they
+ * take 3.6 of the 5 GB. Without them the page shows still pictures.
+ */
+const films = share("the films", 50, 120);
 const proofs = share("the proof files", 150, 600);
 /** The way out of the pool has a share of its own, so other downloads cannot use it up. */
 const wayOut = share("the files for the way out", 50, 400);

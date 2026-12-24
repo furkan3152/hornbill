@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -244,6 +244,9 @@ describe("the web server", () => {
   const WAY_OUT = 9_000_000;
   const CLIP = 9_000_000;
   const CODE = 9_000_000;
+  /** The films as they are. A browser takes one of the two kinds, and both forms only when its window changes a lot. */
+  const CLIPS = new URL("../src/film/clips/", import.meta.url);
+  let films: string[];
   let root: string;
   let server: Server;
   beforeAll(async () => {
@@ -258,6 +261,8 @@ describe("the web server", () => {
     await writeFile(join(root, "dist/assets/long.webm"), Buffer.alloc(CLIP, 7));
     await writeFile(join(root, "dist/assets/large.js"), Buffer.alloc(CODE, 32));
     await writeFile(join(root, "dist/demo.mp4"), "0123456789");
+    films = (await readdir(CLIPS)).filter((f) => f.endsWith(".mp4"));
+    for (const f of films) await copyFile(new URL(f, CLIPS), join(root, "dist/assets", f));
     await writeFile(join(root, "dist/empty.txt"), "");
     for (const name of ["scene.mp4", "scene.webm", "scene.webp"]) await writeFile(join(root, "dist/assets", name), "a".repeat(5000));
   });
@@ -395,9 +400,16 @@ describe("the web server", () => {
     expect([await often("/circuits/deposit/zkey", "2001:db8::2"), await often("/circuits/deposit/zkey", "7.7.7.7")]).toEqual([3, 3]);
     expect((await ask("/circuits/deposit/zkey", { ...own, "cf-connecting-ip": "2001:db8::3" })).body.toString()).toContain("Try again tomorrow.");
     // Each kind of file has its own share, and the page itself always opens.
-    expect([await often("/assets/long.webm", "2001:db8::4"), await often("/assets/large.js", "2001:db8::5"), await often("/circuits/ragequit/zkey", "2001:db8::6")]).toEqual([3, 8, 5]);
+    expect([await often("/assets/long.webm", "2001:db8::4"), await often("/assets/large.js", "2001:db8::5"), await often("/circuits/ragequit/zkey", "2001:db8::6")]).toEqual([5, 8, 5]);
     expect(await get("/", "2001:db8::7")).toBe(200);
     expect((await ask("/circuits/deposit/zkey", { "sec-fetch-site": "cross-site" })).status).toBe(403);
+  });
+  it("has every film for ten people behind one address, and no more for all together than the host gives in a month", async () => {
+    for (let person = 0; person < 10; person++) for (const f of films) expect([person, f, await get(`/assets/${f}`, "10.3.0.1")]).toEqual([person, f, 200]);
+    let sent = 10 * (await Promise.all(films.map(async (f) => (await stat(new URL(f, CLIPS))).size))).reduce((a, b) => a + b);
+    for (let i = 2; i < 80; i++) sent += CLIP * (await often("/assets/long.webm", `10.3.0.${i}`));
+    expect(await get("/assets/long.webm", "10.3.1.1")).toBe(503);
+    expect(sent * 30).toBeLessThan(5e9);
   });
   it("still has the way out, the code and the first pictures for everybody when many have used up the rest", async () => {
     for (let i = 0; i < 12; i++) await Promise.all([often("/circuits/deposit/zkey", `10.1.0.${i}`), often("/assets/long.webm", `10.1.0.${i}`)]);
