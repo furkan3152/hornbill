@@ -40,3 +40,13 @@ it("makes no proof with a file that is not the one the SDK names, and asks past 
   says(404);
   await expect(getProvingKey("deposit")).rejects.toThrow("did not load");
 });
+
+it("says in our own server's words when it gives out no more today, and in its own when somebody else answers", async () => {
+  const { getProvingKey } = circuitsAt("/circuits", manifest);
+  vi.stubGlobal("fetch", async () => Response.json({ error: "Try again tomorrow." }, { status: 429 }));
+  await expect(getProvingKey("deposit")).rejects.toThrow(/^Try again tomorrow\.$/);
+  for (const page of ["<h1>502</h1>", "{}", "null"]) {
+    vi.stubGlobal("fetch", async () => new Response(page, { status: 503 }));
+    await expect(getProvingKey("deposit")).rejects.toThrow("did not load");
+  }
+});

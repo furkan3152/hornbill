@@ -12,7 +12,7 @@ import { extname, join, relative } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import { Limiter, visitor } from "./limit.ts";
+import { Limiter, type Limits, take, visitor } from "./limit.ts";
 import * as links from "./links.ts";
 import * as payouts from "./payouts.ts";
 import { NAME } from "../src/name.ts";
@@ -41,14 +41,19 @@ const requests = new Limiter(1200, 60_000);
 const coming = new Map<IncomingMessage, string>();
 const MAX_COMING = 400;
 const MAX_COMING_EACH = 16;
-/** The proof files are 118 MB, and traffic is paid for. */
-const DAY = 24 * 3_600_000;
-const proofBytes = new Limiter(1_000_000_000, DAY);
-const allProofBytes = new Limiter(10_000_000_000, DAY);
-/** The way out of the pool has traffic of its own, so other downloads cannot use it up. */
-const wayOutBytes = new Limiter(5_000_000_000, DAY);
-const filmBytes = new Limiter(300_000_000, DAY);
-const allFilmBytes = new Limiter(3_000_000_000, DAY);
+/**
+ * How many MB of files one visitor and all together may download in a day. The host
+ * gives 5 GB a month for nothing, and whatever else its owner runs there shares them.
+ */
+const share = (what: string, each: number, all: number) => ({ what, each: new Limiter(each * 1e6, 24 * 3_600_000), all: new Limiter(all * 1e6, 24 * 3_600_000) });
+/** Without them the page shows still pictures. */
+const films = share("the films", 30, 300);
+const proofs = share("the proof files", 150, 600);
+/** The way out of the pool has a share of its own, so other downloads cannot use it up. */
+const wayOut = share("the files for the way out", 50, 400);
+const rest = share("this page", 80, 800);
+/** The front page is short and always opens. */
+const shareOf = (path: string, { type }: File) => type.startsWith("text/html") ? null : type.startsWith("video/") ? films : !path.startsWith("/circuits/") ? rest : path.startsWith("/circuits/ragequit/") ? wayOut : proofs;
 
 interface File {
   at: string;
@@ -153,47 +158,30 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   const head = { etag: `"${f.etag}${packed ? "-gz" : ""}"`, "cache-control": keep, "content-type": f.type, vary: "accept-encoding" };
   // The edge may turn our tag into a weak one or unpack the file, so the content's own hash decides.
   if (req.headers["if-none-match"]?.includes(f.etag)) return void res.writeHead(304, head).end();
+  if (path.startsWith("/circuits/") && !["same-origin", undefined].includes(req.headers["sec-fetch-site"] as string)) return say(res, 403, OURS);
   const { at, size } = packed ?? f;
-  if (f.type.startsWith("video/")) return film(f, head, req, res);
-  let meter: Transform | null = null;
-  if (req.method === "GET" && path.startsWith("/circuits/")) {
-    const total = path.startsWith("/circuits/ragequit/") ? wayOutBytes : allProofBytes;
-    const who = whois(req);
-    const site = req.headers["sec-fetch-site"];
-    if (site !== undefined && site !== "same-origin") return say(res, 403, OURS);
-    if (!proofBytes.room(who, size)) return say(res, 429, "Your network has downloaded the proof files too often today. Try again tomorrow.", { "retry-after": proofBytes.wait });
-    if (!total.room("all", size)) return say(res, 503, "The proof files were downloaded too often today. Try again tomorrow.", { "retry-after": total.wait });
-    // Counts what is really sent, so asking and hanging up costs others nothing.
-    meter = new Transform({
-      transform(part: Buffer, _, next) {
-        const ok = proofBytes.take(who, part.length) && total.take("all", part.length);
-        next(ok ? null : new Error("limit"), part);
-      },
-    });
-  }
-  res.writeHead(200, { ...head, "content-length": size, ...(packed ? { "content-encoding": "gzip" } : {}) });
-  if (req.method === "HEAD") return void res.end();
-  // Closes the file too when the visitor leaves halfway.
-  await (meter ? pipeline(createReadStream(at), meter, res) : pipeline(createReadStream(at), res));
-}
-
-/** Players ask for a film piece by piece, and Safari shows nothing without that. */
-async function film({ at, size }: File, head: Record<string, string>, req: IncomingMessage, res: ServerResponse) {
-  const asked = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
-  const from = asked ? Number(asked[1]) : 0;
-  const to = asked?.[2] ? Math.min(Number(asked[2]), size - 1) : size - 1;
-  if (from > to) return void res.writeHead(416, { "content-range": `bytes */${size}` }).end();
+  // Players ask for a film piece by piece, and Safari shows nothing without that.
+  const film = f.type.startsWith("video/");
+  const asked = film ? /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "") : null;
+  const start = Number(asked?.[1] ?? 0);
+  const end = Math.min(Number(asked?.[2] || size), size - 1);
+  const length = end - start + 1;
+  if (asked && length < 1) return void res.writeHead(416, { "content-range": `bytes */${size}` }).end();
   const who = whois(req);
-  if (!filmBytes.room(who, to - from + 1) || !allFilmBytes.room("all", to - from + 1)) return say(res, 429, "The film was watched too often today. It is also on GitHub.", { "retry-after": allFilmBytes.wait });
-  res.writeHead(asked ? 206 : 200, { ...head, "accept-ranges": "bytes", "content-length": to - from + 1, ...(asked && { "content-range": `bytes ${from}-${to}/${size}` }) });
-  if (req.method === "HEAD") return void res.end();
-  const meter = new Transform({ transform: (part: Buffer, _, next) => next(filmBytes.take(who, part.length) && allFilmBytes.take("all", part.length) ? null : new Error("limit"), part) });
-  await pipeline(createReadStream(at, { start: from, end: to }), meter, res);
+  const from = shareOf(path, f);
+  if (from && !from.each.room(who, length)) return say(res, 429, `Your network has downloaded ${from.what} too often today. Try again tomorrow.`, { "retry-after": from.each.wait });
+  if (from && !from.all.room("all", length)) return say(res, 503, `Many people have downloaded ${from.what} today. Try again tomorrow.`, { "retry-after": from.all.wait });
+  res.writeHead(asked ? 206 : 200, { ...head, "content-length": length, ...(film && { "accept-ranges": "bytes" }), ...(asked && { "content-range": `bytes ${start}-${end}/${size}` }), ...(packed && { "content-encoding": "gzip" }) });
+  if (req.method === "HEAD" || !length) return void res.end();
+  // Counts what is really sent, so asking and hanging up costs others nothing. Closes the file too when the visitor leaves halfway.
+  const meter = new Transform({ transform: (part: Buffer, _, next) => next(!from || take([from], who, part.length) ? null : new Error("limit"), part) });
+  await pipeline(createReadStream(at, { start, end }), meter, res);
 }
 
 export async function app(root: string) {
   const files = await listFiles(root);
-  const server = createServer({ requestTimeout: 30_000 }, async (req, res) => {
+  // Render's edge keeps its lines for 75 seconds. One that is closed here before that would now and then swallow a payment.
+  const server = createServer({ requestTimeout: 30_000, keepAliveTimeout: 120_000 }, async (req, res) => {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
     try {
       const path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);

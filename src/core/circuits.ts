@@ -15,7 +15,7 @@ export function circuitsAt(base: string, manifest = DEFAULT_CIRCUIT_MANIFEST as 
     const want = manifest[circuit]![hash]!;
     const get = async (cache?: RequestCache) => {
       const res = await fetch(`${base}/${circuit}/${name}?v=${want}`, { cache });
-      if (!res.ok) throw new Error("A proof file did not load. Check your connection and try again.");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "A proof file did not load. Check your connection and try again.");
       const bytes = new Uint8Array(await res.arrayBuffer());
       return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))) === `0x${want}` ? bytes : null;
     };

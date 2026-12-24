@@ -35,6 +35,16 @@ export class Limiter {
   }
 }
 
+/** For one visitor, and for all together. */
+export interface Limits {
+  each: Limiter;
+  all: Limiter;
+}
+/** Uses the first that has enough left. */
+export const take = (from: Limits[], who: string, n = 1) => from.some(({ each, all }) => all.room("all", n) && each.take(who, n) && all.take("all", n));
+/** Seconds until one of them has enough. */
+export const waitFor = (from: Limits[], who: string, n = 1) => Math.min(...from.map(({ each, all }) => Math.max(each.room(who, n) ? 0 : each.wait, all.room("all", n) ? 0 : all.wait)));
+
 /** One IPv6 line usually has a whole /56, so that counts as one visitor. */
 export function visitor(ip: string): string {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];

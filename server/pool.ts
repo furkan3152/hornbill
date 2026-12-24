@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { ASP_URL, CHAIN_ID, POOL, PP_USDT, RELAYER_URL } from "../src/core/config.ts";
 import { capped } from "./capped.ts";
-import { Limiter } from "./limit.ts";
+import { Limiter, type Limits, take, waitFor } from "./limit.ts";
 
 /** Only the fork tests set these. */
 const index = () => process.env.ASP_URL || ASP_URL;
@@ -23,11 +23,6 @@ const TIMEOUT_MS = 12_000;
 const PAYMENT_TIMEOUT_MS = 60_000;
 
 const MINUTE = 60_000;
-/** For one visitor, and for all together. */
-interface Limits {
-  each: Limiter;
-  all: Limiter;
-}
 /**
  * The relayer takes our server for one visitor and allows it 40 offers a minute. Three
  * half minutes of ours can fall into one of its minutes. A third of them is for people
@@ -42,12 +37,8 @@ const reads: Limits[] = [{ each: new Limiter(300, MINUTE), all: new Limiter(Infi
 /** In bytes. All lists together have about 450 KB when they are compressed, and traffic is paid for. An open wallet needs them once, and again when they change, a few times a day. That much is there for everybody, whatever the others use. */
 const traffic: Limits[] = [
   { each: new Limiter(2_000_000, 60 * MINUTE), all: new Limiter(Infinity, 60 * MINUTE) },
-  { each: new Limiter(10_000_000, 60 * MINUTE), all: new Limiter(40_000_000, 60 * MINUTE) },
+  { each: new Limiter(10_000_000, 360 * MINUTE), all: new Limiter(40_000_000, 60 * MINUTE) },
 ];
-/** Uses the first that has enough left. */
-const take = (from: Limits[], who: string, n = 1) => from.some(({ each, all }) => all.room("all", n) && each.take(who, n) && all.take("all", n));
-/** Seconds until one of them has enough. */
-const waitFor = (from: Limits[], who: string, n = 1) => Math.min(...from.map(({ each, all }) => Math.max(each.room(who, n) ? 0 : each.wait, all.room("all", n) ? 0 : all.wait)));
 
 const fail = (status: number, error: string, headers?: HeadersInit) => Response.json({ error }, { status, headers });
 interface Answer {

@@ -227,17 +227,24 @@ describe("the RPC endpoint", () => {
 
 describe("the web server", () => {
   const PROOF = 40_000_000;
+  const WAY_OUT = 9_000_000;
+  const CLIP = 9_000_000;
+  const CODE = 9_000_000;
   let root: string;
   let server: Server;
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), "page-test-"));
     await mkdir(join(root, "dist/assets"), { recursive: true });
-    await mkdir(join(root, "dist/circuits/deposit"), { recursive: true });
+    for (const c of ["deposit", "ragequit"]) await mkdir(join(root, "dist/circuits", c), { recursive: true });
     await writeFile(join(root, "secret.txt"), "outside");
     await writeFile(join(root, "dist/index.html"), "<!doctype html>front page");
     await writeFile(join(root, "dist/assets/a.js"), "let a = 1;\n".repeat(1000));
     await writeFile(join(root, "dist/circuits/deposit/zkey"), Buffer.alloc(PROOF, 7));
+    await writeFile(join(root, "dist/circuits/ragequit/zkey"), Buffer.alloc(WAY_OUT, 7));
+    await writeFile(join(root, "dist/assets/long.webm"), Buffer.alloc(CLIP, 7));
+    await writeFile(join(root, "dist/assets/large.js"), Buffer.alloc(CODE, 32));
     await writeFile(join(root, "dist/demo.mp4"), "0123456789");
+    await writeFile(join(root, "dist/empty.txt"), "");
     for (const name of ["scene.mp4", "scene.webm", "scene.webp"]) await writeFile(join(root, "dist/assets", name), "a".repeat(5000));
   });
   beforeEach(async () => {
@@ -282,6 +289,8 @@ describe("the web server", () => {
       expect([path, r.status, r.body.includes("outside")]).toEqual([path, 404, false]);
     }
     expect((await ask("/%zz")).status).toBe(400);
+    const empty = await ask("/empty.txt");
+    expect([empty.status, empty.body.length]).toEqual([200, 0]);
     expect((await ask("/api/nope")).status).toBe(404);
     expect((await ask("/", {}, "POST")).status).toBe(405);
     expect((await ask("/api/rpc")).status).toBe(405);
@@ -357,18 +366,34 @@ describe("the web server", () => {
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });
-  it("limits how much of the proof files one visitor can take, and counts only what was sent", async () => {
+  /** Downloads a file and throws it away. The answer is the status. */
+  const get = (path: string, ip: string) => new Promise<number>((ok, no) => request(`${url}${path}`, { headers: { ...own, "cf-connecting-ip": ip } }, (r) => r.resume().on("close", () => ok(r.statusCode!))).on("error", no).end());
+  /** How often a visitor gets it before our server says no. */
+  const often = async (path: string, ip: string, most = 40) => {
+    for (let i = 0; i < most; i++) if ((await get(path, ip)) !== 200) return i;
+    return most;
+  };
+  it("lets nobody use up the day's traffic, and counts only what was sent", async () => {
     const drop = () => new Promise<void>((ok) => request(`${url}/circuits/deposit/zkey`, { headers: { ...own, "cf-connecting-ip": "2001:db8::1" } }, (r) => (r.destroy(), ok())).end());
-    for (let i = 0; i < 60; i++) await drop();
-    const get = (ip: string) => new Promise<number>((ok) => request(`${url}/circuits/deposit/zkey`, { headers: { ...own, "cf-connecting-ip": ip } }, (r) => r.resume().on("close", () => ok(r.statusCode!)).on("error", () => {})).end());
-    const got: number[] = [];
-    for (let i = 0; i < 27; i++) got.push(await get(`2001:db8::${i}`));
-    // 60 dropped downloads would have been the whole day's share, twice over.
-    expect(got.filter((s) => s === 200).length).toBeGreaterThanOrEqual(20);
-    expect(got.slice(25)).toEqual([429, 429]);
-    expect(await get("7.7.7.7")).toBe(200);
+    // As a whole these would have been the share of eight days.
+    for (let i = 0; i < 30; i++) await drop();
+    // One IPv6 line is one visitor.
+    expect([await often("/circuits/deposit/zkey", "2001:db8::2"), await often("/circuits/deposit/zkey", "7.7.7.7")]).toEqual([3, 3]);
+    expect((await ask("/circuits/deposit/zkey", { ...own, "cf-connecting-ip": "2001:db8::3" })).body.toString()).toContain("Try again tomorrow.");
+    // Each kind of file has its own share, and the page itself always opens.
+    expect([await often("/assets/long.webm", "2001:db8::4"), await often("/assets/large.js", "2001:db8::5"), await often("/circuits/ragequit/zkey", "2001:db8::6")]).toEqual([3, 8, 5]);
+    expect(await get("/", "2001:db8::7")).toBe(200);
     expect((await ask("/circuits/deposit/zkey", { "sec-fetch-site": "cross-site" })).status).toBe(403);
-    expect((await ask("/")).status).toBe(200);
+  });
+  it("still has the way out, the code and the first pictures for everybody when many have used up the rest", async () => {
+    for (let i = 0; i < 12; i++) await Promise.all([often("/circuits/deposit/zkey", `10.1.0.${i}`), often("/assets/long.webm", `10.1.0.${i}`)]);
+    const later = (path: string) => get(path, "10.2.0.1");
+    expect([await later("/circuits/deposit/zkey"), await later("/assets/long.webm")]).toEqual([503, 503]);
+    expect(await Promise.all(["/", "/circuits/ragequit/zkey", "/assets/a.js", "/assets/scene.webp"].map(later))).toEqual([200, 200, 200, 200]);
+  });
+  it("keeps a line open for longer than the host's edge does, which would otherwise send a question into a closed one", async () => {
+    // Render keeps its lines for 75 seconds.
+    expect(Number(/timeout=(\d+)/.exec(String((await ask("/healthz", { connection: "keep-alive" })).headers["keep-alive"]))?.[1])).toBeGreaterThan(75);
   });
   it.skipIf(process.platform !== "linux")("closes the file when a download is cancelled", async () => {
     const files = async () => (await readdir("/proc/self/fd")).length;
@@ -848,7 +873,7 @@ describe("what the page asks 0xbow through this server", () => {
     await wait(100);
     held[0]!.end(long);
     expect((await got("10.0.0.2")).status).toBe(200);
-    // 2 MB of its own and 10 MB of what is there for all are the most that one visitor gets in an hour.
+    // 2 MB of its own each hour, and 10 MB of what is there for all in six, are the most that one visitor gets.
     for (let i = 0; i < 5; i++) expect([i, (await got("10.0.0.1")).status]).toEqual([i, 200]);
     vi.advanceTimersByTime(600_000);
     const no = await got("10.0.0.1");
@@ -864,6 +889,13 @@ describe("what the page asks 0xbow through this server", () => {
     expect(times).toEqual([6, 6, 6, 2, 1, 1, 1, 1, 1, 1]);
     vi.advanceTimersByTime(3_000_000);
     expect((await got("10.0.0.1")).status).toBe(200);
+    // Somebody who reads all day long. These 24 hours reach into five of the six-hour windows.
+    let day = 0;
+    for (let hour = 0; hour < 24; hour++) {
+      while ((await got("10.0.0.99")).status === 200) day++;
+      vi.advanceTimersByTime(3_600_000);
+    }
+    expect(day).toBe(24 * 1 + 5 * 5);
   });
 
   it("keeps one copy of a long list, however many people read it and however slowly", async () => {
