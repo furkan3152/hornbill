@@ -4,7 +4,7 @@
 
 Money can move to new locks when the old ones get weak. A secret that lies on the chain cannot be taken back. The secret here is which of your wallets refilled which. Used the standard way, a Privacy Pools v2 account leaves that on BNB Chain, encrypted, next to the public halves of the keys that open it. Overcoat uses two options of 0xbow's SDK so that these keys are not there.
 
-It needs no contract of ours, no change in the SDK and no extra step. It is our own idea, and **0xbow has not reviewed it**. It does not protect the money, and while few people use it [it hides little](#what-it-does-not-do).
+It needs no contract of ours and works with the SDK as it is published. It has [a price](#what-it-costs). It is our own idea, and **0xbow has not reviewed it**. It does not protect the money, and while few people use it [it hides little](#what-it-does-not-do).
 
 ## What lies on the chain
 
@@ -14,7 +14,7 @@ Three things of an account made [as the documents say](https://docs.privacypools
 2. **The viewing key**, listed in the pool's keystore. Every payment out of the pool leaves a note about what is left, encrypted to this key. Inside is the mark of the deposit that the money came from.
 3. **The deposit's details**, encrypted to 0xbow's screening key. They name the deposit, not where the money went.
 
-On 24 December 2026 we asked BNB Chain about every wallet that ever put USDT into the pool: 53, of which 52 are registered. All 52 have a viewing key there. `npm run keys` counts again. These people did what the documents say.
+On 24 December 2026 we asked BNB Chain about every wallet that ever put USDT into the pool: 53, of which 52 are registered. All 52 have a viewing key there. With all its coins the pool had 140 wallets, 136 of them registered and 97 with a viewing key. `npm run keys` counts again. These people did what the documents say.
 
 Nobody can work out a private key from such a public key today. A large quantum computer could, and nobody knows when there will be one. What it could read then is lying there now:
 
@@ -43,7 +43,7 @@ Whoever works out a private key then has:
 | The one-time key of a note | On the chain, in the note | That refill | Nothing: the key it goes with was never shown |
 | 0xbow's screening key | In 0xbow's documents | Details of the deposit, no refill | Details of the deposit, no refill |
 
-What is left is to guess the 12 words: 128 bits.
+What is left is to guess the 12 words, or to break the hashes. The words hold 128 bits. A quantum computer that searches with Grover's method would still need about 2^64 steps one after the other, each with 2,048 rounds of hashing. That is far out of reach as far as anybody knows today, and 24 words would leave more room. And two hashes of the account's secrets do lie on the chain: one of the nullifying key, and one that marks each spent note. Both are made with Poseidon, which nobody has broken.
 
 ## Try it
 
@@ -52,7 +52,7 @@ What is left is to guess the 12 words: 128 bits.
 **With the real contracts.** [This test](../test/fork-seal.test.ts) runs on a local copy of BNB Chain. A usual wallet and a sealed one register, deposit and refill with real proofs. Then [the same attacker](../src/core/codebreaker.ts) gets all private keys. The usual refill opens in three ways, the sealed one in none that we tried. The test also searches everything that the browser told anybody for the words and the keys that have to stay on the device, and finds none.
 
 ```sh
-npm run quantum   # needs Foundry's anvil, asks live services
+npm run quantum   # about a minute, needs no key, asks live services
 ```
 
 It shows that these keys do not open the link. It cannot show that nothing else ever will.
@@ -62,9 +62,15 @@ It shows that these keys do not open the link. It cannot show that nothing else 
 - **It leaves you among the sealed ones.** Somebody who can open every other account crosses those out. If yours is the only one left, the refill is yours. In [our simulation](attack.md#if-more-people-like-you-came) the first suspect is then right every time as long as nobody else uses the app, in 12% of the cases with 5 others in a month, and in 0%, rounded, with 10. One of the first three is still right in 68% and in 22%. Every account that is sealed like this hides the others.
 - **It protects the link, not the money.** Whoever breaks the curve under the pool's proofs could take what is in the pool. [0xbow says](https://0xbow.io/blog/pqai-update-for-privacy-pools) that this is "a risk to funds, not to your history", and it is right. The seal is about two other locks, which do touch your history.
 - **It does not change what time and amount give away** today. For that there is [the wait](attack.md).
-- **A public exit after a refill names the refill for everybody,** today and without any key. If somebody paid the refill wallet in private, a public exit of that money shows whose deposit it was.
+- **A public exit after a refill names the refill for everybody,** today and without any key. If somebody paid the refill wallet in private, a public exit of that money shows the mark that the note carries. 0xbow can tell whose deposit has that mark, and so can whoever paid.
 - **It covers the chain only.** 0xbow, our server and the nodes hear [what they hear](privacy.md#who-hears-what).
 - **Whoever compares can see which accounts are sealed,** once they can open the others.
+
+## What it costs
+
+- **No emergency exit in 0xbow's own app.** A session with an account key [cannot make a public exit](https://docs.privacypools.com/using/account-key-sessions). With the wallet connected that app makes the usual keys, and those do not find our notes. So a deposit that 0xbow refuses comes back through our page or through [our script](recovery.md), and through nothing else that we know of.
+- **One wrong press takes the seal off.** If you open a sealed account in 0xbow's app, it may offer to finish the setup and publish a viewing key. That would be the hidden one, and it would stand on the chain for good. Do not do it.
+- **Payments from others are not sealed.** They are locked with the second key, which everybody can see.
 
 ## The recipe
 
@@ -81,7 +87,7 @@ keys    = CryptoService.deriveKeysFromSignature({ signature: seal, … })
 listed  = the viewing key that the documents derive from the wallet's own signature
 ```
 
-A signature has 65 bytes, so the SDK takes the seal in its place. The two masks keep both halves below the order of the curve, which it checks. Registration goes through the SDK without a viewing key, and `encodeSetViewingKey` then shows the second one. Code: [seal.ts](../src/core/seal.ts), [pool.ts](../src/core/pool.ts).
+A signature has 65 bytes, so the SDK takes the seal in its place. It makes the keys from the first 32 of them only, and the rest fills the form. The two masks keep both halves below the order of the curve, which it checks. Registration goes through the SDK without a viewing key, and `encodeSetViewingKey` then shows the second one. Code: [seal.ts](../src/core/seal.ts), [pool.ts](../src/core/pool.ts).
 
 For the test words `test test test test test test test test test test test junk`:
 
@@ -101,4 +107,9 @@ Others have gone parts of this way. 0xbow's own app has [account keys](https://d
 
 ## For 0xbow, if it is of use
 
-The SDK seals a payer's own leftover notes to the key in the keystore. If it sealed them to a second viewing key instead, one that is never published, notes to oneself would need no new cryptography, and payments from others would work as before. The change is small, needs no contract, and every new account would hide the others. It would help far more people than we can.
+Two changes would be needed, and one alone would not do:
+
+1. The SDK locks a payer's own leftover notes with the session's viewing key, and registration publishes the public half of that key by default. It could lock them with a second viewing key instead, one that is never published. Payments from others would work as before.
+2. That second key must not come out of a wallet's signature. Otherwise whoever works out the wallet's private key signs again and has it too. It could come from 12 words, from a passkey, or from any secret that never goes on the chain.
+
+Neither needs a new contract, and every account made this way would hide the others. It would help far more people than we can.

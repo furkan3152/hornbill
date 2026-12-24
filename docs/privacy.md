@@ -9,10 +9,12 @@ Overcoat hides one thing: that your small wallet and your big wallet belong toge
 | Who looks | What they find today |
 | --- | --- |
 | **Somebody you pay**, who opens your small wallet and looks one step back | The pool, not your big wallet |
-| **Somebody who studies the whole pool**, and goes by time and amount | A list of suspects. The app waits until you are No. 4 or further down on it. In [our attack](attack.md) the first suspect was the right one in 0% of 1,227 such refills, rounded, and the right one was among the first three in 4 to 11% |
+| **Somebody who studies the whole pool**, and goes by time and amount | A list of suspects. The app asks you to wait until at least 3 others on it look more suspicious than you. In [our attack](attack.md) the first suspect was the right one in 0% of 1,227 such refills, rounded, and the right one was among the first three in 4 to 11% |
 | **The same, who also knows our rules** | A good guess. Only 4 to 7 others fit these rules today, and the first suspect was right in 44 to 72% |
-| **Whoever serves you:** public nodes, our server, 0xbow | [A part each](#who-hears-what). Our server can make a good guess from the time |
-| **Somebody who can work out private keys** from public ones, perhaps one day with a large quantum computer | Every note but the [sealed](seal.md) ones, and ours are. But they can cross out all the others, and are left with the few who seal theirs |
+@@LOOKP@@
+| **0xbow** | It sees every deposit, and which refills come from Overcoat, because they come from our server. While we have few users, it can guess well |
+| **Whoever else serves you:** public nodes, our server | [A part each](#who-hears-what). Our server can make a good guess from the time |
+| **Somebody who can work out private keys** from public ones, perhaps one day with a large quantum computer | Every note but the [sealed](seal.md) ones, and ours are. But they can cross out all the others, and are left with the few who seal theirs. Alone, the seal hides nothing from them |
 | **Whoever has your 12 words or your browser** | Everything, and the money |
 
 So today Overcoat hides you from people who look one step back, and not from somebody who studies the whole pool. Every new wallet in the pool makes that better.
@@ -46,12 +48,12 @@ The numbers are from 23 and 24 December 2026.
 
 | What | How much it matters | What Overcoat does | What you can do |
 | --- | --- | --- | --- |
-| **Small pool** | A lot. 53 wallets made its 106 USDT deposits in 109 days. | Attacks you before every refill and shows your place on the list of suspects. Among the first three it asks you to wait or to take less. | Follow it. |
-| **Time** | A lot at the start. In [our attack on made-up users](attack.md) the newest deposit was the right first guess in 98% of the cases after an hour, after a week in none of 60. | Puts the others in order by time, as a watcher would, and asks you to wait. | Leave days between deposit and refill, and some more once the app says go. |
+| **Small pool** | A lot. 53 wallets made its 106 USDT deposits in 109 days. | Attacks you before every refill and says how many look more suspicious than you. While that is fewer than 3, it asks you to wait or to take less. | Follow it. |
+| **Time** | A lot at the start. In [our attack on made-up users](attack.md) the newest deposit was the right first guess in 98% of the cases after an hour, after a week in none of 60. | Puts the others in order by time, as a watcher would, and asks you to wait. | Leave a week or two between deposit and refill, and some more days once the app says go. |
 | **Amount** | A lot, however long you wait. 20 USDT come out of 50 sooner than out of 10,000. | Puts the others in order by amount too. Takes up to 1,000 USDT, so that you can put in many times what you take. Leaves a rest, because a payment that empties a deposit names its owner. | Take little at once, compared with what you put in. |
-| **The look of the refill wallet** | A lot, until more people use Overcoat. It has sent four transactions: two to register, one to allow, one to deposit. Only 4 of the pool's 53 wallets had sent exactly four. The list ignores this. | Nothing. | Do not rely on it where a good guess would hurt you. |
+| **The look of the refill wallet** | A lot, until more people use Overcoat. It has sent four transactions: two to register, one to allow, one to deposit. Only 4 of the pool's 53 wallets had sent exactly four. The list ignores this. | Nothing. | Do not use it where a good guess would hurt you. |
 | **Habits** | Some. Each refill is 5, 10, 20, 50 or 100 USDT, and only 6 of 94 other plain payments were exactly 10, 20, 50 or 100. So the sum hints at Overcoat. The list ignores this too. | Nothing. | Change days and hours. |
-| **Several refills of one small wallet** | More with each. Everyone sees them together, and whoever comes in later could not have sent the early ones. | Counts them together, and asks for a new small wallet when waiting no longer helps. | Take a new one after two or three. |
+| **Several refills of one small wallet** | More with each. Everyone sees them together, and whoever comes in later could not have sent the early ones. | Counts them together, and asks for a new small wallet when waiting no longer helps. | Take the new one. |
 | **A payment between the two wallets** | Everything, for good. | Compares the small wallet's history with the wallets of yours it knows, on your device, and stops. It misses a link over a third wallet, and payments after the last refill. | Use a new account. Never pay from one to the other. |
 | **What comes back to the big wallet** | A lot. If 100 USDT went in and 70 come back to the same wallet, everyone can guess where 30 went. | Advises a new address. | Let it go home to an address that never had a payment with either wallet. |
 | **Public exit after a refill** | Everything, for good. 0xbow can [withdraw an approval](https://docs.privacypools.com/introduction/v1-vs-v2), and then no other way out is left. | Warns before. | Go home in private while you can. |

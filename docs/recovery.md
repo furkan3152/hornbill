@@ -25,7 +25,9 @@ Any wallet app that takes 12 words can open the refill wallet.
 2. Choose Withdraw. The pool pays any address you like in USDT, and it does not show whose money that was. It needs a deposit that 0xbow has approved, and 0xbow's relayer, the service that sends the payment.
 3. Leave a little more than 1 USDT behind, because [an amount that empties a deposit](https://docs.privacypools.com/using/withdrawing-everything) shows whose it was.
 
-The app will say "Can spend, can't receive privately yet" and ask you to connect the owner wallet to finish the setup. Leave that. The keystore lists a second key on purpose, and publishing the real one would break the [seal](seal.md). Money that somebody else paid you in private does not show there. The script finds it.
+**Never finish the setup there.** The app will say "Can spend, can't receive privately yet" and ask you to connect the owner wallet to finish the setup. That would publish the key your notes are locked with, for good. The keystore lists a second key on purpose. ([The seal](seal.md).)
+
+**A deposit that 0xbow refused does not come back this way.** For that you need a public exit, and a session with an account key [has none](https://docs.privacypools.com/using/account-key-sessions). Take the script in part 3. The script also finds money that somebody else paid you in private, which does not show in the app.
 
 A debug log that the app saves can contain your keys. Send it to nobody.
 
@@ -70,6 +72,6 @@ NodeReal's [free plan](https://nodereal.io/pricing) should do. Its pages promise
 
 Lost words. Neither we nor 0xbow have them. As long as the page works, the browser that you used shows them under "Take it home", "12 words".
 
-Everything else comes back with them. That includes money that somebody sent to the refill wallet *inside* the pool: our page and our script find it with the second key. But whoever pays you there knows whose deposit it was, and if you take that money out in public, everybody does. So give the refill wallet's address to nobody.
+Everything else comes back with them. That includes money that somebody sent to the refill wallet *inside* the pool: our page and our script find it with the second key. But whoever pays you there knows whose deposit it was. If you take that money out in public, everybody sees the mark that the note carries, and 0xbow can tell whose deposit has it. So give the refill wallet's address to nobody.
 
 Whoever has the 12 words has the money. Nobody who wants to help you needs them.
