@@ -46,12 +46,12 @@ export const Name = () => (
 );
 
 /** One step on the way: it lies over the sky, so the forest below stays in sight and answers. */
-export function Panel({ title, step, onClose, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; onClose?: () => void; children: ReactNode }) {
+export function Panel({ title, step, className = "", onClose, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; className?: string; onClose?: () => void; children: ReactNode }) {
   const el = useRef<HTMLElement>(null);
   const id = useId();
   useEffect(() => el.current?.focus(), [step]);
   return (
-    <section className="panel" ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
+    <section className={`panel ${className}`} ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
       <div className="sheet-head">
         <h2 id={id}>{title}</h2>
         {onClose && <button className="close" aria-label="Close" onClick={onClose}>×</button>}

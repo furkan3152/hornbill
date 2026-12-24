@@ -66,7 +66,7 @@ button:disabled { cursor: default; }
 .hero .paper { margin-top: 0.7rem; }
 .paper { width: fit-content; padding: 0.3rem 0.8rem; background: var(--paper); color: var(--text); text-shadow: none; }
 .saying { position: absolute; left: 50%; bottom: calc(var(--u) * 21); transform: translateX(-50%); width: max-content; max-width: 100%; }
-.saying p { padding: 0.35rem 0.8rem; background: var(--paper); color: var(--text); text-align: center; animation: show 0.4s steps(4); }
+.saying p, .saying .busy { padding: 0.35rem 0.8rem; background: var(--paper); color: var(--text); text-align: center; animation: show 0.4s steps(4); }
 
 /* A bamboo rail that carries the buttons. */
 .plank { position: absolute; left: 50%; bottom: calc(var(--u) * 3); transform: translateX(-50%); width: min(100% - 1rem, calc(var(--u) * 156)); height: calc(var(--u) * 15); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--p); padding: var(--p); background: var(--bamD); box-shadow: 0 0 0 var(--p) var(--ink), inset 0 var(--p) 0 var(--bam), 0 calc(var(--p) * 3) 0 0 rgb(7 24 26 / 0.45); }
@@ -85,6 +85,9 @@ button:disabled { cursor: default; }
 .sheet-in > [role="status"]:empty { margin-top: -0.85rem; }
 .stack > [role="status"]:empty { margin-top: -0.8rem; }
 @media (min-width: 1200px) { .panel { top: 0.9rem; max-height: calc(100svh - 1.8rem); } }
+/* It lies on the grass when the forest above still has something to show. */
+.panel.low { top: auto; bottom: 0.9rem; }
+@media (min-width: 900px) { .panel.low { width: min(60rem, 100% - 1.5rem); grid-template-columns: 6fr 5fr; column-gap: 1.6rem; } .low .sheet-head { grid-column: 1 / -1; } }
 .panel :focus-visible { outline-color: var(--billD); }
 /* Buttons in one line: the one that goes on stands at the right. */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }
@@ -195,6 +198,15 @@ legend { padding: 0; font-weight: 700; margin-bottom: 0.4rem; }
 .fallen p { max-width: 34rem; }
 .whole { display: inline-flex; flex-wrap: wrap; gap: 0 0.35em; }
 
+/* The attack on the seal: how far each way led. */
+.ways { border-collapse: collapse; }
+.ways :is(th, td) { padding: 0.3rem 0.6rem; text-align: left; vertical-align: top; }
+.ways thead th { padding-top: 0; }
+.ways tbody th { font-weight: 400; padding-left: 0; }
+.ways thead th:first-child { padding-left: 0; }
+.ways td { font-weight: 700; white-space: nowrap; background: #ffd3c4; box-shadow: inset 0 0 0 2px var(--paper); }
+.ways td:last-child { background: #c5e6d2; }
+
 /* One wallet, and whoever filled it. */
 .trail { display: grid; gap: 0.4rem; }
 .trail ol { list-style: none; display: grid; gap: 1rem; }
@@ -263,10 +275,12 @@ legend { padding: 0; font-weight: 700; margin-bottom: 0.4rem; }
   .hero { inset: max(5svh, 3.6rem) 0 auto; }
   .sheet.book { max-height: 96svh; }
   .plank { height: calc(var(--u) * 22); width: calc(100% - 1rem); }
-  .plank.four { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: 1fr 1fr; height: calc(var(--u) * 32); }
-  .plank ~ .ribbon, .saying { bottom: calc(var(--u) * 26.5); }
-  .saying:has(~ .plank.four) { bottom: calc(var(--u) * 36.5); }
-  .plank.four ~ .ribbon { bottom: calc(var(--u) * 36.5); }
+  .plank.front { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: 1fr 1fr; height: calc(var(--u) * 32); }
+  .plank.five { height: calc(var(--u) * 45); }
+  .plank.five :first-child { grid-column: 1 / -1; }
+  .plank ~ .ribbon { bottom: calc(var(--u) * 26.5); }
+  .saying { bottom: calc(var(--u) * 36.5); }
+  .saying:has(~ .five) { bottom: calc(var(--u) * 49.5); }
   .bar { inset: 0.6rem 0.75rem auto; gap: 0.6rem; }
   .hud { inset: 3.4rem 0 auto; }
   .panel { top: 3.5rem; max-height: calc(100svh - 4.2rem); padding: 0.8rem 1rem 1rem; }

@@ -95,6 +95,15 @@ try {
   await title("They see your pocket. Not your nest.");
   await shot("front");
 
+  await press("Break the seal");
+  await press("Open them all");
+  await title("12 of 12 lie open. Hornbill’s does not.", 40_000);
+  const ways = await page.locator(".ways tbody tr").evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent)));
+  check(JSON.stringify(ways) === JSON.stringify(Array(3).fill(["12 of 12", "none"])), `the attack ended otherwise: ${JSON.stringify(ways)}`);
+  await shot("sealed");
+  await press("Close");
+  log("the attack ran in the browser: every usual account opened three ways, Hornbill's in none");
+
   await press("What do they see?");
   await page.getByLabel("Look behind any wallet on BNB Chain").fill(old);
   await press("Look");

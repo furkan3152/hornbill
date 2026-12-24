@@ -4,6 +4,7 @@ import type { Keeper } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
 import { type PublicRecord, fetchPublicRecord } from "../core/record.ts";
 import type { Flight, Scene, SceneState } from "../scene/scene.ts";
+import { Break, breakScene } from "./Break.tsx";
 import { Guide } from "./Guide.tsx";
 import { See } from "./See.tsx";
 import { Stage } from "./Stage.tsx";
@@ -23,22 +24,25 @@ const keepsOne = () => {
 };
 const FRONT: Omit<SceneState, "flock"> = { after: 0, mine: false, home: true, figs: 0, trail: null, mist: 2 };
 const POOLED = { ...FRONT, mine: true, mist: 3 } as const;
-/** The front page tells the story by itself, over and over: first the straight way, then the way through the pool. In milliseconds. */
+/** The front page tells the story by itself, over and over: the straight way, the way through the pool, and what time does to both. In milliseconds. */
 const USUAL = "The usual refill. One step back: your savings.";
-const OURS = "With Hornbill. One step back: Privacy Pools.";
-const LOOP: { state: typeof FRONT; flight?: Flight; says?: string; ms: number }[] = [
+const OURS = "With Hornbill. One step back: a crowd.";
+const LATER = "One day quantum computers may lift the mist. Your nest stays walled up.";
+const LOOP: { state: typeof FRONT; flight?: Flight; says?: string; dusk?: boolean; ms: number }[] = [
   { state: FRONT, ms: 3_000 },
   { state: { ...FRONT, figs: 1, trail: "nest" }, flight: "straight", says: USUAL, ms: 10_000 },
   { state: FRONT, ms: 1_500 },
   { state: POOLED, flight: "in", says: OURS, ms: 4_500 },
   { state: { ...POOLED, after: 6 }, says: OURS, ms: 3_000 },
   { state: { ...POOLED, after: 6, figs: 1, trail: "pool" }, flight: "refill", says: OURS, ms: 11_000 },
+  { state: { ...POOLED, after: 6, figs: 1, trail: "pool", later: 99 }, dusk: true, says: LATER, ms: 12_000 },
 ];
 function useLoop(on: boolean, scene: RefObject<Scene | null>) {
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!on || matchMedia("(prefers-reduced-motion: reduce)").matches) return setN(0);
-    const { flight, ms } = LOOP[n]!;
+    const { flight, dusk, ms } = LOOP[n]!;
+    if (dusk) scene.current?.turn();
     if (flight) void scene.current?.fly(flight);
     const t = setTimeout(() => setN((n + 1) % LOOP.length), ms);
     return () => clearTimeout(t);
@@ -48,8 +52,10 @@ function useLoop(on: boolean, scene: RefObject<Scene | null>) {
 
 export function App() {
   const scene = useRef<Scene | null>(null);
-  const [open, setOpen] = useState<"see" | "story" | "guide" | null>(null);
+  const [open, setOpen] = useState<"see" | "story" | "break" | "guide" | null>(null);
   const [page, setPage] = useState(0);
+  /** How many of the made-up people the attack has found, once it has begun. */
+  const [found, setFound] = useState<number>();
   const [going, setGoing] = useState<{ keeper: Keeper; play?: Practice } | null>(null);
   const [own, setOwn] = useState<SceneState | null>(null);
   const [record, setRecord] = useState<PublicRecord | null>(null);
@@ -58,8 +64,8 @@ export function App() {
   const read = useCallback(() => (reading.current ??= fetchPublicRecord().then((r) => (setRecord(r), r), (e) => { reading.current = null; throw e; })), []);
   useEffect(() => void read().catch(() => {}), [read]);
   const flock = useMemo(() => record && new Set(record.deposits.filter((d) => d.asset.toLowerCase() === PP_USDT.toLowerCase()).map((d) => d.from.toLowerCase())).size, [record]);
-  const front = useLoop(!going && open !== "story", scene);
-  const state = useMemo<SceneState>(() => (open === "story" ? storyScene(page, flock) : (own ?? { flock, ...front.state })), [open, page, flock, own, front]);
+  const front = useLoop(!going && open !== "story" && open !== "break", scene);
+  const state = useMemo<SceneState>(() => (open === "story" ? storyScene(page, flock) : open === "break" ? breakScene(found) : (own ?? { flock, ...front.state })), [open, page, found, flock, own, front]);
 
   const real = useRef<Keeper | null>(null);
   const start = () =>
@@ -84,6 +90,15 @@ export function App() {
     setPage(0);
     setOpen("story");
   };
+  const attack = () => {
+    setFound(undefined);
+    setOpen("break");
+  };
+  /** Closes a panel and puts the keyboard back on the button that opened it. */
+  const close = (id: string) => () => {
+    setOpen(null);
+    setTimeout(() => document.getElementById(id)?.focus());
+  };
   const mine = keepsOne();
   const ready = isOpen() || mine;
   return (
@@ -96,7 +111,9 @@ export function App() {
           {going && <button className="tag leave" onClick={leave}>Leave</button>}
         </p>
         {open === "story" ? (
-          <Story scene={scene} onPage={setPage} onTry={practise} onClose={() => { setOpen(null); setTimeout(() => document.getElementById("story")?.focus()); }} />
+          <Story scene={scene} onPage={setPage} onBreak={attack} onClose={close("story")} />
+        ) : open === "break" ? (
+          <Break onFound={setFound} onTry={practise} onClose={close("break")} />
         ) : going ? (
           <Suspense fallback={<Panel title="Loading">{null}</Panel>}>
             <Journey {...going} flock={flock} scene={scene} onScene={setOwn} onClose={leave} />
@@ -105,14 +122,15 @@ export function App() {
           <>
             <header className="hero">
               <h1>They see your pocket. Not your nest.</h1>
-              <p>Hornbill refills your small wallet out of Privacy Pools. Whoever looks one step back finds the pool, not your savings.</p>
+              <p>Hornbill refills your small wallet from a shared pool, so that one step back nobody finds your savings. The link is sealed against quantum computers too.</p>
               {!isOpen() && <p className="paper">In testing: no real money yet</p>}
             </header>
             <div className="saying">{busy || failed || !front.says ? status : <p key={front.says} aria-hidden="true">{front.says}</p>}</div>
-            <nav className={`plank ${ready ? "four" : ""}`} aria-label="Start">
-              <button onClick={() => setOpen("see")}>What do they see?</button>
-              <button className={ready ? "" : "next"} disabled={busy} onClick={practise}>Try it with play money</button>
+            <nav className={`plank front ${ready ? "five" : ""}`} aria-label="Start">
               {ready && <button className="next" disabled={busy} onClick={start}>{mine ? "My refill wallet" : "Start"}</button>}
+              <button className={ready ? "" : "next"} disabled={busy} onClick={practise}>Try it with play money</button>
+              <button onClick={() => setOpen("see")}>What do they see?</button>
+              <button id="break" onClick={attack}>Break the seal</button>
               <button id="story" onClick={story}>How it works</button>
             </nav>
           </>

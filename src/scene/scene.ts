@@ -4,7 +4,7 @@
  * pool, a misty roost full of other birds. One canvas on a coarse grid, scaled by
  * a whole number of device pixels. It draws what it is told and nothing else.
  */
-import { BIRD, FAR_BIRD, FEET, FIG, FISH, FLYING, GHOST, HOLLOW, HOURS, type Ctx, type Hour, LIGHT, P, PEOPLE, PERCHED, type Pal, R, SEEN, SPECK, SQUAWK, UNSURE, WATCHER, WING_MID, WING_UP, canopy, dz, foliage, frond, hash, hollow, hourNow, layer, lit, oldTree, perch, platform, signpost, sprite } from "./art.ts";
+import { BIRD, FAR_BIRD, FEET, FIG, FISH, FLYING, GHOST, HOLLOW, HOURS, type Ctx, type Hour, LIGHT, P, PEOPLE, PERCHED, type Pal, R, SEEN, SPECK, SQUAWK, UNSURE, WALLED, WATCHER, WING_MID, WING_UP, canopy, dz, foliage, frond, hash, hollow, hourNow, layer, lit, oldTree, perch, platform, sprite } from "./art.ts";
 
 export interface SceneState {
   /** Wallets that have put money into the pool, or null while that is being read. The mist holds one bird for every few of them. */
@@ -21,6 +21,8 @@ export interface SceneState {
   trail: "nest" | "pool" | null;
   /** How well the mist hides you, 1 (thin) to 3 (thick). */
   mist: 1 | 2 | 3;
+  /** Long from now the mist has lifted, and so many of the others lie open to everybody. Left out as long as it holds. */
+  later?: number;
 }
 /**
  * straight: the big wallet feeds the small one. in: it feeds the pool. refill:
@@ -42,7 +44,15 @@ const FPS = 24;
 const PER_BIRD = 4;
 /** How far the leaves in front may move to each side. */
 const SWAY = 6;
+const FOUND = "#ff6a4d";
 const rnd = (n: number) => (Math.random() - 0.5) * 2 * n;
+/** Marks something that somebody is looking at. */
+function corners(c: Ctx, { x, y }: Pt, r: number, col: string, arm = 5) {
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    R(c, col, x + sx * r - (sx > 0 ? arm - 1 : 0), y + sy * r, arm, 2);
+    R(c, col, x + sx * r, y + sy * r - (sy > 0 ? arm - 2 : 0), 2, arm);
+  }
+}
 
 export class Scene {
   private el: HTMLCanvasElement;
@@ -52,6 +62,8 @@ export class Scene {
   private back!: HTMLCanvasElement;
   /** Everything between the sky and the pool. It shifts a little against the sky. */
   private woods!: HTMLCanvasElement;
+  /** The same without any mist between the trees. */
+  private bare!: HTMLCanvasElement;
   private front!: HTMLCanvasElement;
   private edge!: HTMLCanvasElement;
   private fog: HTMLCanvasElement[] = [];
@@ -84,6 +96,9 @@ export class Scene {
   private state: SceneState = { flock: null, after: 0, mine: false, home: true, figs: 0, trail: null, mist: 3 };
   private shown = 0;
   private came = 0;
+  /** How far the mist has lifted, 0 to 1, and how many of the others have been found since. */
+  private lifted = 0;
+  private open = 0;
   private ro: ResizeObserver;
 
   constructor(el: HTMLCanvasElement) {
@@ -201,20 +216,22 @@ export class Scene {
 
     const [back, sky] = layer(W, H);
     this.sky(sky, W, H, hz);
-    const [woods, b] = layer(W, H);
-    this.woods = woods;
-    canopy(b, W, hz - 14, tall ? 20 : 17, P.far, 3, "#83bb86");
-    this.haze(b, W, hz - 24, 26, P.mistS, 7);
-    canopy(b, W, hz - 3, tall ? 14 : 12, P.mid, 11, P.far);
-    this.haze(b, W, hz - 9, 16, P.mistS, 9);
-    this.seats = this.roost(b, tall ? 30 : this.pond.x - 4, tall ? W - 26 : this.pond.x + this.pond.w + 6, hz, tall ? 78 : 50);
+    const trees = [true, false].map((misty) => {
+      const [el, c] = layer(W, H);
+      canopy(c, W, hz - 14, tall ? 20 : 17, P.far, 3, "#83bb86");
+      if (misty) this.haze(c, W, hz - 24, 26, P.mistS, 7);
+      canopy(c, W, hz - 3, tall ? 14 : 12, P.mid, 11, P.far);
+      if (misty) this.haze(c, W, hz - 9, 16, P.mistS, 9);
+      this.seats = this.roost(c, tall ? 30 : this.pond.x - 4, tall ? W - 26 : this.pond.x + this.pond.w + 6, hz, tall ? 78 : 50);
+      return el;
+    });
+    [this.woods, this.bare] = trees as [HTMLCanvasElement, HTMLCanvasElement];
 
     const crown = Math.round(tall ? H * 0.36 : H * 0.12);
     const [front, f] = layer(W, H);
     this.ground(f, W, H, g);
     platform(f, this.deck.x, this.deck.y, g, tall ? 26 : 34);
     perch(f, this.post.x, this.post.y, g + 3);
-    signpost(f, trunk - half - 33, g - (tall ? 27 : 34), g + 1);
     oldTree(f, trunk, tall ? crown - 16 : 0, g + 4, half);
     hollow(f, this.hole.x, this.hole.y);
     foliage(f, trunk + 6, crown - (tall ? 14 : 8), tall ? 38 : 44, tall ? 26 : 24, 21, [P.dark, P.near, P.leaf]);
@@ -233,7 +250,7 @@ export class Scene {
     Object.assign(this, { back, front, edge });
     this.people = PEOPLE.map((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, this.lit(v)])));
     this.fog = [this.bank(W, tall ? 40 : 28, 31, 2), this.bank(W, tall ? 34 : 24, 57, 3), this.bank(W, 11, 83, 1)];
-    for (const c of [b, f, ...this.fog.map((l) => l.getContext("2d")!)]) {
+    for (const c of [f, ...[...trees, ...this.fog].map((l) => l.getContext("2d")!)]) {
       const [r, gr, bl] = this.tint.map((v) => Math.round(v * 255));
       c.setTransform(1, 0, 0, 1, 0, 0);
       const { width, height } = c.canvas;
@@ -362,7 +379,11 @@ export class Scene {
     return el;
   }
   /** Draws a bank over the pool only, with ragged ends. Thin mist leaves out rows. */
-  private drift(c: Ctx, i: number, y: number, shift: number, thick: 1 | 2 | 3) {
+  private drift(c: Ctx, i: number, low: number, shift: number, full: 1 | 2 | 3) {
+    // When it lifts, it rises and gets thinner.
+    const thick = Math.ceil(full * (1 - this.lifted));
+    if (!thick) return;
+    const y = Math.round(low - this.lifted * 24);
     const el = this.fog[i]!;
     const s = ((Math.floor(shift) % this.W) + this.W) % this.W;
     const { x: p, w } = this.pond;
@@ -398,8 +419,15 @@ export class Scene {
     c.drawImage(this.back, 0, 0);
     if (night) this.stars(c, t);
     this.passing(c, t);
-    c.drawImage(this.woods, 0, 0);
-    if (slide) c.drawImage(this.woods, slide, 0);
+    const later = state.later !== undefined;
+    this.lifted = calm ? +later : Math.min(1, Math.max(0, this.lifted + (later ? dt : -dt) / 1.4));
+    for (const [trees, a] of [[this.woods, this.lifted < 1 ? 1 : 0], [this.bare, Math.ceil(this.lifted * 6) / 6]] as const) {
+      if (!a) continue;
+      c.globalAlpha = a;
+      c.drawImage(trees, 0, 0);
+      if (slide) c.drawImage(trees, slide, 0);
+    }
+    c.globalAlpha = 1;
     this.drift(c, 0, this.hz - (W < 160 ? 66 : 46), t * 2, state.mist);
 
     const room = this.seats.length - 1;
@@ -407,8 +435,8 @@ export class Scene {
     const came = this.came;
     this.came = calm || came > after ? after : Math.min(after, came + 0.12);
     if (Math.floor(this.came) > Math.floor(came)) this.feathers(this.seats[Math.floor(this.came)]!.x, this.seats[Math.floor(this.came)]!.y - 4, 5);
-    const others = Math.min(Math.ceil((state.flock ?? 0) / PER_BIRD), room - after);
-    this.shown = calm ? others : this.shown > others ? others : Math.min(others, this.shown + 0.3);
+    const crowd = Math.min(Math.ceil((state.flock ?? 0) / PER_BIRD), room - after);
+    this.shown = calm ? crowd : this.shown > crowd ? crowd : Math.min(crowd, this.shown + 0.3);
     const ghost = GHOST(this.lit(P.dark), this.lit(P.near));
     const mine = state.mine && this.trip?.kind !== "in";
     const seat = (p: Pt, i: number, pal: typeof ghost) => {
@@ -422,11 +450,21 @@ export class Scene {
     if (state.mist === 3) this.drift(c, 0, this.hz - (W < 160 ? 50 : 38), t * 2.7 + 77, 3);
     const near = GHOST(this.lit(P.ink), P.billD);
     for (let i = 1; i <= Math.floor(this.came); i++) seat(this.seats[i]!, i + 50, near);
+    // One after the other, from left to right, until only yours is left.
+    const others = [...Array(Math.floor(this.came)).keys()].map((i) => i + 1).concat([...Array(Math.floor(this.shown)).keys()].map((i) => i + 1 + after)).sort((a, b) => this.seats[a]!.x - this.seats[b]!.x);
+    const all = Math.min(state.later ?? 0, others.length);
+    const open = this.open;
+    this.open = this.lifted < 1 ? 0 : calm ? all : Math.min(all, open + dt * 5);
+    if (Math.floor(this.open) > Math.floor(open)) this.feathers(this.seats[others[Math.floor(open)]!]!.x, this.seats[others[Math.floor(open)]!]!.y - 4, 2);
+    for (const i of others.slice(0, Math.floor(this.open))) seat(this.seats[i]!, i <= after ? i + 50 : i - 1 - after, GHOST(FOUND, P.billL));
+    const own = this.seats[0]!;
     if (mine) {
-      seat(this.seats[0]!, 90, GHOST(this.lit(P.ink), P.bill));
-      const p = this.seats[0]!;
-      sprite(c, ["yyyyy", ".yyy.", "..y.."], { y: P.bill }, p.x - 2 + slide, p.y - 13 + (Math.sin(t * 3) > 0 ? 1 : 0));
+      sprite(c, WALLED, { d: this.lit(P.barkD), m: this.lit(P.mud), M: this.lit(P.mudL), k: P.ink, y: P.bill }, own.x - 5 + slide, own.y - 10);
+      sprite(c, ["yyyyy", ".yyy.", "..y.."], { y: P.bill }, own.x - 2 + slide, own.y - 17 + (Math.sin(t * 3) > 0 ? 1 : 0));
     }
+    const looking = later && this.lifted === 1 ? (this.open < all ? "nest" : "pool") : null;
+    const target = looking === "nest" ? this.seats[others[Math.floor(this.open)]!]! : looking && mine ? own : null;
+    if (target) corners(c, { x: target.x + slide, y: target.y - (target === own ? 4 : 3) }, (target === own ? 10 : 7) + (Math.sin(t * 5) > 0 ? 1 : 0), target === own ? P.cream : FOUND, 4);
 
     c.drawImage(this.front, 0, 0);
     this.ripples(c, t);
@@ -442,7 +480,7 @@ export class Scene {
     if (state.home) this.figs(c, Math.min(3, state.figs) - (feeding ? 1 : 0));
     if (state.home && trip?.kind !== "arrive") this.sitting(c, t, now);
     const bird = trip ? this.flight(c, trip, (now - trip.t0) / trip.ms, now) : null;
-    this.watchers(c, t, bird, now, feeding ? null : state.trail);
+    this.watchers(c, t, bird ?? target, now, feeding ? null : (looking ?? state.trail));
     this.flying(c, now, dt);
     for (let i = 0; i < (night ? 22 : 7); i++) {
       const x = (hash(i, 71) * W + Math.sin(t * 0.4 + i * 2) * 9 + W) % W;
@@ -533,14 +571,9 @@ export class Scene {
       if (to === "pool" && e < 0.3) continue;
       const at = along(w, e);
       R(c, P.ink, at.x - 1, at.y, 3, 3);
-      R(c, to === "nest" ? "#ff6a4d" : P.bill, at.x - 1, at.y - 1, 2, 2);
+      R(c, to === "nest" ? FOUND : P.bill, at.x - 1, at.y - 1, 2, 2);
     }
-    if (to === "pool") return;
-    const r = 14 + (Math.sin(t * 5) > 0 ? 1 : 0);
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      R(c, "#ff6a4d", w.from.x + sx * r - (sx > 0 ? 4 : 0), w.from.y + sy * r, 5, 2);
-      R(c, "#ff6a4d", w.from.x + sx * r, w.from.y + sy * r - (sy > 0 ? 3 : 0), 2, 5);
-    }
+    if (to === "nest") corners(c, w.from, 14 + (Math.sin(t * 5) > 0 ? 1 : 0), FOUND);
   }
   private flying(c: Ctx, now: number, dt: number) {
     this.bits = this.bits.filter((b) => now - b.born < b.life);

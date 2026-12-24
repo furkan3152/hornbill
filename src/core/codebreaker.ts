@@ -31,8 +31,12 @@ export interface Trace {
   payment: Hex;
 }
 
-/** `logs`: what the pool's contracts wrote down. `opened`: the deposits whose message to the pool's screening could be read. */
-export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Loot): Promise<{ opened: Hex[]; traces: Trace[] }> {
+/**
+ * `logs`: what the pool's contracts wrote down. `opened`: the deposits whose
+ * message to the pool's screening could be read. `pause` lets a page breathe
+ * between two people.
+ */
+export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Loot, pause?: () => Promise<void>): Promise<{ opened: Hex[]; traces: Trace[] }> {
   const crypto = new CryptoService();
   const notes = new NoteComputationService({ hashService: await PoseidonHashService.create(), cryptoService: crypto });
   const events = parseEventLogs({ abi: [...poolAbi, ...messageAbi], logs });
@@ -60,6 +64,7 @@ export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Lo
 
   // Signing the pool's text again gives all keys of an account that was made from that signature.
   for (const wallet of wallets) {
+    await pause?.();
     const { privateNullifyingKey } = deriveKeys(wallet.address, await wallet.signTypedData(derivationPayload(wallet.address)));
     for (const e of events) {
       if (e.eventName !== "Deposited") continue;
@@ -72,6 +77,7 @@ export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Lo
   // The note that a payment leaves behind is written to the reader's viewing key.
   for (const by of ["viewing key", "throwaway key"] as const) {
     for (const reader of viewing) {
+      await pause?.();
       for (const e of events) {
         if (e.eventName !== "Note" || !payments.some((p) => p.transactionHash === e.transactionHash)) continue;
         const deposit = numbers.get(read(e.args.data, reader, by, (plain) => notes.decodeNotePayload(plain).label) ?? "0x");
