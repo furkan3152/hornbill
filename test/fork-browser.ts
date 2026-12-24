@@ -115,7 +115,9 @@ try {
   await page.getByText(/^Wait until it says 5\./).waitFor({ timeout: 30_000 });
   await press("Skip 5 days");
   await page.locator(".plank .next", { hasText: "Refill 20 USDT" }).click({ timeout: 30_000 });
-  await page.locator(".places", { hasText: "Small wallet20.00 USDT" }).waitFor({ timeout: 30_000 });
+  // The words step aside for the bird that brings the money, and come back when it has landed.
+  await page.locator(".hud.aside").waitFor({ timeout: 30_000 });
+  await page.locator(".hud:not(.aside) .places", { hasText: "Small wallet20.00 USDT" }).waitFor({ timeout: 30_000 });
   await press("What do they see?");
   await sees("Refilled by Hornbill");
   await shot("practice-end");
@@ -261,6 +263,10 @@ try {
   // The worst day: the pool's index and its relayer do not answer, and the page is opened anew.
   fork.down = "both";
   await phone.page.reload();
+  await phone.press("Try it with play money");
+  await phone.sees("The pool's public index did not answer.");
+  await phone.page.waitForTimeout(4_000);
+  check(await phone.page.getByText("The pool's public index did not answer.").isVisible(), "the front page talks over its own error");
   await phone.press("My refill wallet");
   await phone.title("Your refill wallet", 60_000);
   await phone.sees("The pool's public index did not answer. Try again in a minute.", 60_000);

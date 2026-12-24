@@ -48,7 +48,8 @@ interface Steps {
   back: "open" | "pay" | Step;
   exit: "open" | "read" | Step;
 }
-export type Job = { [W in keyof Steps]: { what: W; step: Steps[W] } }[keyof Steps];
+/** "look" is the last step of each: it is done, and the screen does not show it yet. */
+export type Job = { [W in keyof Steps]: { what: W; step: Steps[W] | "look" } }[keyof Steps];
 export interface View {
   /** Of the refill wallet. Null when this browser keeps none. */
   address: Address | null;
@@ -384,11 +385,13 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
     return Date.now() - began < 900_000 ? 5_000 : 30_000;
   };
   let looking: Promise<void> | null = null;
+  /** The look under way has begun to read, so it knows nothing of what a command did after that. */
+  let reading = false;
   const look = () =>
     (looking ??= (async () => {
       clearTimeout(timer);
       try {
-        await inTurn(lookNow);
+        await inTurn(() => ((reading = true), lookNow()));
         await recount();
         failed = false;
         quiet("look");
@@ -398,6 +401,7 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
         if (view.by !== "command") say("look", e);
       } finally {
         looking = null;
+        reading = false;
         if (!stopped && view.address) timer = setTimeout(look, delay());
       }
     })());
@@ -406,17 +410,21 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
   async function run<W extends keyof Steps>(what: W, work: (k: Kept, step: (s: Steps[W]) => void) => Promise<void>): Promise<boolean> {
     if (view.job) return false;
     quiet("command");
-    const step = (s: Steps[W] | "open") => patch({ job: { what, step: s } as Job });
+    const step = (s: Steps[W] | "open" | "look") => patch({ job: { what, step: s } as Job });
     step("open");
     let done = false;
     try {
       await inTurn(() => store.withLock("wallet", () => work(need(), step)));
       done = true;
+      // Nothing can be pressed until the screen shows what has changed: a second press would pay again.
+      step("look");
     } catch (e) {
       say("command", e);
+      patch({ job: null });
     }
-    patch({ job: null });
+    if (reading) await looking;
     await look();
+    if (done) patch({ job: null });
     return done;
   }
 

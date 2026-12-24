@@ -63,7 +63,7 @@ A second account in 0xbow's app, filled with a plain send, gives the same separa
 ## What this evidence does not show
 
 - Who owns the wallet one step back. It may be an employer or a friend.
-- A clean sample. In a check, 22 in 100 drawn wallets passed all they got to one address, as a deposit address does. Without them no share moves by more than 4.5 points. And 1 in 10 of those left out for their receiver did not. Some may be people who paid a busy shop.
+- A clean sample. In a check of our own, whose code is not in this repo, 22 in 100 drawn wallets passed all they got to one address, as a deposit address does. Without them no share moves by more than 4.5 points. And 1 in 10 of those left out for their receiver did not. Some may be people who paid a busy shop.
 - Theft. We found none proven to start from this trail. This is about privacy, not about protection from violence.
 - All that a wallet owns. We count seven coins and BNB.
 - Other times. All draws come from 22 to 24 December and overlap by many hours. The first one used an earlier script with the same rules.

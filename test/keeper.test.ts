@@ -1,7 +1,7 @@
 /** The refill wallet's keeper: what it does by itself, what it refuses, and what it never does twice. The pool and the chain are played here. */
 import { type Address, type Hex, decodeFunctionData, erc20Abi, getAddress, parseEther, toHex } from "viem";
 import { beforeEach, expect, it, vi } from "vitest";
-import { USDT } from "../src/core/config.ts";
+import { POOL, USDT } from "../src/core/config.ts";
 import * as flows from "../src/core/flows.ts";
 import { type Keeper, type Tools, createKeeper } from "../src/core/keeper.ts";
 import { type Mark, NotYet, ways } from "../src/core/nodes.ts";
@@ -51,6 +51,8 @@ let near: number;
 let looked: Address[];
 /** Nobody says whether an address holds a contract. */
 let mute: boolean;
+/** Counting the people starts, and goes on when this is done. */
+let counting: (() => Promise<void>) | null;
 let k: Keeper;
 
 const transfer = (from: Address, value: bigint) => ({ args: { from, to: D, value } });
@@ -75,6 +77,7 @@ function tools(): Tools {
     getLogs: async () => incoming,
     estimateGas: async () => 21_000n,
     readContract: async ({ address, functionName, args }: { address: Address; functionName: string; args: any[] }) => {
+      if (args[0] === POOL.poolVault) await counting?.();
       if (functionName === "balanceOf") return args[0] !== D ? e(4000) : address === USDT ? usdt : shares;
       if (functionName === "nullifyingKeys") return registered ? 5n : 0n;
       if (functionName === "viewingKeys") return registered ? 6n : 0n;
@@ -112,7 +115,7 @@ beforeEach(() => {
   [usdt, bnb, shares, registered, nonce, down, missed] = [0n, 0n, 0n, false, 3, null, null];
   [notes, sent, opened, incoming, asked] = [[], [], [], [], []];
   [partners, receipts, marks] = [{}, {}, { home: [], away: [], open: false }];
-  [near, looked, mute] = [0, [], false];
+  [near, looked, mute, counting] = [0, [], false, null];
   record = { toBlock: 1n, stateLeaves: {} as never, keystoreLeaves: {} as never, deposits: [], ragequits: [], spends: [] };
   vi.clearAllMocks();
   vi.mocked(pools.registerKeystore).mockImplementation(async () => void (registered = true));
@@ -640,6 +643,45 @@ it("takes money out in public also when the list of notes cannot be read: then i
   expect(opened).toContainEqual({ exitOnly: true });
   expect(marks.open).toBe(true);
   expect(out.mock.calls.map((c) => c[1])).toEqual([NOTE]);
+});
+
+it("stays busy after a payment until the screen shows what it changed: a second press would pay again", async () => {
+  await ready();
+  vi.mocked(spend.payOut).mockImplementationOnce(async () => {
+    notes = [note(e(100), "SPENT"), note(e(80), "ACTIVE", toHex(8, { size: 32 }))];
+    vi.mocked(spend.payments).mockResolvedValue([paidTo(SMALL)]);
+    return { state: "done", txHash: HASH, received: e(20) };
+  });
+  const before = k.view().counts;
+  const free: object[] = [];
+  k.watch(() => {
+    const { job, payments, counts } = k.view();
+    if (!job) free.push({ paid: payments!.length, counted: counts !== before });
+  });
+  expect(await k.refill(20)).toBe(true);
+  expect(free[0]).toEqual({ paid: 1, counted: true });
+  // What went wrong is said at once, and may be tried again.
+  vi.mocked(spend.payOut).mockRejectedValueOnce(new Error("The relayer did not answer."));
+  free.length = 0;
+  expect(await k.refill(20)).toBe(false);
+  expect(k.view()).toMatchObject({ job: null, trouble: "The relayer did not answer." });
+});
+
+it("does not take a look that began before a payment for one that has seen it", async () => {
+  await ready();
+  usdt = e(30);
+  let go = () => {};
+  const waits = vi.fn(() => new Promise<void>((r) => (go = r)));
+  counting = waits;
+  void k.look();
+  await vi.waitFor(() => expect(waits).toHaveBeenCalledOnce());
+  counting = null;
+  const back = k.back(BIG);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  usdt = 0n;
+  go();
+  expect(await back).toBe(true);
+  expect(k.view().loose!.usdt).toBe(0n);
 });
 
 it("does one thing at a time, and forgets the words only when nothing is under way", async () => {

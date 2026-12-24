@@ -29,6 +29,7 @@ export const SAYS: Record<Job["step"], string> = {
   leave: "Taking it out of the pool",
   redeem: "Turning it back into USDT",
   pay: "Sending it",
+  look: "Looking at what has changed",
 };
 /** "just now", "3 days ago" and "in 4 days", from seconds. */
 export function when(at: number, now = Date.now() / 1000) {
@@ -182,5 +183,5 @@ export function useAction() {
       {error && <p className="error">{error}</p>}
     </div>
   );
-  return { busy: busy !== null, run, status };
+  return { busy: busy !== null, failed: error !== null, run, status };
 }

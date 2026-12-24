@@ -144,14 +144,12 @@ export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDo
           <p className="address">{play ? "In real life the address of your refill wallet stands here." : <Whole address={v.address!} />}</p>
           {play ? <p className="hint">It is your own wallet, not ours. Nothing is connected, nothing is signed.</p> : (
             <div className="take">
-              <div className="stack">
-                <div className="row left"><Copy text={v.address!}>Copy the address</Copy></div>
-                <p className="hint">It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest.</p>
-              </div>
+              <div className="row left"><Copy text={v.address!}>Copy the address</Copy></div>
               <Code address={v.address!} />
             </div>
           )}
         </div>
+        {!play && <p className="hint wide">It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest.</p>}
         <div className="stack">
           <ul className="arrive">
             <li className={enough ? "yes" : ""}><b>{LEAST_IN} to {MOST_IN} USDT</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
@@ -181,7 +179,7 @@ export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDo
 const STEPS: Extract<Job, { what: "start" }>["step"][] = ["register", "proof", "allow", "deposit"];
 export function Working({ v }: Place) {
   // Opening the pool comes before the first of them and takes a moment too.
-  const n = Math.max(0, STEPS.findIndex((s) => s === v.job!.step));
+  const n = v.job!.step === "look" ? STEPS.length : Math.max(0, STEPS.findIndex((s) => s === v.job!.step));
   return (
     <Panel title="Your money goes into the shared pool" step="working">
       <ol className="steps" aria-live="polite">

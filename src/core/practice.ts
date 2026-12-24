@@ -95,8 +95,10 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
       trouble = (e as Error).message;
     }
     if (my !== life) return false;
-    patch({ job: null, trouble, by: trouble ? "command" : null });
+    if (trouble) patch({ job: null, trouble, by: "command" });
+    else show("look");
     await recount();
+    if (my === life && !trouble) patch({ job: null, trouble, by: null });
     return !trouble;
   }
 

@@ -44,14 +44,19 @@ it("goes the whole way with play money and asks nobody", async () => {
   const steps: string[] = [];
   p.watch(() => p.view().job && steps.push(p.view().job!.step));
   expect(await p.start()).toBe(true);
-  expect([...new Set(steps)]).toEqual(["open", "register", "proof", "allow", "deposit"]);
+  expect([...new Set(steps)]).toEqual(["open", "register", "proof", "allow", "deposit", "look"]);
   await vi.waitFor(() => expect(p.view().pool!.ready).toHaveLength(1));
   expect(inPool()).toBe(100);
   expect(p.view().loose!.usdt).toBe(0n);
 
   steps.length = 0;
+  const before = p.view().counts;
+  let old = 0;
+  p.watch(() => (old += Number(!p.view().job && p.view().counts === before)));
   expect(await p.refill(20)).toBe(true);
-  expect([...new Set(steps)]).toEqual(["open", "check", "quote", "prove", "send", "wait"]);
+  expect([...new Set(steps)]).toEqual(["open", "check", "quote", "prove", "send", "wait", "look"]);
+  // Not a moment in which the button could be pressed again next to the old number.
+  expect(old).toBe(0);
   expect(p.view()).toMatchObject({ holds: { usdt: e(20), bnb: 30_000_000_000_000n }, payments: [{ to: PLAY.small, usdt: e(20) }], job: null, trouble: null });
   expect(inPool()).toBe(79.95);
   expect(fetched).not.toHaveBeenCalled();

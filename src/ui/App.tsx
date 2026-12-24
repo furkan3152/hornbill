@@ -53,7 +53,7 @@ export function App() {
   const [going, setGoing] = useState<{ keeper: Keeper; play?: Practice } | null>(null);
   const [own, setOwn] = useState<SceneState | null>(null);
   const [record, setRecord] = useState<PublicRecord | null>(null);
-  const { busy, run, status } = useAction();
+  const { busy, failed, run, status } = useAction();
   const reading = useRef<Promise<PublicRecord> | null>(null);
   const read = useCallback(() => (reading.current ??= fetchPublicRecord().then((r) => (setRecord(r), r), (e) => { reading.current = null; throw e; })), []);
   useEffect(() => void read().catch(() => {}), [read]);
@@ -108,7 +108,7 @@ export function App() {
               <p>Hornbill refills your small wallet out of a shared pool. Whoever looks one step back finds the pool, not your savings.</p>
               {!isOpen() && <p className="paper">In testing: no real money yet</p>}
             </header>
-            <div className="saying">{busy || !front.says ? status : <p key={front.says} aria-hidden="true">{front.says}</p>}</div>
+            <div className="saying">{busy || failed || !front.says ? status : <p key={front.says} aria-hidden="true">{front.says}</p>}</div>
             <nav className={`plank ${ready ? "four" : ""}`} aria-label="Start">
               <button onClick={() => setOpen("see")}>What do they see?</button>
               <button className={ready ? "" : "next"} disabled={busy} onClick={practise}>Try it with play money</button>

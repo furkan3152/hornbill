@@ -9,7 +9,7 @@ import { CENT, Choices, SAYS, Sheet, cents, outside, same, when } from "./bits.t
 const ONE = 10n ** 18n;
 const DAYS = 5;
 
-export function Home({ keeper, v, play, size, setSize, scene, onSee, onOut, onAgain }: Place & { size: Refill; setSize: (r: Refill) => void; scene: RefObject<Scene | null>; onSee: () => void; onOut: () => void; onAgain: (step: "small" | "fill") => void }) {
+export function Home({ keeper, v, play, size, setSize, scene, aloft, onSee, onOut, onAgain }: Place & { size: Refill; setSize: (r: Refill) => void; scene: RefObject<Scene | null>; aloft: boolean; onSee: () => void; onOut: () => void; onAgain: (step: "small" | "fill") => void }) {
   const [asking, setAsking] = useState<"few" | "unread" | null>(null);
   const [skipping, setSkipping] = useState(false);
   const [looked, setLooked] = useState(false);
@@ -61,7 +61,7 @@ export function Home({ keeper, v, play, size, setSize, scene, onSee, onOut, onAg
 
   return (
     <>
-      <section className="hud" aria-label="Your next refill">
+      <section className={`hud ${aloft ? "aside" : ""}`} aria-label="Your next refill">
         {!empty && (
           <>
             <p className="total" aria-live="polite"><strong>{c ? c.after : "…"}</strong>

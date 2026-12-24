@@ -34,7 +34,8 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
       <label>{label}
         <input value={to} onChange={(e) => (setTo(e.target.value), setSure(false))} placeholder="0x…" spellCheck={false} autoComplete="off" disabled={busy} />
       </label>
-      {unsure && <label className="agree"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} disabled={busy} /><span>{v.payments ? "The pool has paid this address for you before." : "Your earlier payments could not be read."} I am sure that it is not a small wallet of mine.</span></label>}
+      {/* The payment that has just gone out makes this address a known one, a moment before the sheet closes. */}
+      {unsure && (sure || !busy) && <label className="agree"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} disabled={busy} /><span>{v.payments ? "The pool has paid this address for you before." : "Your earlier payments could not be read."} I am sure that it is not a small wallet of mine.</span></label>}
     </>
   ));
   const state = (

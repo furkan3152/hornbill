@@ -2,7 +2,7 @@ import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } fro
 import type { Refill } from "../core/config.ts";
 import type { Keeper, View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
-import type { Scene, SceneState } from "../scene/scene.ts";
+import type { Flight, Scene, SceneState } from "../scene/scene.ts";
 import { Home } from "./Home.tsx";
 import { Out } from "./Out.tsx";
 import { SeeMine } from "./See.tsx";
@@ -34,6 +34,15 @@ export function Journey({ keeper, play, flock, scene, onScene, onClose }: { keep
   const mine = inside(v).length > 0;
   useEffect(() => onScene({ flock, after, mine, home: !!at || tied, figs: fed, trail: tied ? "nest" : fed ? "pool" : null, mist: 3 }), [onScene, flock, after, mine, at, fed, tied]);
 
+  /** A bird is on its way, and the words over the pool step aside for it. */
+  const [aloft, setAloft] = useState(false);
+  const flights = useRef(0);
+  const fly = async (kind: Flight) => {
+    const n = ++flights.current;
+    setAloft(true);
+    await scene.current?.fly(kind);
+    if (n === flights.current) setAloft(false);
+  };
   // The birds fly once the money has moved, never before.
   const was = useRef(v);
   useEffect(() => {
@@ -41,9 +50,9 @@ export function Journey({ keeper, play, flock, scene, onScene, onClose }: { keep
     was.current = v;
     if (old.address !== v.address) return;
     const last = v.payments?.at(-1);
-    if (at && at !== current(old)) void scene.current?.fly("arrive");
-    else if (last && old.payments && v.payments!.length > old.payments.length) void scene.current?.fly(v.small.some((s) => last.to && same(s.at, last.to)) ? "refill" : "home");
-    else if (old.pool && mine && inside(old).length === 0) void scene.current?.fly("in");
+    if (at && at !== current(old)) void fly("arrive");
+    else if (last && old.payments && v.payments!.length > old.payments.length) void fly(v.small.some((s) => last.to && same(s.at, last.to)) ? "refill" : "home");
+    else if (old.pool && mine && inside(old).length === 0) void fly("in");
   }, [v, at, mine, scene]);
 
   const place = { keeper, v, play };
@@ -66,7 +75,7 @@ export function Journey({ keeper, play, flock, scene, onScene, onClose }: { keep
       );
     }
     if (again === "fill" || (!mine && !v.sent && v.payments?.length === 0)) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onClose={back ?? onClose} />;
-    return <Home {...place} size={size} setSize={setSize} scene={scene} onSee={() => setOpen("see")} onOut={() => setOpen("out")} onAgain={setAgain} />;
+    return <Home {...place} size={size} setSize={setSize} scene={scene} aloft={aloft} onSee={() => setOpen("see")} onOut={() => setOpen("out")} onAgain={setAgain} />;
   };
   return (
     <>
