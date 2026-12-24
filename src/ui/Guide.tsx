@@ -35,7 +35,7 @@ const LEAVES: Leaf[] = [
     points: [
       "The pool is small: about one new person a day. So before each refill the page lists everyone who could have sent it, by time and amount, and says how many look more suspicious than you.",
       "Whoever knows this page knows what it waits for. That leaves about five others today, and a new wallet that does nothing else stands out. So it hides you from people who look one step back, not from somebody who studies the whole pool.",
-      "All refills of one small wallet belong together for everybody. After a few you take a new one.",
+      "All refills of one small wallet belong together for everybody. So most are good for one refill, and then you take a new one.",
       "One payment between the small wallet and any other wallet of yours ends it, for good.",
     ],
   },

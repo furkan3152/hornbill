@@ -67,9 +67,9 @@ export function Home({ keeper, v, play, size, setSize, onDays, onSee, onOut, onA
   else if (v.loose!.usdt >= BigInt(LEAST_IN) * ONE) notes.push({ text: `${cents(v.loose!.usdt)} USDT more has reached your refill wallet.`, button: "Put it in", go: () => onAgain("fill") });
   else if (size > reach) notes.push(smaller ? { text: `Not enough is left for ${size} USDT. The fee comes on top, and about 1 USDT always stays behind.`, button: `Take ${smaller}`, go: () => setSize(smaller) } : { text: "What is left is too little for another refill.", button: "Take it home", go: onOut });
   else if (high && smaller) notes.push({ text: `You would be easy to pick out. A refill of ${smaller} USDT hides better.`, button: `Take ${smaller}`, go: () => setSize(smaller) });
-  else if (spent) notes.push({ text: "This pocket has had its refills. They all belong together, so newcomers no longer hide it.", button: "Refill this one anyway", go: () => setAsking("high") });
+  else if (spent) notes.push({ text: "All refills of one pocket belong together, so newcomers no longer hide this one. A new pocket starts afresh.", button: "Refill this one anyway", go: () => setAsking("high") });
   else if (high && Number.isFinite(c.enough)) notes.push({ text: `You would be easy to pick out. As people come in at the moment, it may be time ${when(c.enough!)}.`, ...(!play && { button: "Remind me", go: () => remind(c.enough!) }) });
-  else if (high) notes.push({ text: "You would be easy to pick out, and waiting does not help: few have put in as little as you. More money in the pool would." });
+  else if (high) notes.push({ text: "You would be easy to pick out, and waiting alone may not change that: few people come in and stay. More money in the pool helps." });
   else if (c) {
     const more = paid ? " more" : "";
     const lasts = c.lasts > 1 ? `about ${c.lasts}${more} refills of ${size}, one a week` : `one${more} refill of ${size}`;
