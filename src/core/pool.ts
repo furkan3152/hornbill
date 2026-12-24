@@ -329,12 +329,14 @@ interface Truth {
   nullifierOf: (commitment: Hex) => bigint;
 }
 /**
- * Corrects two mistakes that the SDK makes in its list of notes without a word. When
- * nobody says when a note was made, it leaves the note out, and all the money seems
- * to be gone: here there is no list then. And when no node remembers the block of a
- * public exit, it counts the money as still in the pool. Free nodes forget a block
- * within the hour. But next to every exit stands a number that only the owner of the
- * note could have worked out, so a list that has the right one tells the truth.
+ * Two cases in which the SDK is careful, and its list of notes misleads all the same.
+ * When nobody says when a note was made, it leaves the note out until its next look and
+ * tells only its log, and all the money seems to be gone: here there is no list then.
+ * And a public exit that the index names counts for it only once a node has shown the
+ * block of the exit, so that a wrong index takes no note away. But free nodes forget a
+ * block within the hour, and the money would count as still in the pool. Next to every
+ * exit stands a number that only the owner of the note could have worked out, so a list
+ * that has the right one tells the truth. test/sdk.test.ts shows both on the bare SDK.
  */
 export function corrected(session: Pick<EvmPoolSession, "exportAccount">, { unread, takenOut, nullifierOf }: Truth) {
   const all = session.exportAccount.bind(session);

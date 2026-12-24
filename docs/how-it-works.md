@@ -31,7 +31,25 @@ Some people keep savings in a **big wallet** and pay from a **small wallet**. Ea
 | Own interactors: [`withRpcInteractor`, `withWalletInteractor`](https://docs.privacypools.com/sdk/pool-session-builder) | [nodes.ts](../src/core/nodes.ts), [pool.ts](../src/core/pool.ts) | Public nodes hear of the refill wallet, our server of the small one. The wallet behind the SDK can only register and exit in public. |
 | Proof files: `withCircuitArtifacts` | [circuits.ts](../src/core/circuits.ts) | Compared with the fingerprints in 0xbow's list before they are used. |
 
-We change nothing in the SDK and stay on 1.1.0, the newest version that 0xbow has published. We do not use transfers, swaps, payment requests or claim links: none of them makes this one step better.
+The published package is used as it is: version 1.1.0, the newest on npm on 24 December 2026. Five of its methods are wrapped at run time, for privacy, for the second key and for a correct list of notes: [which ones, and why](#what-we-ran-into-in-sdk-110). We do not use transfers, swaps, payment requests or claim links: none of them makes this one step better.
+
+## What we ran into in SDK 1.1.0
+
+[pool.ts](../src/core/pool.ts) puts a function of its own around five methods of the SDK:
+
+| Method | Why |
+| --- | --- |
+| [`scanCatchAll`](../src/core/pool.ts#L139) | It searches with the second key as well, because others seal their payments to that one. |
+| [`readContract`](../src/core/pool.ts#L220) | It answers out of the public record whether a note is spent and when it was made, so that no node hears which notes are ours. Only the time of a note that is too new for the record is asked for. |
+| [`getLogsPaginated`](../src/core/pool.ts#L236) | It reads the pool's newest events from where the record ends. A search that starts at the block of one's own payment points to that payment. |
+| [`getNoteEvents`](../src/core/pool.ts#L290) | It loads the whole public record for each look at the notes, so that all answers come out of the same copy. |
+| [`exportAccount`](../src/core/pool.ts#L343) | It corrects the list of notes in the two cases below. |
+
+The first four belong to our design and correct nothing. In the two cases the SDK is careful on purpose, and tries again at the next look. What we missed is a way for an app to notice. The line numbers are those of `dist/index.js`, and [a test](../test/sdk.test.ts) shows both cases on the bare package.
+
+**A note can be missing without an error.** When no node says when a note was made, `discoverNotes` leaves the note out and returns as usual (lines 5494 to 5518, after three tries in lines 6941 to 6963). The log says so (line 5550), and the sync cursor stays at the block of the note (lines 5565 to 5573). An app that looks at neither shows an account without this money. It would help if the answer named the missing notes. [Test](../test/sdk.test.ts#L62), [what we do](../src/core/pool.ts#L344): there is no list until every note has its time.
+
+**A public exit can stay uncounted.** When the index names an exit, the SDK believes it only after a node has shown the event in that block (lines 6441 to 6479). This is a choice, and its comment gives a good reason: a wrong index must not take a note away (lines 6156 to 6185). But the free nodes that we use forget old blocks within the hour, and as long as none of them shows the block, the note counts as money that can be spent. The index also names the nullifier of the note. Before the exit only the owner can work that number out, so when it is the right one, the note is gone, by an exit or by a payment. That could be enough to stop counting it. [Test](../test/sdk.test.ts#L77), [what we do](../src/core/pool.ts#L347).
 
 ## How your money is guarded
 
