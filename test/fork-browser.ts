@@ -138,7 +138,7 @@ try {
   await shot("one-step-back");
   log("looked one step back from a wallet that was filled the usual way");
 
-  await press("Try it with play money");
+  await press("Try it with play money", page.getByRole("dialog"));
   await title("Twelve words");
   await press("Go on");
   await press("One I already use");
