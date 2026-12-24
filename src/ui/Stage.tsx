@@ -35,7 +35,7 @@ export function Stage({ scene, next, onEnded, children }: { scene: Shown; /** Wi
   }, [next]);
   return (
     <div className="stage">
-      <div className="film" ref={host} aria-hidden="true" />
+      <div className="film" ref={host} data-scene={scene.name} aria-hidden="true" />
       {children}
       {moves && <button className={`hold ${held ? "on" : ""}`} aria-label={held ? "Play the film" : "Pause the film"} onClick={() => { film.current?.hold(!held); setHeld(!held); }} />}
     </div>
