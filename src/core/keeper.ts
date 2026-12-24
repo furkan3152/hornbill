@@ -9,6 +9,7 @@ import { readable } from "../readable.ts";
 import type { Kept, SentDeposit, SmallWallet, Store } from "../store.ts";
 import { LEAST_IN, MOST_IN, POOL, PP_USDT, type Refill, UNREAD, USDT } from "./config.ts";
 import { type Deal, deal } from "./crowd.ts";
+import { withDay, withoutDay } from "./day.ts";
 import { type PoolNotes, type Step, poolNotes, screened, sharesToUsdt, shield, takeOutInPublic } from "./flows.ts";
 import { type Count, counts } from "./guess.ts";
 import type { Ways } from "./nodes.ts";
@@ -91,6 +92,8 @@ export interface Keeper {
   /** What a small wallet gives away. `filledBy`: the wallet that filled it until now. */
   check(at: string, filledBy?: string): Promise<Pocket>;
   use(at: string, filledBy?: string): Promise<boolean>;
+  /** Draws the day for the next refill of the small wallet in use, out of the days after `from`, in seconds. One that has not come yet stays. */
+  plan(from: number): Promise<boolean>;
   /** Puts what is in the refill wallet into the pool. */
   start(): Promise<boolean>;
   /**
@@ -115,7 +118,7 @@ const ONE = 10n ** 18n;
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
 const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, sealed: null, payments: null, counts: null, rate: null, sent: null, open: null, job: null, trouble: null, by: null };
 
-/** Registering, allowing and depositing took 1.4 million gas in December 2026. Each transaction asks for a third more than it needs. */
+/** Registering, allowing and depositing took 1.4 million gas in December 2026. Each transaction asks for half as much again. */
 const GAS_TO_START = 3_500_000n;
 /** Covers two plain sends. */
 const GAS_TO_SEND = 200_000n;
@@ -539,10 +542,11 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           const at = small(k, typed);
           const old = k.small.find((s) => same(s.at, at));
           const filled = filledBy?.trim() ? readAddress(filledBy) : old?.big;
-          return { ...k, small: [...k.small.filter((s) => s !== old), { at, since: old?.since ?? seconds(), ...(filled && { big: filled }) }] };
+          return { ...k, small: [...k.small.filter((s) => s !== old), { at, since: old?.since ?? seconds(), ...(filled && { big: filled }), ...(old?.day && { day: old.day }) }] };
         });
         patch({ holds: null, counts: null });
       }),
+    plan: (from) => plainly(async () => void (await update(await need(), (k) => ({ ...k, small: [...k.small.slice(0, -1), ...k.small.slice(-1).map((s) => withDay(s, from, seconds(), !view.payments?.length))] })))),
 
     start: () =>
       run("start", async (k, step) => {
@@ -583,6 +587,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         }
         if (link === "unknown" && !anyway) throw new Error(UNREAD);
         await pay(k, await relayed(account(k.words), "relayer"), shown, { to: at, usdt, gas: needsGas }, step);
+        await update(k, (k) => ({ ...k, small: k.small.map((s) => (same(s.at, at) ? withoutDay(s) : s)) }));
       }),
 
     home: (typed, usdt, sure, shown = view.open) =>

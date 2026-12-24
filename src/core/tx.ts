@@ -11,8 +11,12 @@ export type OnSent = (hash: Hex, count: number) => void | Promise<void>;
 /** Sends one transaction from the refill wallet. Resolves to its hash once it has succeeded. */
 export type Send = (tx: TxRequest, onSent?: OnSent) => Promise<Hex>;
 
-/** Aave does more work once its clock has moved since the estimate, so an exact estimate can run out of gas. */
-export const withGasMargin = (estimate: bigint) => (estimate * 13n) / 10n;
+/**
+ * Aave does more work once its clock has moved since the estimate, so an exact estimate can run out of gas.
+ * The limit stays on the chain for good. Half as much again is the most common margin among the wallets that
+ * take these steps one by one. One that nobody else has would mark every refill wallet as ours.
+ */
+export const withGasMargin = (estimate: bigint) => (estimate * 15n) / 10n;
 
 /** The refill wallet cannot pay the network. A small wallet must not help out: that payment would tie the two together for everyone. */
 export class NoFee extends Error {

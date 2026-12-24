@@ -146,9 +146,15 @@ try {
   await press("Use a new account");
   await press("Send 500 play USDT");
   await press("Go on with 500 USDT");
-  await title("Too early", 30_000);
-  await press("Skip a week");
-  await title("Good to go", 30_000);
+  // Mostly one press leads to the drawn day. When too few others are in by then, the page names another one.
+  const ready = page.getByRole("heading", { name: "Good to go", exact: true });
+  for (let i = 0; i < 6 && !(await ready.isVisible()); i++) {
+    await page.getByRole("button", { name: /^Skip (a day|\d+ days)$/ }).click();
+    await page.waitForTimeout(500);
+    await page.locator("button:enabled", { hasText: /^Skip/ }).waitFor({ timeout: 30_000 });
+    await page.getByRole("heading", { name: /^(Good to go|Come back (tomorrow|in \d+ days))$/ }).waitFor({ timeout: 30_000 });
+  }
+  await ready.waitFor({ timeout: 30_000 });
   await press("Refill 20 USDT");
   await title("It is in your pocket", 30_000);
   await page.locator(".places", { hasText: "In your pocket20.00 USDT" }).waitFor({ timeout: 30_000 });
@@ -233,7 +239,7 @@ try {
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);
   await look(page);
-  await sees(/^You would be easy to pick out/, 60_000);
+  await sees(/ would be easy to pick out/, 60_000);
   await shot("too-early");
   await press("Refill 20 USDT");
   await title("You would be easy to pick out");

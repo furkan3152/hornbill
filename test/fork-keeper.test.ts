@@ -100,7 +100,8 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   const deposits = await client.getLogs({ address: POOL.poolVault, event: getAbiItem({ abi: poolAbi, name: "Deposited" }), fromBlock: (await client.getTransactionReceipt({ hash: paid[0]!.hash })).blockNumber - 200n });
   const made = deposits.find((l) => l.args.outputCommitment === BigInt(deposit!.commitment));
   const tx = await client.getTransaction({ hash: made!.transactionHash! });
-  expect(marks.deposits.fee).toHaveProperty([`type 2, most ${formatGwei(tx.maxFeePerGas!)} gwei, tip ${formatGwei(tx.maxPriorityFeePerGas!)} gwei`]);
+  expect(tx.type).toBe("legacy");
+  expect(marks.deposits.fee).toHaveProperty([`type 0, price ${formatGwei(tx.gasPrice!)} gwei`]);
   const { args } = decodeFunctionData({ abi: PP_ROUTER_DEPOSIT_ABI, data: tx.input }) as unknown as { args: [{ pubSignals: bigint[] }, unknown, unknown, bigint] };
   const price = await client.readContract({ address: PP_USDT, abi: parseAbi(["function previewMint(uint256) view returns (uint256)"]), functionName: "previewMint", args: [args[0].pubSignals[2]!], blockNumber: tx.blockNumber! });
   const ppm = (Number(args[3] - price) / Number(price)) * 1e6;

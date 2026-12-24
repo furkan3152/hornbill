@@ -81,7 +81,7 @@ describe("what the refill wallet sends", () => {
     const c = chain();
     await run(sender(account, c as never)({ to, data: "0x1234", value: 5n }));
     const tx = parseTransaction(c.raws[0]!);
-    expect(tx).toMatchObject({ type: "eip1559", chainId: 56, nonce: 7, to, data: "0x1234", value: 5n, maxFeePerGas: PRICE, maxPriorityFeePerGas: PRICE, gas: 130_000n });
+    expect(tx).toMatchObject({ type: "legacy", chainId: 56, nonce: 7, to, data: "0x1234", value: 5n, gasPrice: PRICE, gas: 150_000n });
   });
   it("is written down before it goes out, and does not go out if it cannot be", async () => {
     const c = chain();

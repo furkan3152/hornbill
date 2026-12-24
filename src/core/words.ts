@@ -86,8 +86,8 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
     const [estimate, made, price] = await Promise.all([chain.estimateGas({ account: account.address, ...call }), chain.getTransactionCount({ address: account.address, blockTag: "pending" }), chain.getGasPrice()]);
     // The node that answers may be a block behind our own last transaction.
     const nonce = Math.max(made, next);
-    // The network's own price and no tip on top, as most deposits into this pool have it.
-    const raw = await account.signTransaction({ ...call, type: "eip1559", chainId: CHAIN_ID, nonce, maxFeePerGas: price, maxPriorityFeePerGas: price, gas: withGasMargin(estimate) });
+    // The network's own price in the old form: the most common look among the wallets here that take these steps one by one.
+    const raw = await account.signTransaction({ ...call, type: "legacy", chainId: CHAIN_ID, nonce, gasPrice: price, gas: withGasMargin(estimate) });
     const hash = keccak256(raw);
     await onSent?.(hash, nonce);
     await chain.sendRawTransaction({ serializedTransaction: raw }).catch((e) => {

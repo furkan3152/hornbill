@@ -16,6 +16,8 @@ export interface SmallWallet {
   since: number;
   /** The big wallet that filled it before, as the person named it. */
   big?: Address;
+  /** The start of the day that was drawn for its next refill, in seconds. */
+  day?: number;
 }
 /** A deposit that was sent and not seen to land yet. `count`: transactions the wallet had made before it. */
 export interface SentDeposit {
@@ -61,7 +63,7 @@ function parse(text: string): Kept {
     const ok =
       version === VERSION &&
       readWords(k.words) === k.words &&
-      list(k.small, (s) => address(s.at) && count(s.since) && maybe(s.big, address)) &&
+      list(k.small, (s) => address(s.at) && count(s.since) && maybe(s.big, address) && maybe(s.day, count)) &&
       list(k.payers, address) &&
       maybe(k.homes, (l) => list(l, address)) &&
       (!d || (hash(d.hash) && count(d.count) && hash(d.commitment) && count(d.at))) &&

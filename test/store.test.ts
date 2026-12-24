@@ -12,7 +12,7 @@ const hash = `0x${"1f".repeat(32)}` as Hex;
 const words = "test test test test test test test test test test test junk";
 const attempt: Attempt = { to: SMALL, usdt: "20", shares: "21", input: `0x${"07".repeat(32)}`, at: 5 };
 const bare: Kept = { words, small: [], payers: [] };
-const all: Kept = { words, small: [{ at: SMALL, since: 3, big: BIG }], payers: [BIG], homes: [BIG], deposit: { hash, count: 3, commitment: hash, at: 6 }, attempt: { ...attempt, gas: true, home: true, outputs: [hash], txHash: hash, turnedAway: true } };
+const all: Kept = { words, small: [{ at: SMALL, since: 3, big: BIG, day: 9 }], payers: [BIG], homes: [BIG], deposit: { hash, count: 3, commitment: hash, at: 6 }, attempt: { ...attempt, gas: true, home: true, outputs: [hash], txHash: hash, turnedAway: true } };
 const { attempt: _, ...settled } = all;
 
 let box: ReturnType<typeof fakeStorage>;

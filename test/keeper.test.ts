@@ -3,6 +3,7 @@ import { PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, decodeFunctionData, erc20Abi, getAddress, parseEther, toHex } from "viem";
 import { beforeEach, expect, it, vi } from "vitest";
 import { POOL, USDT } from "../src/core/config.ts";
+import { DRAWN_FROM } from "../src/core/day.ts";
 import * as flows from "../src/core/flows.ts";
 import { type Keeper, type Tools, createKeeper } from "../src/core/keeper.ts";
 import { type Mark, NotYet, ways } from "../src/core/nodes.ts";
@@ -737,6 +738,43 @@ it("says how many refills one small wallet can take from what is in the pool now
   vi.mocked(spend.payments).mockResolvedValue([{ to: BIG, usdt: e(380), shares: e(380), time: now - 400, hash: HASH }]);
   await k.look();
   expect(k.view().counts![50]).toMatchObject({ place: 10, lasts: 2 });
+});
+
+it("keeps the day that was drawn for a refill until it has come, and draws a new one for the next refill", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await ready({ small: [{ at: OTHER, since: 1 }, { at: SMALL, since: 2 }] });
+  expect(k.view().small[1]).toEqual({ at: SMALL, since: 2 });
+  expect(await k.plan(now + 5 * 86_400)).toBe(true);
+  const { day } = kept!.small[1]!;
+  expect(day).toBeGreaterThan(now + 5 * 86_400);
+  expect(day).toBeLessThanOrEqual(now + (5 + DRAWN_FROM.first) * 86_400);
+  expect(k.view().small).toEqual([{ at: OTHER, since: 1 }, { at: SMALL, since: 2, day }]);
+  // Asked again, by another tab or a day later, it stays the same: the best of many lots would be no lot.
+  for (let i = 0; i < 20; i++) await k.plan(now + 5 * 86_400);
+  expect(kept!.small[1]!.day).toBe(day);
+  // The same small wallet once more keeps it as well.
+  await k.use(SMALL, "");
+  expect(kept!.small.at(-1)).toEqual({ at: SMALL, since: 2, day });
+  // It came, and by then too few others fitted.
+  kept!.small[1]!.day = now - 60;
+  await k.plan(now + 86_400);
+  expect(kept!.small[1]!.day).toBeGreaterThan(now + 86_400);
+  expect(await k.refill(20)).toBe(true);
+  expect(kept!.small[1]).toEqual({ at: SMALL, since: 2 });
+});
+
+it("draws from more days once there is a pocket to pay from meanwhile", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  vi.mocked(spend.payments).mockResolvedValue([paidTo(OTHER)]);
+  await ready({ small: [{ at: OTHER, since: 1 }, { at: SMALL, since: 2 }] });
+  const later = new Set<number>();
+  for (let i = 0; i < 200; i++) {
+    kept!.small[1]!.day = 1;
+    await k.plan(now);
+    later.add(kept!.small[1]!.day!);
+  }
+  expect(later.size).toBeGreaterThan(DRAWN_FROM.first);
+  expect(Math.max(...later)).toBeLessThanOrEqual(now + DRAWN_FROM.later * 86_400);
 });
 
 it("looks again within seconds as long as a payment of another device is too new to be read", async () => {

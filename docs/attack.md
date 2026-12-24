@@ -6,7 +6,8 @@ Overcoat refills a small wallet out of [Privacy Pools](https://docs.privacypools
 - **The amount gives you away for good.** 20 USDT come out of 50 sooner than out of 10,000. In our first version you could put in 250 USDT at most, and whatever the wait, the right wallet was among the first three suspects in 84% of the refills it let through.
 - **So the app now attacks you before anybody else does.** Before every refill it puts everybody who could have sent it in order: by time, by amount, and by both. It takes the worst of your three places and says how many people look more suspicious than you. While those are fewer than 3 it asks you to wait, or to take less.
 - **Whoever knows our rules still guesses well.** They cross out everybody outside our limits. That leaves 4 to 7 others today, and their first suspect is right in 44 to 72% of the cases. Only more people help against that.
-- **The look of the wallet gives you away to them.** A refill wallet has sent four transactions: two to register, one to allow, one to deposit. On 24 December 2026 only 4 of the pool's 53 wallets had sent exactly four. Whoever also puts those first is right in 92% of the cases.
+- **The look of the wallet gives you away to them.** A refill wallet has sent four transactions: two to register, one to allow, one to deposit. On 24 December 2026 only 4 of the pool's 53 wallets had sent exactly four. Whoever also puts those first is right in 92% of the cases. Whoever has read our code, and looks at the seconds between the four as well, is right every time.
+- **The first day gives you away as well.** Most people would refill on the day the app first says go. Somebody who expects that is right in 95% of the cases. On a random day among the 10 after it they are right in 69%, among 21 in 48%. So the app picks a random day.
 - **One small wallet is mostly good for one refill.** All its refills belong together for everybody, and those who could have sent the first one become fewer with every week. The app says how many it expects to let through.
 
 So today Overcoat hides you from people who look one step back, not from somebody who studies the whole pool. What they get is a guess, not a proof.
@@ -81,6 +82,22 @@ The 0% in the "Now" row is what the app is built for: it says stop whenever this
 
 **Somebody who also looks at the wallets** guesses better still. They read how many transactions each wallet of the pool has sent, and put those first that have sent exactly four, as a refill wallet has that was filled once. We did this with the pool's record of 24 December 2026, 04:29 UTC. In the 1,224 refills that the app let through there, the first suspect was the right one in 92%: in 60% with 50 USDT in, in 96% with 1,000 USDT in. Among the first three it was 100%, rounded. The numbers of transactions are those of that day, not of the moment of each refill.
 
+In 1,008 of the 1,224 cases no other wallet with four transactions could have sent the refill at all. In the other 216 the first suspect was right in 54%.
+
+**Somebody who has read our code** can do more. The app sends its four transactions a few seconds apart, and today nobody else in the pool fits that and everything else. So they name the right wallet every time. We looked for a way out and found none that works alone. With some extra transactions the first suspect was still right in 87%, and longer pauses gave no gain that we could prove. What helps is company: in the 24 days before 24 December 2026 seven other wallets started new and took the same four steps. Two of them still had money in the pool on that day and fitted our limits.
+
+**Somebody who knows on which day people refill** does not need to know what your wallet looks like. For every wallet in the pool they can work out since when the app has been saying go, for they know its rules. Then they look first at those who would refill just now. For this test made-up people put in 100 to 1,000 USDT, one every second day, and looked at the app every day. We judged a refill on each day from the first go on. The attacker knows from how many days the date is picked:
+
+| Refilled | Last 30 days | Last 10 days | Days since paying in |
+| --- | --- | --- | --- |
+| on the first day the app says go | 95% of 247 | 92% of 129 | 9 |
+| on a random day among the 10 after it | 69% of 1,750 | 57% of 507 | 16 |
+| on a random day among the 21 after it | 48% of 3,907 | 36% of 1,232 | 23 |
+
+Each day of the record counts the same. The last column is for the last 30 days. In the middle row the app still said go on 71% of the random days, in the last one on 80%.
+
+So the app names a random day: one of 10 for the first refill, and one of 21 as soon as you have a filled small wallet to pay from meanwhile. In real life the first day is not always known, because nobody looks every day. While too few others are in, the app starts from an estimate instead, and when it is still too early on the day it named, it names another one. This test does not cover that part. And whoever also counts transactions does not need the day.
+
 **Several refills belong together for everybody.** 30 people took 20 USDT a week out of 250 to 1,000 USDT, the first after about a week. After the first refill 4.0 others were likely, after the fourth 2.8.
 
 **How many refills pass in a row?** 60 people put money in, each on another day, and looked at the app once a day, for 30 days at most or until the record ended. From the day on which it first said go they refilled one small wallet once a week, until it said stop. The app knew only what the record held on that day. The first number says for how many it said go. The second says how many refills passed for these: the middle value, and in brackets the fewest and the most.
@@ -130,7 +147,7 @@ Everybody who puts in a small sum hides the others who did.
 
 ## What it means for you
 
-Put in many times what you take at once, and wait until the app says go. Then let some more days pass, as many as you like: somebody who knows the app looks first at those it has just told to go. Take a new small wallet when the app says so, mostly after one refill. Do not rely on Overcoat where a good guess would already hurt you.
+Put in many times what you take at once, and refill on the day the app has picked, or on any later one on which it still says go. Take a new small wallet when the app says so, mostly after one refill. Do not rely on Overcoat where a good guess would already hurt you.
 
 ## Why round sums in USDT
 
@@ -145,6 +162,7 @@ IP addresses, what our server or 0xbow hears, the hour of the day, matching amou
 ```sh
 npm run attack                                # the pool's record of now, and the look of its wallets
 npm run attack -- test/fixtures/record.json   # the other numbers on this page
+npm run attack:days                           # on which day to refill
 ```
 
-It takes about six minutes on four cores. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts).
+The first two take about six minutes on four cores, the last one about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts) and [scripts/attack-days.ts](../scripts/attack-days.ts). The code for the pauses and the extra transactions is not in this repo.

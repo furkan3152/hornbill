@@ -24,7 +24,7 @@ export interface Place extends Trip {
 }
 
 /** Everything that happens with one refill wallet: the steps to fill it, then the refills. */
-export function Journey({ keeper, play, fresh, onScene, onBreak, onClose }: Trip & { onScene: (s: Shown) => void; onBreak: () => void; onClose: () => void }) {
+export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onScene: (s: Shown) => void; onClose: () => void }) {
   const v = useSyncExternalStore(keeper.watch, keeper.view);
   const [size, setSize] = useState<Refill>(20);
   const [open, setOpen] = useState<"see" | "out" | "words" | null>(null);
@@ -70,7 +70,7 @@ export function Journey({ keeper, play, fresh, onScene, onBreak, onClose }: Trip
     <>
       {step()}
       {play && <p className="ribbon">Practice. Nothing here is real.</p>}
-      {open === "see" && <SeeMine {...place} onBreak={onBreak} onClose={() => setOpen(null)} />}
+      {open === "see" && <SeeMine {...place} onClose={() => setOpen(null)} />}
       {(open === "out" || open === "words") && v.loose && <Out {...place} words={open === "words"} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>
   );

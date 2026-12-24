@@ -5,6 +5,7 @@ import { english } from "viem/accounts";
 import { beforeEach, expect, it, vi } from "vitest";
 import { FAR, PLAY, PP_USDT } from "../src/core/config.ts";
 import { deal } from "../src/core/crowd.ts";
+import { DRAWN_FROM } from "../src/core/day.ts";
 import { counts } from "../src/core/guess.ts";
 import { type Practice, createPractice } from "../src/core/practice.ts";
 import { parsePublicRecord } from "../src/core/record.ts";
@@ -86,6 +87,26 @@ it("counts the people who really came in, as if the money had gone in that many 
   expect(p.view().counts).toEqual(counts(dealt, { rate: p.view().rate!, now: NOW, paid: [], me: PLAY.refill, poolShares, since: NOW - 5 * DAY, put: p.view().pool!.ready[0]!.shares }));
   // The page leads through it once, so five days have to be enough there.
   expect(p.view().counts![20]!.place).toBeGreaterThanOrEqual(FAR);
+}, 60_000);
+
+it("draws a day for the refill, and the days that are skipped bring it closer", async () => {
+  await filled();
+  await p.plan(NOW + 2 * DAY);
+  const { day } = p.view().small[0]!;
+  expect(day).toBeGreaterThan(NOW + 2 * DAY);
+  await p.plan(NOW + 2 * DAY);
+  expect(p.view().small[0]!.day).toBe(day);
+  await p.skip(2);
+  expect(p.view().small[0]!.day).toBe(day! - 2 * DAY);
+  const before = p.view().counts;
+  let old = 0;
+  p.watch(() => (old += Number(p.view().small[0]!.day! <= NOW && p.view().counts === before)));
+  await p.skip(DRAWN_FROM.first);
+  // The day has come, but the others were counted for another one.
+  expect(old).toBe(0);
+  expect(p.view().small[0]!.day).toBeLessThanOrEqual(NOW);
+  expect(await p.refill(20)).toBe(true);
+  expect(p.view().small[0]).not.toHaveProperty("day");
 }, 60_000);
 
 it("ties all refills of one small wallet together, and moves them back with the days", async () => {

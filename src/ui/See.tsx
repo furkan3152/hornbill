@@ -83,7 +83,7 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
 }
 
 /** The person's own small wallet: as it was, and as it is now. */
-export function SeeMine({ v, play, onBreak, onClose }: Place & { onBreak: () => void; onClose: () => void }) {
+export function SeeMine({ v, play, onClose }: Place & { onClose: () => void }) {
   const at = current(v);
   const [found, setFound] = useState<Back | null>(null);
   const { run, status } = useAction();
@@ -101,7 +101,6 @@ export function SeeMine({ v, play, onBreak, onClose }: Place & { onBreak: () => 
       {last && !play && found && <><h3>Looked up just now, as anybody can</h3><Found who="Your small wallet" found={found} /></>}
       {status}
       {last && <p className="hint">Still open to everyone: when your small wallet was refilled, with how much, and whom it pays.</p>}
-      {last && <p className="line">And a quantum computer, one day?<button className="link" onClick={onBreak}>Try to break it</button></p>}
     </Sheet>
   );
 }

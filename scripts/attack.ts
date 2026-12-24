@@ -27,24 +27,24 @@ const PEOPLE = 60;
 /** How long they wait, in days, give or take a quarter. */
 const WAITS = [1 / 24, 1, 3, 5, 7, 14] as const;
 /** What they had put in, in USDT. */
-const PUT_IN = [50, 100, 250, 500, 1000] as const;
+export const PUT_IN = [50, 100, 250, 500, 1000] as const;
 /** What our first version went by: at most so much, no smaller refill, and so many who came in after you. */
 const FIRST = { most: 250, refill: 10, after: 5 } as const;
 /** USDT for one share of the pool in December 2026. */
-const RATE = 1.0061;
+export const RATE = 1.0061;
 const shares = (usdt: number) => parseEther((usdt / RATE).toFixed(6));
-const refill = (usdt: number, time: number): Paid => ({ time, shares: shares(usdt) + FEE_SHARES });
-const ME = "somebody made up";
-const deposit = (usdt: number, time: number): PublicDeposit => ({ from: ME, asset: PP_USDT, shares: shares(usdt), time, commitment: ME, takenBack: false });
+export const refill = (usdt: number, time: number): Paid => ({ time, shares: shares(usdt) + FEE_SHARES });
+export const ME = "somebody made up";
+export const deposit = (usdt: number, time: number): PublicDeposit => ({ from: ME, asset: PP_USDT, shares: shares(usdt), time, commitment: ME, takenBack: false });
 
 const sum = (l: readonly number[]) => l.reduce((a, b) => a + b, 0);
 const mean = (l: readonly number[]) => sum(l) / l.length;
 const itsMe = (t: Trace) => t.who.includes(ME);
 
 /** Somebody who never put in less or more than the app allows, as far as anybody can tell at that moment. */
-const like = (d: Deal, time: number) => (t: Trace) => d.into[d.people.indexOf(t.who)]!.every((x) => x.time > time || (x.amount > LEAST_IN / RATE - 0.01 && x.amount < MOST_IN / RATE + 0.01));
+export const like = (d: Deal, time: number) => (t: Trace) => d.into[d.people.indexOf(t.who)]!.every((x) => x.time > time || (x.amount > LEAST_IN / RATE - 0.01 && x.amount < MOST_IN / RATE + 0.01));
 /** Whom the app had told by then that it is enough. Anybody can work that out today. */
-function toldToGo(then: Deal, paid: readonly Paid[]) {
+export function toldToGo(then: Deal, paid: readonly Paid[]) {
   const all = traces(then, paid);
   return new Set(all.filter((t) => stand(all.filter((x) => x !== t), t, lists(then.waits)).place >= FAR).flatMap((t) => t.who));
 }
@@ -55,13 +55,13 @@ export const rank = (l: readonly Trace[], rule: Rule, roll: () => number) =>
 const place = (l: readonly Trace[], who: string) => l.findIndex((t) => t.who.includes(who)) + 1 || Infinity;
 
 /** The pool holds other coins too. */
-function onlyUsdt(r: PublicRecord): PublicRecord {
+export function onlyUsdt(r: PublicRecord): PublicRecord {
   const of = <T extends { asset: string }>(l: readonly T[]) => l.filter((x) => x.asset.toLowerCase() === PP_USDT.toLowerCase());
   return { ...r, deposits: of(r.deposits), spends: of(r.spends), ragequits: of(r.ragequits) };
 }
-const endOf = (r: PublicRecord) => Math.max(...[...r.deposits, ...r.spends, ...r.ragequits].map((x) => x.time));
+export const endOf = (r: PublicRecord) => Math.max(...[...r.deposits, ...r.spends, ...r.ragequits].map((x) => x.time));
 /** The record as it was at that moment, and what the pool held. */
-function until(r: PublicRecord, time: number) {
+export function until(r: PublicRecord, time: number) {
   const then = <T extends { time: number }>(l: readonly T[]) => l.filter((x) => x.time <= time);
   const all = (l: readonly { shares: bigint }[]) => l.reduce((s, x) => s + x.shares, 0n);
   const [ragequits, spends] = [then(r.ragequits), then(r.spends)];
@@ -79,7 +79,7 @@ export interface Plan {
   /** How many more people like ours use the app. */
   more?: number;
 }
-const roller = (...of: number[]) => dice(of.reduce((a, b) => a * 1_009 + Math.ceil(b), 7));
+export const roller = (...of: number[]) => dice(of.reduce((a, b) => a * 1_009 + Math.ceil(b), 7));
 /** More people like ours, for the day when more use the app. Each puts in such a sum some time in the month before, waits as long and takes 20 USDT a week, three times at most. */
 function alikes(n: number, time: number, days: number, roll: () => number): Pick<PublicRecord, "deposits" | "spends"> {
   const [deposits, spends]: [PublicDeposit[], PublicSpend[]] = [[], []];

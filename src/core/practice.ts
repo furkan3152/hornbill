@@ -7,6 +7,7 @@
 import { type Address, parseEther } from "viem";
 import { FEE_SHARES, LEFT_IN, PLAY, PP_USDT } from "./config.ts";
 import { deal } from "./crowd.ts";
+import { withDay, withoutDay } from "./day.ts";
 import type { PoolNote, PoolNotes } from "./flows.ts";
 import { counts } from "./guess.ts";
 import type { Job, Keeper, View } from "./keeper.ts";
@@ -130,6 +131,10 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
       void recount();
       return true;
     },
+    async plan(from) {
+      patch({ small: [...view.small.slice(0, -1), ...view.small.slice(-1).map((s) => withDay(s, from, seconds(), !view.payments?.length))] });
+      return true;
+    },
     give: () => patch({ loose: { ...GIVEN, shares: 0n } }),
 
     start: () =>
@@ -145,7 +150,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
         await step("check");
         await pay(view.small.at(-1)!.at, usdt, step);
         const { usdt: has, bnb } = view.holds!;
-        patch({ holds: { usdt: has + e(usdt), bnb: bnb < BNB_ALONG ? bnb + BNB_ALONG : bnb } });
+        patch({ holds: { usdt: has + e(usdt), bnb: bnb < BNB_ALONG ? bnb + BNB_ALONG : bnb }, small: [...view.small.slice(0, -1), withoutDay(view.small.at(-1)!)] });
       }),
     home: (to, usdt) => run("home", (step) => pay(to as Address, usdt, step)),
     back: () => run("back", async () => patch({ loose: { usdt: 0n, bnb: 0n, shares: 0n } })),
@@ -161,7 +166,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
       const back = <T extends { time: number }>(l: readonly T[]) => l.map((x) => ({ ...x, time: x.time - days * DAY }));
       since -= days * DAY;
       const { ready, waiting } = view.pool ?? NONE;
-      patch({ pool: { ...NONE, ready: back([...ready, ...waiting]).map((n) => ({ ...n, since })) }, payments: back(view.payments ?? []) });
+      patch({ pool: { ...NONE, ready: back([...ready, ...waiting]).map((n) => ({ ...n, since })) }, payments: back(view.payments ?? []), small: view.small.map((s) => (s.day ? { ...s, day: s.day - days * DAY } : s)), counts: null });
       await recount();
     },
     look: recount,

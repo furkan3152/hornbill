@@ -1,5 +1,6 @@
 /** The attack on made-up users, among the real people of the pool's record of 23 December 2026. */
 import { expect, it } from "vitest";
+import { type Day, onAverage, right } from "../scripts/attack-days.ts";
 import { type Case, attack, inARow, letThrough, rank } from "../scripts/attack.ts";
 import { FAR, PP_USDT, REFILLS } from "../src/core/config.ts";
 import { deal } from "../src/core/crowd.ts";
@@ -93,6 +94,24 @@ it("looks once a day until the app says go, and then refills in its rhythm until
   expect(await inARow(says, weekly, 9)).toEqual({ waited: 3, promised: 1, passed: 1, open: true });
   expect(await inARow(says, weekly, 2)).toBe(null);
   expect(await inARow(says, { ...weekly, from: FAR + 2 }, 60)).toBe(null);
+});
+
+const refilled = (since: number, others: Day["others"], ago = 1): Day => ({ putIn: 500, usdt: 20, ago, since, waited: 7 + since, others, could: 1 });
+
+it("looks first at those whom the app told to go as long ago as people wait", () => {
+  // One was told to go today as well, one three days ago, one is long past it and one had the money for certain.
+  const others = [[1, 0], [1, 3], [1, 40]] as Day["others"];
+  expect(right(refilled(0, others), 0, 0)).toBe(1 / 2);
+  expect(right(refilled(5, others), 1, 10)).toBe(1 / 2);
+  expect(right(refilled(5, others), 0, 0)).toBe(0);
+  expect(right(refilled(5, []), 1, 10)).toBe(1);
+  // Whoever hardly had the money comes later.
+  expect(right(refilled(5, [[0.5, 3]]), 1, 10)).toBe(1);
+});
+
+it("counts every day of the record the same, and leaves out the refills on which the app said wait", () => {
+  const l = [refilled(1, []), refilled(2, [[1, 1]]), refilled(3, [[1, 1]], 2), refilled(4, null, 3), refilled(12, [], 4)];
+  expect(onAverage(l, 1, 10)).toEqual({ cases: 3, right: (0.75 + 0.5) / 2, waited: 9, still: 3 / 4 });
 });
 
 it("gives the same numbers for the same record", async () => {

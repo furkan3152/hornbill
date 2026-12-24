@@ -70,6 +70,18 @@ A **personal wallet** is no contract, on neither list and below 10,000 transacti
 
 19 times out of 20, chance moves a run of 2,000 by no more than 4.8 points in the first row, 3.9 in the second and 1.7 in the others. Wallets that pay often are drawn more easily. Counted by wallet instead, the two check runs give 31 and 36% for the first row, 4.6 and 7.6% for the third.
 
+**How many wallets is that?** We also read every plain USDT payment of one whole day, the 24 hours up to 24 December 2026, 16:16 UTC: 1.2 million payments of 5 to 500 USDT by 490,000 wallets. The rules above leave 244,000 of these. We drew 3,500 of them, each with the same chance, looked back one to two days, and drew 4,000 others to check. This time we also left out whoever paid into an address that was emptied into a collecting wallet the same day, as an exchange does with its customers' deposits.
+
+| What whoever they pay can see | Wallets that day, estimated |
+| --- | --- |
+| another personal wallet, one step back. Small wallets that only pass money on do not count | 27,000 (23,000 to 31,000) |
+| what looks like savings, one step back | about 2,200 |
+| what looks like savings, at once, because they pay straight out of it | 5,600 (4,800 to 6,500) |
+
+So **at least 20,000 wallets** had just been filled from another personal one on that day, and a few thousand showed whoever they paid what looks like savings. The first two rows are low, because older fillings are missing. The last group needs a small wallet first. On eight other days in the four weeks before there were 0.8 to 1.1 times as many paying wallets.
+
+**Most of the wallets one step back hold little.** The middle one holds about 50 USD and has sent 100 transactions, and 1 in 4 holds over 1,000 USD. But anybody can read what they hold and whom they paid.
+
 **Most of these large wallets are probably not savings.** In the runs of 2,000 the middle one held 5,600 to 11,600 USD, had sent 350 to 800 transactions and paid 33 to 52 others in eight days, like an employer or a trader. Savings look more like the last row.
 
 ## What people do today
@@ -96,10 +108,12 @@ So this is for a smaller group: people who keep their savings in a wallet of the
 ## What this evidence does not show
 
 - Who owns the wallet one step back. It may be an employer or a friend.
+- People. We count wallets, and one person can have several.
+- Who was paid. About 1 in 4 of the wallets in the count of one day paid into an address that was emptied into a collecting wallet the same day. The script does not notice when such an address has only one customer, so these are among the 4 in 10 too.
 - A clean sample. In a check of our own, whose code is not in this repo, 22 in 100 drawn wallets passed all they got to one address, as a deposit address does. Without them no share moves by more than 4.5 points. And 1 in 10 of those left out for their receiver did not. Some may be people who paid a busy shop.
 - Theft. We found none proven to start from this trail. This is about privacy, not about protection from violence.
 - All that a wallet owns. We count seven coins and BNB.
-- Other times. All draws come from 22 to 24 December and overlap by many hours. The first one used an earlier script with the same rules.
+- Other times. All draws come from 22 to 24 December and overlap by many hours. The first one used an earlier script with the same rules. The code for the count of one whole day is not in this repo.
 
 ## Measure again
 

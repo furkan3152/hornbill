@@ -14,7 +14,7 @@ const leaves = (onBreak: () => void): Leaf[] => [
       `An exchange refills you in minutes, but it knows your name and every refill. If that is fine with you, use it.`,
       `The pool pays out even when anybody can tell that it was you. ${NAME} waits until they cannot tell at a glance, and stops when your small wallet is already tied to you.`,
       "Paying people straight from the pool works too, in 0xbow’s own app. But most apps want a wallet to pay with, and this fills the one you have.",
-      "A refill costs about 0.05 USDT, and so does paying in. It often takes a week or two until enough others look like you.",
+      "A refill costs about 0.05 USDT, and so does paying in. The first one often takes a week or two. After that the next pocket gets ready while you pay from this one.",
     ],
   },
   { tab: "The way", title: "In through one door, out through another", scene: "covered", text: "Your savings make two ordinary payments to a refill wallet of your own. That one puts the USDT into Privacy Pools, a pool that many people share, and the company 0xbow checks every deposit. Later the pool pays your small wallet through a relayer, so the refill wallet does not appear.", see: "That your savings paid the refill wallet, what that put into the pool, and that the pool paid your small wallet: how much and when", not: "Whose money it was. While few people use the pool, time and amount give hints" },
@@ -33,7 +33,7 @@ const leaves = (onBreak: () => void): Leaf[] => [
     title: "When it hides you badly",
     scene: "covered",
     points: [
-      "The pool is small: about one new person a day. So before each refill the page counts who looks more suspicious than you, by time and amount.",
+      "The pool is small: about one new person a day. So before each refill the page counts who looks more suspicious than you, by time and amount, and picks the day at random.",
       "Whoever knows this page knows what it waits for. That leaves about five others today, and a new wallet that does nothing else stands out. So it hides you from people who look one step back, not from somebody who studies the whole pool.",
       "All refills of one small wallet belong together for everybody. So most are good for one refill, and then you take a new one.",
       "One payment between the small wallet and any other wallet of yours ends it, for good.",

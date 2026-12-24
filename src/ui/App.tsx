@@ -96,11 +96,11 @@ export function App() {
         {open === "story" ? (
           <Story page={page} onPage={setPage} onTry={practise} onClose={close("story")} />
         ) : open === "break" ? (
-          <Break next={going ? "Back to my refill" : "Try it with play money"} onTry={going ? () => setOpen(null) : practise} onClose={close("Limits")} />
+          <Break onTry={practise} onClose={close("Limits")} />
         ) : open === "guide" ? (
           <Guide first={first} onScene={setLeaf} onBreak={toBreak} onClose={close(first)} />
         ) : going ? (
-          <going.On {...going} onScene={setOwn} onBreak={toBreak} onClose={leave} />
+          <going.On {...going} onScene={setOwn} onClose={leave} />
         ) : null}
         {/* On a phone there is no room for it on the tag. */}
         {front && <p className="sky"><b>{NAME}</b>{note && <span>{note}</span>}</p>}

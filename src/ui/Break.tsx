@@ -12,7 +12,7 @@ const KEYS: Record<Broken["by"][number]["by"], string> = {
 };
 
 /** The attack on the seal, run right here: the pool's own SDK, made-up people, and every private key handed over. */
-export function Break({ next, onTry, onClose }: { /** Where the last button leads. */ next: string; onTry: () => void; onClose: () => void }) {
+export function Break({ onTry, onClose }: { onTry: () => void; onClose: () => void }) {
   const [sealed, setSealed] = useState<(typeof SEALED)[number]>(3);
   const [got, setGot] = useState<Broken | null>(null);
   const { busy, run, status } = useAction();
@@ -42,7 +42,7 @@ export function Break({ next, onTry, onClose }: { /** Where the last button lead
       </table>
       <p className="notice">{one ? "Only one is left over, so they know it is you. The seal needs company." : "So the seal hides you among the sealed ones only. Alone it hides nothing. The more people use it, the better."}</p>
       <p className="hint">Made-up accounts, opened in your browser with the pool’s own tools. The seal hides who refilled whom. It does not protect the money itself. <a href={doc("seal")} target="_blank" rel="noreferrer">How it works</a></p>
-      <div className="row"><button className="plain" onClick={() => setGot(null)}>Again</button><button className="go" onClick={onTry}>{next}</button></div>
+      <div className="row"><button className="plain" onClick={() => setGot(null)}>Again</button><button className="go" onClick={onTry}>Try it with play money</button></div>
     </Panel>
   );
 }

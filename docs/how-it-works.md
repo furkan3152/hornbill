@@ -68,7 +68,8 @@ Before every refill the page does what a watcher would do, with the same public 
 2. **Who first?** Three lists: by time, because most people pay soon after their deposit; by amount, because a small payment comes out of little money sooner than out of much; and by both.
 3. **Where do you stand?** The page takes the list where you stand highest and shows how many stand before you: "6 others look more suspicious than you".
 4. **Is that enough?** While fewer than three do, it asks you to wait, says about how long, or proposes a smaller refill. It takes for granted that as many people come in as in the last month.
-5. **How long does a small wallet last?** All its refills count together, and whoever comes in later could not have sent the first one. So after the first refill waiting mostly no longer helps, and the page leads you to a new small wallet.
+5. **On which day?** Whoever knows the app can work out on which day it first says go, and most people would refill right then. So the page picks one of the 10 days after it at random, and one of 21 once you have a filled small wallet to pay from meanwhile ([day.ts](../src/core/day.ts)). The day stays until it has come. While too few others are in, it draws around the day that is likely. If it is still too early then, it names another one.
+6. **How long does a small wallet last?** All its refills count together, and whoever comes in later could not have sent the first one. So after the first refill waiting mostly no longer helps, and the page leads you to a new small wallet.
 
 This is an estimate, and somebody who knows these rules [guesses better](attack.md). We attacked made-up users to test it.
 

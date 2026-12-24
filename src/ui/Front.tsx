@@ -17,8 +17,8 @@ interface Told {
 /** people: how many wallets the pool has, read just now. */
 const tell = (tale: Tale, people: number | null): Told =>
   tale === "usual"
-    ? { lead: "We looked one step behind 9,500 payments:", figure: "4 in 10", rest: <>of the personal wallets that paid had been filled from another personal one, there for anybody to find. Behind about 1 in 50 stood what looks like savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></> }
-    : { lead: "One step back stands a crowd:", figure: people === null ? "…" : String(people), rest: "wallets have paid into the same pool. Time and amount tell a close watcher more, and today only a few of them fit. So the app counts those before every refill." };
+    ? { lead: "We looked one step behind 9,500 payments:", figure: "4 in 10", rest: <>of the personal wallets that paid had been filled from another personal one, there for anybody to find. On one day in December we estimate at least 20,000 such wallets. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></> }
+    : { lead: "One step back stands a crowd:", figure: people === null ? "…" : String(people), rest: "wallets have paid into the same pool. Time and amount tell a close watcher more, and today only a few of them fit. So the app counts those before every refill, and picks the day at random." };
 
 export interface Way {
   text: string;
