@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Address, type Hex, formatEther } from "viem";
 import type { Job, View } from "../core/keeper.ts";
+import { useBack } from "./back.ts";
 import { Eyelet } from "./icons.tsx";
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -61,6 +62,7 @@ export function Paper({ step, children }: { step?: unknown; children: ReactNode 
 export function Panel({ title, step, className = "", onClose, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; className?: string; onClose?: () => void; children: ReactNode }) {
   const el = useRef<HTMLElement>(null);
   const id = useId();
+  useBack(onClose);
   useEffect(() => {
     el.current?.focus({ preventScroll: true });
     el.current?.querySelector(".in")?.scrollTo(0, 0);
@@ -94,6 +96,7 @@ export function Sheet({ title, step, onClose, busy = false, className = "", chil
   const el = useRef<HTMLDialogElement>(null);
   const gone = useRef(false);
   const id = useId();
+  useBack(busy ? undefined : onClose);
   useEffect(() => {
     const d = el.current!;
     const from = document.activeElement as HTMLElement | null;
