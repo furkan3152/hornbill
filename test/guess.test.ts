@@ -18,10 +18,11 @@ const spends: Spend[] = [{ asset: A, shares: units(77.7), time: NOW - 90 * DAY +
 const many = (n: number, usdt: number, from: number, step = 1) => Array.from({ length: n }, (_, i) => put(`w${i} ${usdt}`, usdt, from - i * step));
 
 /** What the app says about a refill of 20 USDT now, or of another size. */
-async function ask(others: PublicDeposit[], mine: PublicDeposit[], o: { paid?: Paid[]; since?: number; put?: bigint; has?: { shares: bigint }[]; usdt?: 10 | 20 | 50; unknown?: true } = {}) {
+async function ask(others: PublicDeposit[], mine: PublicDeposit[], o: { paid?: Paid[]; since?: number; put?: bigint; has?: { shares: bigint }[]; usdt?: 10 | 20 | 50; unknown?: true; gone?: PublicDeposit[] } = {}) {
   const deposits = [...(o.unknown ? [] : quick), ...others, ...mine];
-  const d = await deal({ deposits, spends: o.unknown ? [] : spends, ragequits: [], asset: A, own: o.paid ?? [] });
-  return counts(d, { deposits, asset: A, rate: E, now: NOW, paid: o.paid ?? [], me: "ME", poolShares: 1_000_000n * E, since: o.since, put: o.put, has: o.has })[o.usdt ?? 20];
+  const out = (o.gone ?? []).map((x) => ({ asset: A, shares: x.shares, time: x.time + HOUR, outputs: [] }));
+  const d = await deal({ deposits, spends: o.unknown ? [] : [...spends, ...out], ragequits: [], asset: A, own: o.paid ?? [] });
+  return counts(d, { rate: E, now: NOW, paid: o.paid ?? [], me: "ME", poolShares: 1_000_000n * E, since: o.since, put: o.put, has: o.has })[o.usdt ?? 20];
 }
 
 describe("the list of suspects", () => {
@@ -69,39 +70,52 @@ describe("when to come back", () => {
     expect(place).toBe(1);
     expect((enough! - NOW) / DAY).toBeCloseTo(1 + 3 * (FAR - 2), 0);
   });
-  it("is never when nobody comes, or only people with more money than ours", async () => {
+  it("counts on no more newcomers than would still be there: of the last month's, those who are", async () => {
+    // The same nine, but every other one has paid everything out again. So the third that helps comes nine days later.
+    const d = many(9, 100, 29, 3).map((x, i) => ({ ...x, shares: x.shares + units(i / 3) }));
+    const { place, enough } = await ask(d, [put("me", 500, 1 / 24)], { gone: d.filter((_, i) => i % 2 === 0) });
+    expect(place).toBe(1);
+    expect((enough! - NOW) / DAY).toBeCloseTo(4 + 6 * (FAR - 2), 0);
+  });
+  it("is not named when nobody comes, or only people with more money than ours", async () => {
     expect(await ask(many(9, 100, 80), [put("me", 500, 1 / 24)])).toMatchObject({ enough: Infinity });
     expect(await ask(many(9, 900, 29, 3), [put("me", 50, 1 / 24)])).toMatchObject({ enough: Infinity });
   });
-  it("is never after a first refill: whoever comes later could not have made that one", async () => {
+  it("is not named after a first refill: whoever comes later could not have made that one", async () => {
     expect(await ask(many(9, 100, 29, 3), [put("me", 500, 1)], { paid: [{ time: NOW - HOUR, shares: units(20) }] })).toMatchObject({ enough: Infinity });
   });
 });
 
 describe("how many refills one small wallet can take", () => {
-  // One a week from today on, so none of these is in the record yet.
+  // One a week, and the last a week ago. None of them is in the record.
   const soon = (n: number, usdt = 20) => Array.from({ length: n }, (_, i) => ({ time: NOW - (n - i) * 7 * DAY, shares: units(usdt) + FEE_SHARES }));
-  it("is over when the others would not have had enough for all of them", async () => {
-    // 20 USDT cost 20.047. All can pay once, six twice, four three or four times, and then only two are left.
-    const others = [30, 45, 60, 85, 100, 130, 300].map((usdt, i) => put(`w${i}`, usdt, 40 - i));
-    const mine = [put("me", 500, 60)];
-    expect(await ask(others, mine)).toMatchObject({ place: 8, lasts: 4 });
-    // The refills it has had count as well, and each takes one away.
-    for (const n of [1, 2, 3]) expect(await ask(others, mine, { paid: soon(n) })).toMatchObject({ lasts: 4 - n });
-    expect(await ask(others, mine, { paid: soon(4) })).toMatchObject({ place: 3, lasts: 0 });
+  it("goes down with those who would not have had enough for all of them", async () => {
+    // 20 USDT cost 20.047. Nine can pay once, seven twice, six three times and three four times.
+    const others = [30, 35, 45, 65, 65, 65, 100, 130, 300].map((usdt, i) => put(`w${i}`, usdt, 80 - i));
+    const mine = [put("me", 500, 90)];
+    expect(await ask(others, mine)).toMatchObject({ place: 10, lasts: 3 });
+    // The refills it has had count as well.
+    expect(await ask(others, mine, { paid: soon(1) })).toMatchObject({ place: 8, lasts: 2 });
+    expect(await ask(others, mine, { paid: soon(2) })).toMatchObject({ place: 7, lasts: 1 });
+    expect(await ask(others, mine, { paid: soon(3) })).toMatchObject({ place: 4, lasts: 1 });
+  });
+  it("is one when all the others are new: a week ago the same refill would have stood out", async () => {
+    expect(await ask(many(9, 200, 5, 0.1), [put("me", 500, 6)])).toMatchObject({ place: 10, lasts: 1 });
   });
   it("is none when this one does not hide either", async () => {
     expect(await ask(many(9, 900, 60), [put("me", 950, 1 / 24)])).toMatchObject({ place: 1, lasts: 0 });
   });
-  it("is not counted further than six", async () => {
-    expect(await ask(many(9, 900, 10), [put("me", 950, 12)])).toMatchObject({ place: 10, lasts: 6 });
+  it("is not counted further than six, and wants one more to hide behind for each", async () => {
+    expect(await ask(many(9, 900, 80), [put("me", 950, 90)])).toMatchObject({ place: 10, lasts: 6 });
+    expect(await ask(many(5, 900, 80), [put("me", 950, 90)])).toMatchObject({ place: 6, lasts: 3 });
   });
   it("is no more than the money is enough for, with the fees and what always stays behind", async () => {
     // The others could pay 50 USDT twice, and so could we if nothing had to stay.
-    expect(await ask(many(9, 100.5, 10), [put("me", 101, 12)], { usdt: 50 })).toMatchObject({ place: 10, lasts: 1 });
-    expect(await ask(many(9, 100.5, 10), [put("me", 101.1, 12)], { usdt: 50 })).toMatchObject({ lasts: 2 });
-    expect(await ask(many(9, 100.5, 10), [put("me", 101.1, 12)], { usdt: 50, paid: soon(1, 50) })).toMatchObject({ lasts: 1 });
+    const others = many(9, 100.5, 80);
+    expect(await ask(others, [put("me", 101, 90)], { usdt: 50 })).toMatchObject({ place: 10, lasts: 1 });
+    expect(await ask(others, [put("me", 101.1, 90)], { usdt: 50 })).toMatchObject({ lasts: 2 });
+    expect(await ask(others, [put("me", 101.1, 90)], { usdt: 50, paid: soon(1, 50) })).toMatchObject({ lasts: 1 });
     // Most of it went to another small wallet. No refill is paid out of two notes.
-    expect(await ask(many(9, 200, 10), [put("me", 500, 12)], { has: [{ shares: units(45) }, { shares: units(22) }, { shares: units(20.5) }] })).toMatchObject({ lasts: 3 });
+    expect(await ask(many(9, 200, 80), [put("me", 500, 90)], { has: [{ shares: units(45) }, { shares: units(22) }, { shares: units(20.5) }] })).toMatchObject({ lasts: 3 });
   });
 });

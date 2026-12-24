@@ -1,7 +1,6 @@
 import { parseEther } from "viem";
 import { FAR, FEE_SHARES, LEFT_IN, REFILLS, type Refill } from "./config.ts";
 import { type Crowd, type Deal, type Paid, crowd, suspects } from "./crowd.ts";
-import type { PublicDeposit } from "./record.ts";
 
 /**
  * We try to find our own user, before anybody else does. Somebody has read the
@@ -78,23 +77,21 @@ export const MOST = 6;
 /** How well a refill of one size would hide, and when it should be good enough. */
 export interface Count extends Crowd, Place {
   /**
-   * Seconds. Null when it is good enough already. Infinity when waiting does not
-   * help: it is the amount that gives it away, or there was a first refill, which
-   * nobody who comes in later could have sent.
+   * Seconds. Null when it is good enough already. Infinity when no day can be named:
+   * it is the amount that gives it away, or too few come in and stay, or there was a
+   * first refill, which nobody who comes in later could have sent.
    */
   enough: number | null;
   /**
-   * How many refills of this size in a row, one a week and this one included, would
-   * each still hide. 0 when this one does not. It stops at `MOST` and where the money
-   * ends. What others will do by then nobody knows, so it is a guess.
+   * How many refills of this size in a row should each hide, one a week and this one
+   * included. 0 when this one does not. It stops at `MOST` and where the money ends.
+   * What others will do by then nobody knows, so it goes by the weeks behind us.
    */
   lasts: number;
 }
 interface Asked extends Omit<Parameters<typeof crowd>[1], "paid"> {
   /** The refills this small wallet has had. */
   paid: readonly Paid[];
-  deposits: readonly PublicDeposit[];
-  asset: string;
   /** USDT for one share, with 18 decimals. */
   rate: bigint;
   now: number;
@@ -103,42 +100,32 @@ interface Asked extends Omit<Parameters<typeof crowd>[1], "paid"> {
   /** What it has in the pool now. Without it, all that was put in and not paid to this small wallet. */
   has?: readonly { shares: bigint }[];
 }
-/** The same for a refill of each size that would be made now, on top of the ones before. */
-export function counts(d: Deal, { deposits, asset, rate, now, put = 0n, has, ...o }: Asked): Record<Refill, Count> {
+/** For a refill of this size that would be made now, on top of the ones before. */
+export function count(d: Deal, usdt: Refill, { rate, now, put = 0n, has, ...o }: Asked): Count {
   const by = lists(d.waits);
   const isMe = (t: Trace) => t.who.some((w) => same(w, o.me));
-  /** Everybody else and we ourselves, after these payments. */
-  const both = (paid: readonly Paid[]) => {
-    const all = traces(d, paid);
-    const known = all.find(isMe);
-    const first = paid[0]!.time;
-    const waited = Math.min(known?.wait ?? Infinity, o.since && o.since <= first ? first - o.since : Infinity);
-    const me = { who: [o.me], could: known?.could ?? 1, wait: Number.isFinite(waited) ? waited : 0, left: known?.left ?? Number(put) / 1e18 };
-    return { others: all.filter((t) => !isMe(t)), me };
-  };
-  const count = (usdt: Refill): Count => {
-    const shares = (parseEther(String(usdt)) * 10n ** 18n) / rate + FEE_SHARES;
-    const next = (n: number) => [...o.paid, ...Array.from({ length: n }, (_, i) => ({ time: now + i * WEEK, shares }))];
-    const paid = next(1);
-    const { others, me } = both(paid);
-    const place = stand(others, me, by);
-    const notes = has?.map((n) => Number(n.shares) / 1e18) ?? [me.left - sum(o.paid.map((p) => Number(p.shares) / 1e18))];
-    const most = Math.min(MOST, sum(notes.map((n) => Math.max(0, Math.floor((n - Number(LEFT_IN) / 1e18) / (Number(shares) / 1e18))))));
-    const hides = (n: number) => {
-      const then = both(next(n));
-      return stand(then.others, then.me, by).place >= FAR;
-    };
-    let lasts = place.place >= FAR ? Math.min(1, most) : 0;
-    while (lasts > 0 && lasts < most && hides(lasts + 1)) lasts++;
-    const found = { ...crowd(d, { ...o, paid }), ...place, lasts };
-    if (found.place >= FAR || o.paid.length > 0) return { ...found, enough: found.place >= FAR ? null : Infinity };
-    // Who may come in next: the same people as in the last month, once more.
-    const lately = deposits.filter((x) => same(x.asset, asset) && !x.takenBack && !same(x.from, o.me) && x.shares >= shares && x.time > now - MONTH);
-    const coming = [...new Map([...lately].sort((a, b) => b.time - a.time).map((x) => [x.from.toLowerCase(), { who: [], could: 1, wait: now - MONTH - x.time, left: Number(x.shares) / 1e18 }])).values()];
-    for (let later = STEP; later <= MONTH; later += STEP) {
-      if (stand([...others, ...coming.filter((t) => t.wait + later >= 0)], me, by, later).place >= FAR) return { ...found, enough: now + later };
-    }
-    return { ...found, enough: Infinity };
-  };
-  return Object.fromEntries(REFILLS.map((r) => [r, count(r)])) as Record<Refill, Count>;
+  const shares = (parseEther(String(usdt)) * 10n ** 18n) / rate + FEE_SHARES;
+  /** The refills so far and `n` more, one a week. The last of them is made now, so with every week all of them lie further back. */
+  const paid = (n: number): Paid[] => [...o.paid.map((p) => ({ ...p, time: p.time - (n - 1) * WEEK })), ...Array.from({ length: n }, (_, i) => ({ time: now - (n - 1 - i) * WEEK, shares }))];
+  const all = traces(d, paid(1));
+  const others = all.filter((t) => !isMe(t));
+  const known = all.find(isMe);
+  const first = paid(1)[0]!.time;
+  const waited = Math.min(known?.wait ?? Infinity, o.since && o.since <= first ? first - o.since : Infinity);
+  const me = { who: [o.me], could: known?.could ?? 1, wait: Number.isFinite(waited) ? waited : 0, left: known?.left ?? Number(put) / 1e18 };
+  const found = { ...crowd(d, { ...o, paid: paid(1) }), ...stand(others, me, by) };
+  const notes = has?.map((n) => Number(n.shares) / 1e18) ?? [me.left - sum(o.paid.map((p) => Number(p.shares) / 1e18))];
+  const most = Math.min(MOST, sum(notes.map((n) => Math.max(0, Math.floor((n - Number(LEFT_IN) / 1e18) / (Number(shares) / 1e18))))));
+  // Had it all begun so many weeks earlier, the last refill would have to hide today, with one more to hide behind for each week. docs/attack.md says how often that is kept.
+  const hides = (n: number) => stand(traces(d, paid(n)).filter((t) => !isMe(t)), me, by).place >= FAR + n - 1;
+  let lasts = 0;
+  while (lasts < most && hides(lasts + 1)) lasts++;
+  if (found.place >= FAR || o.paid.length > 0) return { ...found, lasts, enough: found.place >= FAR ? null : Infinity };
+  // Who may come in next: the same people as in the last month, once more. Those who have paid out again by now would not help then either.
+  const next = others.filter((t) => t.wait < MONTH).map((t) => ({ ...t, wait: t.wait - MONTH }));
+  for (let later = STEP; later <= MONTH; later += STEP) {
+    if (stand([...others, ...next.filter((t) => t.wait + later >= 0)], me, by, later).place >= FAR) return { ...found, lasts, enough: now + later };
+  }
+  return { ...found, lasts, enough: Infinity };
 }
+export const counts = (d: Deal, asked: Asked) => Object.fromEntries(REFILLS.map((r) => [r, count(d, r, asked)])) as Record<Refill, Count>;

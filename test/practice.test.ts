@@ -83,7 +83,7 @@ it("counts the people who really came in, as if the money had gone in that many 
   await p.skip(5);
   const dealt = await deal({ ...record, asset: PP_USDT, own: [] });
   const poolShares = 4_430n * e(1);
-  expect(p.view().counts).toEqual(counts(dealt, { deposits: record.deposits, asset: PP_USDT, rate: p.view().rate!, now: NOW, paid: [], me: PLAY.refill, poolShares, since: NOW - 5 * DAY, put: p.view().pool!.ready[0]!.shares }));
+  expect(p.view().counts).toEqual(counts(dealt, { rate: p.view().rate!, now: NOW, paid: [], me: PLAY.refill, poolShares, since: NOW - 5 * DAY, put: p.view().pool!.ready[0]!.shares }));
   // The page leads through it once, so five days have to be enough there.
   expect(p.view().counts![20]!.place).toBeGreaterThanOrEqual(FAR);
 }, 60_000);
@@ -103,9 +103,21 @@ it("ties all refills of one small wallet together, and moves them back with the 
 it("says how many refills one small wallet can take from the money that is still there", async () => {
   await filled();
   await p.skip(5);
-  expect(p.view().counts![20]!.lasts).toBeGreaterThan(1);
-  expect(await p.home(PLAY.big, 460)).toBe(true);
-  expect(p.view().counts![20]!.lasts).toBe(1);
+  expect(p.view().counts![20]!.lasts).toBeGreaterThan(0);
+  expect(await p.home(PLAY.big, 480)).toBe(true);
+  expect(p.view().counts![20]).toMatchObject({ lasts: 0, enough: null });
+}, 60_000);
+
+it.each([5, 20, 50] as const)("keeps its word: as many refills of %i as it says go through, one a week", async (usdt) => {
+  await filled();
+  await p.skip(14);
+  const { lasts } = p.view().counts![usdt]!;
+  expect(lasts).toBeGreaterThan(0);
+  for (let i = 0; i < lasts; i++) {
+    expect(p.view().counts![usdt]!.place).toBeGreaterThanOrEqual(FAR);
+    expect(await p.refill(usdt)).toBe(true);
+    await p.skip(7);
+  }
 }, 60_000);
 
 it("lets a deposit in at once when days are skipped", async () => {

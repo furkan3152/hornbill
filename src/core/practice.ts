@@ -52,8 +52,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
   let made = 0;
   const note = (shares: bigint): PoolNote => ({ commitment: `0x${++made}`, label: "0x1", shares, time: seconds(), since });
 
-  const usual = { asset: PP_USDT, deposits: record.deposits };
-  const dealt = deal({ ...record, ...usual, own: [] });
+  const dealt = deal({ ...record, asset: PP_USDT, own: [] });
   const sum = (l: readonly { asset: string; shares: bigint }[]) => l.reduce((s, x) => s + (same(x.asset, PP_USDT) ? x.shares : 0n), 0n);
   const poolShares = sum(record.deposits) - sum(record.spends) - sum(record.ragequits);
   async function recount() {
@@ -64,7 +63,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
     if (!pool || pool.ready.length + pool.waiting.length === 0) return patch({ counts: null });
     const paid = payments!.filter((p) => p.to === small.at(-1)?.at);
     const put = [...pool.ready, ...pool.waiting, ...payments!].reduce((s, x) => s + x.shares, 0n);
-    patch({ counts: counts(d, { ...usual, rate: RATE, now: seconds(), paid, me: PLAY.refill, poolShares, since, put, has: [...pool.ready, ...pool.waiting] }) });
+    patch({ counts: counts(d, { rate: RATE, now: seconds(), paid, me: PLAY.refill, poolShares, since, put, has: [...pool.ready, ...pool.waiting] }) });
   }
 
   const approve = () => {
