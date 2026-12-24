@@ -12,6 +12,9 @@
     <meta name="theme-color" content="#0b1020" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="/icon.svg" />
+    <!-- The first picture of the street, asked for before the code is there. The street picks its cut in src/film/fit.ts. -->
+    <link rel="preload" as="image" href="/src/film/clips/usual-phone.webp" media="(prefers-reduced-motion: no-preference) and (max-width: 480px), (prefers-reduced-motion: no-preference) and (max-aspect-ratio: 7/10)" />
+    <link rel="preload" as="image" href="/src/film/clips/usual-wide.webp" media="(prefers-reduced-motion: no-preference) and (min-width: 481px) and (min-aspect-ratio: 7001/10000)" />
   </head>
   <body>
     <div id="root"></div>
