@@ -28,6 +28,7 @@ type Way = "ink" | "half" | "plain" | "still";
 interface Wish {
   name: string;
   loop: boolean;
+  rounds: number;
 }
 
 const RATE = 15;
@@ -95,10 +96,10 @@ export class Film {
     this.lay();
   }
 
-  /** Lets one clip grow out of the one before. loop: again and again; otherwise the page hears when it is over. */
-  show(name: string, loop: boolean) {
+  /** Lets one clip grow out of the one before. loop: again and again; otherwise it plays so many rounds, and the page hears when it is over. */
+  show(name: string, loop: boolean, rounds = 1) {
     const same = this.want?.name === name;
-    this.want = { name, loop };
+    this.want = { name, loop, rounds };
     if (same) {
       if (this.on) this.on.loop = loop;
       return this.wait();
@@ -165,9 +166,10 @@ export class Film {
     if (!before) this.img.src = this.cut(name).first;
     const video = document.createElement("video");
     Object.assign(video, { muted: true, playsInline: true, preload: "auto", disableRemotePlayback: true });
+    let rounds = 0;
     const over = () => {
       if (turn !== this.turn) return;
-      if (!this.want!.loop) return this.ended(name);
+      if (!this.want!.loop && ++rounds >= this.want!.rounds) return this.ended(name);
       video.currentTime = 0;
       void video.play().catch(() => {});
     };
@@ -264,11 +266,11 @@ export class Film {
 
   /** The page hears when a clip that did not come would have been over. */
   private wait() {
-    const { name, loop } = this.want!;
+    const { name, loop, rounds } = this.want!;
     if (!this.stands || loop || document.hidden || this.held) {
       clearTimeout(this.clock!);
       this.clock = null;
-    } else this.clock ??= setTimeout(() => this.ended(name), (this.clips[name]!.until ?? LENGTH) * 1000);
+    } else this.clock ??= setTimeout(() => this.ended(name), (this.clips[name]!.until ?? LENGTH) * rounds * 1000);
   }
 
   private wake() {

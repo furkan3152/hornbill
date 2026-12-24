@@ -181,10 +181,10 @@ describe("a clip that does not come", () => {
     expect(over).toEqual([]);
     await wait(0.1);
     expect(over).toEqual(["usual"]);
-    // The next one after a failure ends too.
-    await show("covered", false);
+    // The next one after a failure ends too, and two rounds take twice as long.
+    await show("covered", false, 2);
     expect(seen()).toBe("covered, still");
-    await wait(7.9);
+    await wait(15.9);
     expect(over).toEqual(["usual"]);
     await wait(0.1);
     expect(over).toEqual(["usual", "covered"]);
@@ -253,22 +253,36 @@ describe("a clip that does not come", () => {
 });
 
 describe("a clip that comes", () => {
-  it("is over once for the page, also when it ends before its end", async () => {
-    await show("usual", false);
-    videos()[0]!.finish();
+  it("plays so many rounds before the page hears that it is over", async () => {
+    await show("usual", false, 2);
+    const [v] = videos();
+    v!.finish();
+    expect([over, v!.paused]).toEqual([[], false]);
+    v!.finish();
     expect(over).toEqual(["usual"]);
-    await show("days", false);
-    const v = videos().at(-1)!;
-    for (const t of [1, 2.93]) v.at(t);
-    expect([over, v.paused]).toEqual([["usual", "days"], true]);
+    await show("covered", false);
+    videos().at(-1)!.finish();
+    expect(over).toEqual(["usual", "covered"]);
+  });
+
+  it("does so too when it ends before its end", async () => {
+    await show("days", false, 2);
+    const [v] = videos();
+    for (const t of [1, 2.93]) v!.at(t);
+    expect([over, v!.paused, v!.currentTime]).toEqual([[], false, 0]);
+    // A picture from before the jump is no second end.
+    for (const t of [3, 0, 1, 2.93]) v!.at(t);
+    expect([over, v!.paused]).toEqual([["days"], true]);
   });
 
   it("goes on for as long as the page wants it again and again", async () => {
     await show("usual", true);
     const [v] = videos();
     expect(v!.loop).toBe(true);
-    film.show("usual", false);
+    film.show("usual", false, 2);
     expect(v!.loop).toBe(false);
+    v!.finish();
+    expect(over).toEqual([]);
     v!.finish();
     expect(over).toEqual(["usual"]);
   });

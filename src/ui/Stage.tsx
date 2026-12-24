@@ -7,6 +7,8 @@ export interface Shown {
   name: SceneName;
   /** Again and again. Otherwise the page hears when it is over. */
   loop: boolean;
+  /** So many times before it is over, when it does not loop. Once if this is left out. */
+  rounds?: number;
 }
 
 /** The street behind everything. What it shows that matters is also written in the page. */
@@ -29,7 +31,7 @@ export function Stage({ scene, next, onEnded, children }: { scene: Shown; /** Wi
       film.current = null;
     };
   }, []);
-  useEffect(() => film.current?.show(scene.name, scene.loop), [scene.name, scene.loop]);
+  useEffect(() => film.current?.show(scene.name, scene.loop, scene.rounds), [scene.name, scene.loop, scene.rounds]);
   useEffect(() => {
     if (next) film.current?.ready(next);
   }, [next]);
