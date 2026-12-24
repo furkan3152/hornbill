@@ -75,6 +75,8 @@ dialog.hang::backdrop { background: rgb(8 12 24 / 0.45); }
 @media (prefers-reduced-motion: no-preference) {
   .turn1 { animation: turn-a 0.3s steps(6); }
   .turn2 { animation: turn-b 0.3s steps(6); }
+  .shade:has(~ .turn1) { animation: turn-a 0.3s steps(6); }
+  .shade:has(~ .turn2) { animation: turn-b 0.3s steps(6); }
   @keyframes turn-a { 0% { transform: scaleX(0.05); } }
   @keyframes turn-b { from { transform: scaleX(0.05); } }
 }
