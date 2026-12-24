@@ -4,7 +4,7 @@
  * keep up with that sees every second picture, and after that one that stands
  * still. A browser that cannot draw the pattern of the inks shows the clip as it is.
  */
-import { type Fit, type Frame, PHONE, type See, fit } from "./fit.ts";
+import { type Fit, PHONE, type See, fit } from "./fit.ts";
 import { type Ink, inkOn } from "./ink.ts";
 import { Pace } from "./pace.ts";
 
@@ -24,16 +24,17 @@ export interface Clip {
   until?: number;
 }
 type Way = "ink" | "half" | "plain" | "still";
-interface Playing {
+/** What the page asked for last. */
+interface Wish {
   name: string;
   loop: boolean;
-  frame: Frame;
-  video: HTMLVideoElement | null;
 }
 
 const RATE = 15;
 const DISSOLVE = 480;
-/** After so many milliseconds a computer that was too slow gets another chance. */
+/** How long a clip is, in seconds. */
+const LENGTH = 8;
+/** After so many milliseconds a computer that was too slow gets another chance, and so does a server that had no clip. One that takes longer to load is given up. */
 const REST = 30_000;
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
@@ -44,20 +45,27 @@ export class Film {
   private img = new Image();
   private canvas = document.createElement("canvas");
   private ink: Promise<Ink | null>;
-  private on: Playing | null = null;
+  private want: Wish | null = null;
+  /** What plays. It can still be the clip before the one that the page wants. */
+  private on: HTMLVideoElement | null = null;
   private files = new Map<string, Promise<string>>();
   private place: Fit | null = null;
   private side = 0;
   private pace = new Pace();
   /** When it got too slow for moving pictures. */
   private fell = 0;
+  /** When a clip did not load. */
+  private missed = -REST;
+  /** Runs while a picture stands in place of a clip. */
+  private clock: ReturnType<typeof setTimeout> | null = null;
+  private stands = false;
   private turn = 0;
   private over = new AbortController();
   private host: HTMLElement;
   private clips: Record<string, Clip>;
   private ended: (name: string) => void;
 
-  /** ended hears when a clip that was to play once is over. */
+  /** ended hears when a clip that was to play once is over, or would have been if it had come. Where nothing is to move it hears nothing. */
   constructor(host: HTMLElement, clips: Record<string, Clip>, ended: (name: string) => void) {
     [this.host, this.clips, this.ended] = [host, clips, ended];
     this.box.className = "reel";
@@ -89,17 +97,18 @@ export class Film {
 
   /** Lets one clip grow out of the one before. loop: again and again; otherwise the page hears when it is over. */
   show(name: string, loop: boolean) {
-    if (this.fell && this.on?.name !== name && performance.now() - this.fell > REST) {
+    const same = this.want?.name === name;
+    this.want = { name, loop };
+    if (same) {
+      if (this.on) this.on.loop = loop;
+      return this.wait();
+    }
+    if (this.fell && performance.now() - this.fell > REST) {
       this.fell = 0;
       this.way = "half";
     }
-    if (this.on?.name === name) {
-      this.on.loop = loop;
-      if (this.on.video) this.on.video.loop = loop;
-      return;
-    }
-    if (!this.place && !this.lay(name)) this.on = { name, loop, frame: PHONE, video: null };
-    else void this.start(name, loop);
+    if (this.place) void this.start();
+    else this.lay();
   }
 
   /** Fetches a clip that will be needed soon. */
@@ -115,7 +124,8 @@ export class Film {
   end() {
     this.over.abort();
     this.turn += 1;
-    this.on?.video?.pause();
+    clearTimeout(this.clock!);
+    this.on?.pause();
     void this.ink.then((i) => i?.end());
     for (const f of this.files.values()) void f.then((u) => URL.revokeObjectURL(u), () => {});
     this.box.remove();
@@ -131,59 +141,69 @@ export class Film {
     const url = document.createElement("video").canPlayType('video/mp4; codecs="avc1.4D401E"') ? cut.mp4 : cut.webm;
     let f = this.files.get(url);
     if (!f) {
-      f = fetch(url).then(async (r) => {
+      if (performance.now() - this.missed < REST) return Promise.reject(new Error("A clip did not load a moment ago."));
+      f = fetch(url, { signal: AbortSignal.timeout(REST) }).then(async (r) => {
         if (!r.ok) throw new Error(`The clip did not load (${r.status}).`);
         return URL.createObjectURL(await r.blob());
       });
-      f.catch(() => this.files.delete(url));
+      f.catch(() => {
+        this.files.delete(url);
+        this.missed = performance.now();
+      });
       this.files.set(url, f);
     }
     return f;
   }
 
-  private async start(name: string, loop: boolean) {
+  private async start() {
     const turn = ++this.turn;
+    const { name } = this.want!;
     const before = this.on;
-    const { frame } = this.place!;
-    if (this.way === "still" || !before?.video) this.img.src = this.cut(name)[this.way === "still" ? "still" : "first"];
-    if (this.way === "still") {
-      this.on = { name, loop, frame, video: null };
-      return;
-    }
+    this.stands = false;
+    this.wait();
+    if (this.way === "still") return this.stand();
+    if (!before) this.img.src = this.cut(name).first;
     const video = document.createElement("video");
-    Object.assign(video, { muted: true, playsInline: true, loop, preload: "auto", disableRemotePlayback: true });
-    const next: Playing = { name, loop, frame, video };
-    if (!before) this.on = next;
+    Object.assign(video, { muted: true, playsInline: true, preload: "auto", disableRemotePlayback: true });
+    const over = () => {
+      if (turn !== this.turn) return;
+      if (!this.want!.loop) return this.ended(name);
+      video.currentTime = 0;
+      void video.play().catch(() => {});
+    };
     try {
       const [url, ink] = await Promise.all([this.file(name), this.ink]);
       if (turn !== this.turn) return;
       if (!ink) this.way = "plain";
+      video.loop = this.want!.loop;
       video.src = url;
       this.box.insertBefore(video, this.canvas);
-      video.addEventListener("ended", () => this.on === next && this.ended(name));
+      video.addEventListener("ended", over);
+      // The file is there and is no film.
+      video.addEventListener("error", () => turn === this.turn && this.stand());
       if (!document.hidden && !this.held) await video.play().catch(() => {});
       if (turn !== this.turn) return video.remove();
-      this.on = next;
-      this.roll(video, before?.video ?? null, ink);
+      this.on = video;
+      this.roll(video, before, ink, this.clips[name]!.until, over);
     } catch {
       // Without the clip the page is as useful as with it.
-      if (turn === this.turn) this.stop();
+      if (turn === this.turn) this.stand();
     }
   }
 
-  private roll(video: HTMLVideoElement, before: HTMLVideoElement | null, ink: Ink | null) {
+  private roll(video: HTMLVideoElement, before: HTMLVideoElement | null, ink: Ink | null, until: number | undefined, over: () => void) {
     let first = 0;
     let last = -1;
     let n = 0;
     const each = (now: number, at: number) => {
-      if (this.on?.video !== video || this.over.signal.aborted) return;
+      if (this.on !== video || this.over.signal.aborted) return;
       if (at !== last) {
         if (!first) {
           first = now;
           before?.pause();
           if (before) ink?.keep();
         }
-        const grown = before ? Math.min(1, (now - first + 1000 / RATE) / DISSOLVE) : 1;
+        const grown = before && !video.paused ? Math.min(1, (now - first + 1000 / RATE) / DISSOLVE) : 1;
         if (this.way !== "plain" && (!ink || ink.gone)) this.turnTo("plain");
         if (this.way === "ink" || (this.way === "half" && n++ % 2 === 0)) {
           ink!.draw(video, this.place!, grown);
@@ -192,15 +212,16 @@ export class Film {
         if (grown === 1) before?.remove();
         const step = Math.round((at - last) * RATE);
         const pace = last >= 0 && step > 0 && !document.hidden ? this.pace.saw(step) : null;
+        const ends = !!until && at >= until && last < until;
         last = at;
         if (pace === "slow") {
           if (this.way === "ink") this.turnTo("half");
           else return this.stop();
         } else if (pace === "fine" && this.way === "half") this.turnTo("ink", 40);
-        const { until } = this.clips[this.on.name]!;
-        if (until && at >= until) {
+        if (ends) {
           video.pause();
-          return this.ended(this.on.name);
+          over();
+          if (video.paused) return;
         }
       }
       ask();
@@ -218,43 +239,61 @@ export class Film {
     if (way === "plain") this.canvas.hidden = true;
   }
 
-  /** The picture that tells the most, in place of a clip that does not come or does not run. */
+  /** This computer is too slow. */
   private stop() {
     this.fell = performance.now();
     this.turnTo("still");
-    this.canvas.hidden = true;
-    if (!this.on) return;
-    this.box.querySelectorAll("video").forEach((v) => (v.pause(), v.remove()));
-    this.on.video = null;
-    this.img.src = this.cut(this.on.name).still;
+    this.stand();
+  }
+
+  /** The picture that tells the most, in place of a clip that does not come or does not run. What was there before it goes once it has loaded. */
+  private stand() {
+    this.turn += 1;
+    this.on = null;
+    const old = this.box.querySelectorAll("video");
+    old.forEach((v) => v.pause());
+    this.img.src = this.cut(this.want!.name).still;
+    const clear = () => {
+      old.forEach((v) => v.remove());
+      if (!this.on) this.canvas.hidden = true;
+    };
+    void this.img.decode().then(clear, clear);
+    this.stands = !calm();
+    this.wait();
+  }
+
+  /** The page hears when a clip that did not come would have been over. */
+  private wait() {
+    const { name, loop } = this.want!;
+    if (!this.stands || loop || document.hidden || this.held) {
+      clearTimeout(this.clock!);
+      this.clock = null;
+    } else this.clock ??= setTimeout(() => this.ended(name), (this.clips[name]!.until ?? LENGTH) * 1000);
   }
 
   private wake() {
-    const v = this.on?.video;
-    if (!v) return;
+    const v = this.on;
+    if (!v) return this.want ? this.wait() : undefined;
     if (document.hidden || this.held) v.pause();
     else if (v.paused && !v.ended) void v.play().catch(() => {});
   }
 
   /** Puts the picture into the window, now and whenever the window changes. */
-  private lay(name = this.on?.name): boolean {
+  private lay() {
     const { clientWidth: w, clientHeight: h } = this.host;
-    if (!w || !h || !name) return false;
+    if (!w || !h || !this.want) return;
+    const old = this.place?.frame;
     const dpr = devicePixelRatio || 1;
-    const f = (this.place = fit({ w, h, dpr, side: this.side }, this.clips[name]!.see));
+    const f = (this.place = fit({ w, h, dpr, side: this.side }, this.clips[this.want.name]!.see));
     const u = f.k / dpr;
     const px = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, `${v * u}px`]));
     Object.assign(this.box.style, px({ width: f.frame.w, height: f.frame.h, left: -f.x, top: -f.y }));
     Object.assign(this.canvas.style, px({ width: f.cols, height: f.rows, left: f.x, top: f.y }));
-    if (this.on && (!this.on.video || this.on.frame !== f.frame)) {
-      const { loop, video } = this.on;
-      // The other file of the same scene, or the first one of all.
-      video?.pause();
-      video?.remove();
-      this.on = null;
-      this.canvas.hidden = true;
-      void this.start(name, loop);
-    }
-    return true;
+    if (old === f.frame) return;
+    // The other file of the same scene, or the first one of all.
+    this.box.querySelectorAll("video").forEach((v) => (v.pause(), v.remove()));
+    this.on = null;
+    this.canvas.hidden = true;
+    void this.start();
   }
 }
