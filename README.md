@@ -4,7 +4,7 @@
 
 You pay people from a small wallet. Overcoat refills it out of a pool that many people share, [Privacy Pools v2](https://docs.privacypools.com) on BNB Chain. Whoever looks one step back finds the pool, not your savings. The notes that could still tie your two wallets together are locked with a key that never goes on the chain, so nobody can work it out from there later, with a quantum computer or without.
 
-[![The practice run in nine pictures](docs/img/hornbill.gif)](https://hornbill.onrender.com)
+[![A snowy street at night. Somebody in an overcoat pays at a kiosk, and a torch follows the footprints back to the house where the savings are. The second time it only finds a crowd in the same coats.](docs/img/overcoat.gif)](https://hornbill.onrender.com)
 
 **[Open the app](https://hornbill.onrender.com)** · [The problem, measured](docs/problem.md) · [How it works](docs/how-it-works.md) · [What stays private](docs/privacy.md) · [The seal](docs/seal.md) · [We attacked our own users](docs/attack.md)
 
