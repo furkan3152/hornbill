@@ -1,145 +1,146 @@
 # Hornbill
 
-**Anyone who knows your wallet address can see how much you own. Hornbill moves your savings through a shared pool into a separate vault that is not openly tied to your wallet.**
+**They see your pocket. Not your nest.**
 
-[![Hornbill in nine pictures: why, a wallet anyone can look up, the four steps, the deposit, the privacy check, the price, the vault, the way out, and what stays visible](docs/img/hornbill.gif)](https://hornbill.onrender.com/demo.mp4)
+You pay people from a small wallet. Hornbill refills it out of a pool that many people share, so whoever looks one step back finds the pool and not your savings. Built on Privacy Pools v2, on BNB Chain.
 
-**[Open the app](https://hornbill.onrender.com)** · **[Watch the film (1:44)](https://hornbill.onrender.com/demo.mp4)** · [How it works](docs/how-it-works.md) · [Threat model](docs/threat-model.md) · [Vault contract](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3)
+[![The practice run in nine pictures](docs/img/hornbill.gif)](https://hornbill.onrender.com)
+
+**[Open the app](https://hornbill.onrender.com)** · [How it works](docs/how-it-works.md) · [What stays private](docs/privacy.md) · [The problem, measured](docs/problem.md)
 
 BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
-> **Status, 22 December 2026: not open for money yet.** The vault contract is on BNB Chain mainnet. The full path has run only on a fork, a local copy of BNB Chain mainnet, with no real money. No mainnet deposit, no users and no audit so far.
+> **Status, 24 December 2026: in testing, no real money yet.** The whole path has run in a real browser on a copy of BNB Chain mainnet, with the real contracts and proofs. No mainnet deposit, no users and no audit so far.
 
-## Try it in one minute, without a wallet
+## Try it in two minutes, without a wallet
 
-1. [Open the app](https://hornbill.onrender.com) and press **See how it works**: five short pictures.
-2. Press **Look up a wallet**, then **Try one of Binance’s**. That is what a stranger sees of any wallet, yours too.
-3. Watch the [film](https://hornbill.onrender.com/demo.mp4) for the part that needs a wallet.
-4. Press **Details and risks** for what stays visible.
+1. [Open the app](https://hornbill.onrender.com) and press **Try it with play money**. You walk the whole way on the real screens. The people it counts are the ones who are really in the pool.
+2. Press **What do they see?** and paste any wallet on BNB Chain. The page looks one step back, as anybody can.
+3. **How it works** tells the story in five pictures. **Details and risks** says what Hornbill does not hide.
 
-The free server sleeps when nobody visits, so the first load can take a minute.
+The free server sleeps when nobody visits, so the first load can take half a minute.
 
 ## The problem
 
-Maya keeps savings in USDT. On Friday she splits a dinner bill and sends a friend 20 USDT. From that day the friend can open a block explorer and see her whole balance, and every time she adds to it. So can anyone that friend shows it to.
+Nobody carries their life savings to the market. With crypto, careful people copy that habit: a big wallet for savings, a small one to pay from. Then the small one runs empty and they refill it from the big one. That payment stays public for good. Whoever they pay can open the small wallet in a block explorer, look one step back and read the savings.
 
-A new wallet does not fix this: she has to fill it from the old one, and that payment is the link. Savings make it worse, because she tops up again and again.
+> "Why not pay from a wallet that has limited funds and keep the big wallet offline or something like that?" ([source](https://news.ycombinator.com/item?id=50829987))
+>
+> "How do you fund the small wallet? The big and small wallet appear correlated" ([source](https://news.ycombinator.com/item?id=50830112))
+>
+> Two people on Hacker News, 9 December 2026
 
-(Maya is an example, not a user.)
+On 23 and 24 December 2026 we drew 9,500 payments of 5 to 500 USDT on BNB Chain and looked who had last filled the wallet that paid:
+
+- **4 in 10** of these wallets had last been filled from another personal wallet, and more than half of those by the same one twice or more within a month.
+- Behind **1 in 13** stood a wallet with over $1,000 and at least ten times what the small one held. Most of these look like a business or a trader. Behind about **1 in 50** it looks like somebody's savings.
+
+Wallets that pay often come up more easily. [How we measured and what it does not show](docs/problem.md). `npm run measure` does it again.
 
 ## What Hornbill does
 
-| Step | What you do | What Privacy Pools v2 does | Code |
-| --- | --- | --- | --- |
-| **1. Put in** | Move USDT from your wallet into the pool | Yield deposit: USDT becomes ppUSDT the pool's own form of USDT, and earns Aave interest. The pool keeps 20% of it. `prepareYieldDeposit` | [`flows.ts`](src/core/flows.ts) |
-| **2. Wait** | Nothing. It often takes an hour, 7 days at most | 0xbow screens the deposit; the SDK finds your deposit again and reads its status. `discoverNotes`, `yieldFor().earned` | [`pool.ts`](src/core/pool.ts) |
-| **3. Buy** | Pick T-bill tokens, gold, Bitcoin or BNB | One relayed transaction leaves the pool, swaps and delivers to your vault. Your wallet signs nothing. `relayWithdrawAndSwap` | [`spend.ts`](src/core/spend.ts) |
-| **4. Take out** | Sell or send from the vault, to any address | Not used: this is Hornbill's own [contract](contracts/src/Nest.sol) | [`exit.ts`](src/core/exit.ts) |
+| Step | You | Hornbill, with the Privacy Pools v2 SDK |
+| --- | --- | --- |
+| **1. Twelve words** | Write them on paper | Makes a **refill wallet** in your browser. No wallet to connect, no prompts |
+| **2. Your small wallet** | Paste its address | Stops if it ever had a payment with your big wallet: that link stays for good, and refilling in private would change nothing |
+| **3. Fill it** | Send USDT and a little BNB from any wallet app | `registerKeystore`, `prepareYieldDeposit`. Then 0xbow screens the money, often within an hour |
+| **4. Wait a few days** | Nothing | Counts how many other people came in after you and could have sent this refill, and how many of them with a sum as small as yours. `discoverNotes` |
+| **5. Refill** | Press once | The pool's relayer pays a round sum to the small wallet, with some BNB if it has none. `prepareYieldWithdrawRelay` |
+| **6. Take it home** | Press once | In private like a refill, or in public if the pool or its relayer is down. `prepareRageQuit` |
 
-Two more ways out of the pool: a private payout in USDT (`prepareYieldWithdrawRelay`), and taking a deposit back in public if it is refused or a service is down (`prepareRageQuit`). You can also spread buys over weeks with a [plan](docs/how-it-works.md#buying-plans).
+[How it works, with links into the code](docs/how-it-works.md)
 
-![The app after a private purchase, on the fork](docs/img/vault.png)
+## Why not something else?
 
-## Why it needs Privacy Pools
+| Way to refill | Hides your savings from people you pay | What it costs |
+| --- | --- | --- |
+| From the big wallet | No | The link stays for good |
+| From an exchange | Yes | Fast and cheap, but a company knows you and every refill. If that is fine with you, do this |
+| [OneKey's Private Send](https://help.onekey.so/en/articles/15388307-private-send) | Yes | A partner company moves the money, knows both wallets and takes a fee |
+| [RAILGUN](https://docs.railgun.org/wiki/learn/railgun-deductions) | Yes, with far more USDT in its pool | 0.25% in and 0.25% out, and one more kind of wallet to learn |
+| A second account in 0xbow's own app | Yes, the same pool | You look for old links, choose the day and judge the crowd yourself |
+| **Hornbill** | Yes, from whoever looks one step back. Not from somebody who studies the whole pool, as long as it is this small | About 0.05 USDT a refill, days of waiting, new software |
 
-| Instead of it | What goes wrong |
-| --- | --- |
-| A new wallet | Something has to fill it, and that payment points back to you |
-| A mixer | Your money sits with stolen money, which token issuers can block |
-| An exchange | It holds your money and knows your name and every amount |
-
-Privacy Pools screens deposits, leaves the keys with you and pays interest while you wait. Waiting is what makes the crowd bigger. Without the pool, Hornbill would be an ordinary public wallet.
-
-**Why a separate vault?** The pool cannot hold T-bill tokens, gold or Bitcoin. The vault can, and it opens only with its own key, which has nothing to do with your wallet.
+The pool, the screening, the relayer and paying any address are 0xbow's work. New here is what happens around them: nothing to connect, a stop at old links, one honest count over all refills of a wallet, and a page that asks one party about your big wallet and another about your small one ([with two exceptions](docs/privacy.md#who-hears-what)).
 
 ## What stays private, and what does not
 
 | | Everyone can see | The chain does not show |
 | --- | --- | --- |
-| **Put in** | your wallet, the amount, the time | what you do with it next |
-| **Buy** | that someone in the pool bought, what, how much, and the vault's address | that it was you |
-| **Hold** | what the vault holds, and that it all belongs to one person | whose it is |
-| **Take out** | the vault, the amount, the destination | your first wallet, unless you send it there |
+| **Fill** | Your big wallet paid the refill wallet, and what that put into the pool | What becomes of it |
+| **Refill** | The pool paid your small wallet, how much and when | Whose money it was |
 
-What can still give you away, and what we do about it:
+What can still give you away:
 
-- **A small crowd.** 53 wallets had put in USDT by 22 December 2026. Amount and time can point to you. Before each purchase the app counts, from public data, how many others could have made it, and says "Weak" when it is few.
-- **Unusual amounts.** Deposits come in four fixed sizes. That helps only once several people use the same one, so the first Hornbill users stand out.
-- **The services.** 0xbow and our server could match your IP address across steps. The node behind our server sees what you look up, without your IP address. None of them gets your keys. Running the app yourself removes our server, not 0xbow.
-- **The maths behind the proofs.** The Ethereum Foundation [said in December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that BN254, the curve the pool's proofs use, should be treated as insecure. A break could let someone take money that is in the pool. [0xbow says](https://0xbow.io/blog/pqai-update-for-privacy-pools) past proofs would not be revealed, and is adding a second verifier. The vault does not use BN254: its lock is a hash-based signature.
+- **A small pool.** 53 wallets had put USDT into it by 23 December 2026, and about one new person a day comes in. So we [attacked our own made-up users](docs/attack.md). An hour after the deposit, the first guess by time is right in 97% of the cases, after a week in none. That is why the page counts first and tells you to wait.
+- **Your small sum.** Waiting does not help against somebody who suspects the smallest deposits first: that guess is right in 7 of 10 cases, because few people put in so little.
+- **Your new wallet.** The refill wallet has made three transactions and nothing else. None of the pool's 53 wallets looked like that on 24 December 2026, so somebody who looks them all up can pick yours out. Against this and against the small sum only one thing helps: more people like you.
+- **Repeating it.** All refills of one small wallet belong together for everybody. After two or three, take a new one.
+- **0xbow.** It checks the deposit and runs the only relayer, and it sees your IP address both times.
+- **The maths behind the pool.** The Ethereum Foundation [said on 6 December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that the curve under the pool's proofs should be treated as insecure. A break could let somebody take pooled money. So Hornbill takes at most 250 USDT.
 
-Everyone who could try, and what each one learns: [threat model](docs/threat-model.md).
+[Everything we know that can go wrong](docs/privacy.md), who hears what, and when not to use it. `npm run attack` repeats the attack on the public record of today.
 
 ## What works today
 
 | Part | State |
 | --- | --- |
-| Front page, wallet lookup, public pool data | live |
-| Vault contract | on mainnet, source [verified](https://repo.sourcify.dev/56/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3), not yet used with real money |
-| Deposit, private purchase, private payout, public way back | tested on a mainnet fork |
-| Sale, swap and withdrawal from the vault | tested on a mainnet fork |
-| Buying plans | tested on a fork; none has run for real weeks |
-| Real users, audit | none |
+| Front page, practice run, one step back | On the [site](https://hornbill.onrender.com) |
+| Filling, refills, both ways home, opening on another device | Tested in a browser on a copy of BNB Chain mainnet |
+| Getting money out [without Hornbill](docs/recovery.md) | Tested on the same copy |
+| Real money, real users, audit | None yet |
 
-On the fork the pool contracts, proofs and price quotes are the real ones. Two things are simulated: the pool's approval of a new deposit, and the relayer's own transaction. In the recorded run, buying 25 USDT of the T-bill token cost at most 1.1% and selling it at most 1.7%, all fees included.
-
-## For the judges
-
-| Criterion | Where to look |
-| --- | --- |
-| Real-world usefulness, 30% | [The problem](#the-problem); **Look up a wallet** in the app |
-| Use of v2 features, 25% | [What Hornbill does](#what-hornbill-does): yield deposit, screening status, interest, withdraw-and-swap, private payout, ragequit |
-| User experience, 20% | Everything fits on one screen, and the next step is lit. After the deposit, buying and paying out need no wallet transaction and no BNB. Coming back later takes one free signature |
-| Privacy design, 15% | [What stays private](#what-stays-private-and-what-does-not); the checks in [`checks.ts`](src/core/checks.ts); [threat model](docs/threat-model.md) |
-| Technical execution, 10% | [`contracts`](contracts), [`test`](test), [test runs](https://github.com/furkan3152/hornbill/actions), and how [money is guarded](docs/how-it-works.md#how-your-money-is-guarded) |
+On the copy, the pool's contracts, the proofs and the relayer's signed terms are the real ones. Played are the money, 0xbow's approval of the new deposit and the relayer's own transaction.
 
 ## Contracts on BNB Chain
 
+Hornbill needs no contract of its own. These are 0xbow's, as named by its [SDK](https://docs.privacypools.com) and fixed in [config.ts](src/core/config.ts):
+
 | Contract | Address |
 | --- | --- |
-| Vault factory, `NestFactory` | [`0xbCa5414F5A69efbdaf46482a6425105420fDDBd3`](https://bscscan.com/address/0xbCa5414F5A69efbdaf46482a6425105420fDDBd3) |
-| Vault code, `Nest` | [`0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a`](https://bscscan.com/address/0x89ca4c7e4cA8eCfD9b2fE5E3f27E6B82ba0CA86a) |
+| Pool vault | [`0x0Eb42804BF897662aF851370eaeAdcDBEC1b97ed`](https://bscscan.com/address/0x0Eb42804BF897662aF851370eaeAdcDBEC1b97ed) |
+| Entrypoint | [`0xca1e072236D231130059eeA6Bfceb7F4e9a1F0C3`](https://bscscan.com/address/0xca1e072236D231130059eeA6Bfceb7F4e9a1F0C3) |
+| Router for deposits and payouts | [`0x9929Ad2Edc2E0B5D59C3f5b2910812D0c8b84E16`](https://bscscan.com/address/0x9929Ad2Edc2E0B5D59C3f5b2910812D0c8b84E16) |
+| Keystore | [`0x6E463391c79b7e1A88eF26E0B023f9A6C9938a71`](https://bscscan.com/address/0x6E463391c79b7e1A88eF26E0B023f9A6C9938a71) |
+| ppUSDT, the pool's form of USDT | [`0x6C17bE9c864254CA4b2d36223f31AdE94B4d64c2`](https://bscscan.com/address/0x6C17bE9c864254CA4b2d36223f31AdE94B4d64c2) |
 
-Neither has an owner or an upgrade path.
+An earlier version of Hornbill moved savings into a vault with a hash-based lock. It is kept on the [`vault`](https://github.com/furkan3152/hornbill/tree/vault) branch and is not part of this entry.
 
 ## Run it
 
-Needs Node.js 22.18 or newer. The proof files are 118 MB.
+Needs Node.js 22.18 or newer.
 
 ```sh
 npm ci
-npm run circuits   # downloads the Privacy Pools proof files and checks their SHA-256
+npm run circuits   # the pool's proof files, 118 MB, checked against their SHA-256
 npm run dev        # http://localhost:5173
 ```
 
-The front page works as is. Opening an account needs a BNB Chain RPC that answers log queries: copy `.env.example` to `.env` and set `BSC_RPC_URL` for `npm run dev`. The fork tests need no key.
-
-`npm run build && npm start` runs the production server ([`server/index.ts`](server/index.ts)); [`render.yaml`](render.yaml) describes the same for Render. It does not read `.env`: set `BSC_RPC_URL` in its environment, and `COURIER_KEY`, a key with a little BNB, if it should send vault orders.
+The front page and the practice run work as they are. For the rest, copy `.env.example` to `.env` and set `BSC_RPC_URL` to an Alchemy endpoint for BNB Chain. `npm run build && npm start` runs the production server, and [`render.yaml`](render.yaml) describes it for Render.
 
 ## Check it
 
 ```sh
-npm test               # vault contract on a local chain, keys, plans, privacy checks, server
-npm run test:contracts # LMS against the RFC 8554 vector, HSS, fuzzing
-npm run test:fork      # deposits, purchases, private payout and attacks on a BNB Chain mainnet fork
-npm run test:browser   # the whole path clicked through in Chromium (first: npx playwright install chromium)
+npm test              # words, counting, limits, who is asked what, the server
+npm run test:fork     # deposits, refills, a lying relayer and the ways out, on a copy of BNB Chain mainnet
+npm run test:browser  # the whole path in Chromium (first: npx playwright install chromium)
+npm run attack        # guesses who is behind a refill, with made-up users in the pool's real record (ten minutes)
+npm run measure       # looks one step back from random paying wallets
+npm run recover       # gets money out with the 12 words alone
 ```
-
-The fork tests simulate what a fork cannot have: the pool's approval of a new deposit, and the relayer's transaction, which is sent by impersonating it. Old log queries are answered from the pool's public index, swap routes that cannot run on a fork are left out, and the vault factory is a fresh copy. Contracts, proofs, relayer quotes and the other routes are the real ones. The T-bill route needs Ondo's market to be open, normally Sunday evening to Friday evening, New York time.
 
 ## Folders
 
 | Folder | What is in it |
 | --- | --- |
-| [`src/core`](src/core) | pool, purchases, privacy checks, vault keys, plans; no interface code |
-| [`src/ui`](src/ui), [`src/scene`](src/scene) | the screens and the forest |
-| [`contracts`](contracts) | the vault and its tests |
-| [`server`](server) | serves the page, reads the chain, and sends signed vault orders |
-| [`test`](test) | unit, local-chain, fork and browser tests |
-| [`docs`](docs) | how it works, threat model |
+| [`src/core`](src/core) | The refill wallet, the pool, the count, the guards. No interface code |
+| [`src/ui`](src/ui), [`src/scene`](src/scene) | The screens and the forest |
+| [`server`](server) | Serves the page and answers questions about the small wallet. It keeps nothing |
+| [`scripts`](scripts) | Attack, measurement, recovery |
+| [`test`](test), [`docs`](docs) | Tests and explanations |
 
 ## Built on
 
-[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, LI.FI for routes, OpenZeppelin `Clones`, viem, noble. The LMS signer, its test vectors and the digits of the pixel font come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire); everything else was built for this hackathon. Letters are [Figtree](https://github.com/erikdkennedy/figtree) and [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (SIL OFL 1.1).
+[Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, viem, scure-bip39, React. The digits of the pixel font come from my earlier project [Bondfire](https://github.com/furkan3152/bondfire). Letters are [Figtree](https://github.com/erikdkennedy/figtree) and [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (SIL OFL 1.1).
 
 MIT licensed.
