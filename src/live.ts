@@ -1,18 +1,11 @@
 /** The refill wallet with real money. It brings the proving code, so the page loads it only when somebody asks for it. */
-import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
+import { circuitsAt } from "./core/circuits.ts";
 import { PUBLIC_NODES } from "./core/config.ts";
 import { type Keeper, createKeeper } from "./core/keeper.ts";
 import { connect } from "./core/tools.ts";
 import * as store from "./store.ts";
 
-const manifest = DEFAULT_CIRCUIT_MANIFEST as Record<string, Record<string, string>>;
-/** The file's own hash stands in its address, so the browser may keep it for good and does not have to ask again. */
-const circuit = (file: string, hash: string) => async (name: string) => {
-  const res = await fetch(`/circuits/${name}/${file}?v=${manifest[name]![hash]}`);
-  if (!res.ok) throw new Error("A proof file did not load. Check your connection and try again.");
-  return new Uint8Array(await res.arrayBuffer());
-};
-const circuits = { getWasm: circuit("wasm", "wasmSha256"), getProvingKey: circuit("zkey", "provingKeySha256"), getVerificationKey: circuit("vkey.json", "verificationKeySha256") };
+const circuits = circuitsAt("/circuits");
 /** Four to fifteen seconds between two transactions, as somebody takes who presses the buttons by hand. */
 const pause = () => new Promise<void>((r) => setTimeout(r, 4_000 + Math.random() * 11_000));
 

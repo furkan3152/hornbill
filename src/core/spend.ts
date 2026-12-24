@@ -47,6 +47,8 @@ const RATE_MOST = (10n ** 18n * 125n) / 100n;
 /** Making the proof takes a few seconds, on a slow phone up to half a minute. */
 const PROOF_MS = 30_000;
 const ROUNDS = 3;
+/** The pool's word for a proof that was made with an older list of approved deposits. It takes only the newest one, and 0xbow writes a new one whenever it approves something. */
+const OUTDATED = /InvalidASPRoot|0xbc158616/i;
 /** Terms older than this are not used, whatever lifetime the relayer gives them. */
 const TERMS_MS = 120_000;
 const CLOCK_MS = 60_000;
@@ -154,14 +156,17 @@ const madeBy = (p: { proof: { publicSignals: readonly string[] }; inputNullifier
 /**
  * Pays from the pool. Throws only while nothing has been handed over. After that
  * it is "done" when the chain shows it, or "open". `repeats` is an open attempt
- * that this one tries again, with the same note.
+ * that this one tries again, with the same note. A payment that the pool turns
+ * down is tried again here in the same way: of two that spend one note, at most
+ * one can go through, whatever became of the first.
  */
 export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
-  const { session, client, relayer, to, usdt, gas, home, save, onStage, repeats } = o;
+  const { session, client, relayer, to, usdt, gas, home, save, onStage } = o;
+  let { repeats } = o;
   assertReceiver(to);
   if (repeats && (!same(repeats.to, to) || BigInt(repeats.usdt) !== usdt)) throw new Error("Your last payment is still open, and this is not the same one. Nothing was sent.");
   await assertClock(client);
-  for (let round = 1; ; round++) {
+  rounds: for (let round = 1; ; round++) {
     onStage?.("quote");
     const { signed, shares, expires } = await askTerms(o);
     await refresh(session);
@@ -204,6 +209,10 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
         if (round < ROUNDS) continue;
         throw new Error(expires - started >= PROOF_MS ? `This device needs longer for the proof than the relayer waits, so nothing was sent. ${STAYS} Try again, or use a faster device.` : `The relayer's offer ran out before the proof was ready, so nothing was sent. ${STAYS} Check that your device's clock is right, then try again.`, { cause: e });
       }
+      if (round < ROUNDS && OUTDATED.test(e instanceof Error ? e.message : "")) {
+        repeats = attempt;
+        continue;
+      }
     }
     if (txHash && /^0x[0-9a-fA-F]{64}$/.test(txHash)) attempt = { ...attempt, txHash: txHash as Hex };
     save(attempt);
@@ -211,9 +220,14 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
     for (let i = 0; i < LOOKS; i++) {
       if (i > 0) await new Promise((r) => setTimeout(r, LOOK_EVERY));
       const found = await look(session, client, attempt).catch(() => null);
-      if (found?.state !== "done") continue;
-      save(null);
-      return found;
+      if (found?.state === "done") {
+        save(null);
+        return found;
+      }
+      if (round < ROUNDS && found?.state === "unspent" && attempt.txHash && (await client.getTransactionReceipt({ hash: attempt.txHash }).catch(() => null))?.status === "reverted") {
+        repeats = attempt;
+        continue rounds;
+      }
     }
     return { state: "open", attempt };
   }

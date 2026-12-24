@@ -199,6 +199,39 @@ describe("when something goes wrong on the way", () => {
     // The first try may still land, and that would be this one landing too.
     expect(saved.at(-1)!.outputs).toEqual([MADE, MADE]);
   });
+  describe("is proven once more, with the same note, when the pool's list of approved deposits has changed under it", () => {
+    /** The pool takes the second proof. By then a smaller note is there, which would do as well. */
+    function twice() {
+      let proofs = 0;
+      const all = account({ spend: (n) => (++proofs === 2 ? (n.status = "SPENT") : all.notes.push({ ...all.note, commitment: toHex(8, { size: 32 }), value: String(e(30)) })) });
+      return { ...all, proofs: () => proofs };
+    }
+    const check = async ({ session, spies }: ReturnType<typeof twice>, client: PoolReader) => {
+      expect(await pay(session, client)).toEqual({ state: "done", txHash: TX, received: e(20) });
+      expect(spies.prepareYieldWithdrawRelay.mock.calls.map(([x]) => x.inputCommitments)).toEqual([[NOTE], [NOTE]]);
+      // Whichever of the two lands, it is known again.
+      expect(saved.findLast((a) => a?.outputs)!.outputs).toEqual([MADE, MADE]);
+      expect(saved.at(-1)).toBeNull();
+    };
+    it("the relayer turns it down", async () => {
+      const it = twice();
+      relay = async () => (it.proofs() > 1 ? Response.json({ txHash: TX }) : Response.json({ message: 'PoolVault transact failed: The contract function "transact" reverted (PoolVault_InvalidASPRoot).', error: "Bad Request", statusCode: 400 }, { status: 400 }));
+      await check(it, chain({ receipt: () => receipt(e(20)) }));
+    });
+    it("the pool itself turns it down", async () => {
+      const it = twice();
+      const first = toHex(98, { size: 32 });
+      relay = async () => Response.json({ txHash: it.proofs() > 1 ? TX : first });
+      await check(it, chain({ receipt: (hash) => (hash === first ? { status: "reverted", logs: [] } : receipt(e(20))) }));
+    });
+    it("but not for ever", async () => {
+      const { session, spies } = account();
+      relay = async () => new Response("reverted with 0xbc158616", { status: 400 });
+      expect((await pay(session)).state).toBe("open");
+      expect(spies.prepareYieldWithdrawRelay).toHaveBeenCalledTimes(3);
+      expect(saved.at(-1)!.outputs).toEqual([MADE, MADE, MADE]);
+    });
+  });
   it("an error before the hand-over leaves nothing open, but keeps an older open try", async () => {
     const { session } = account({ prove: () => { throw new Error("out of memory"); } });
     await expect(pay(session)).rejects.toThrow("out of memory");

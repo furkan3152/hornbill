@@ -55,6 +55,16 @@ it("refuses a relayer that takes 20 shares for itself, whether it hides that or 
   expect([await small.got(), left(), k.view().open]).toEqual(["0.000", before, null]);
 }, 60_000);
 
+it("proves a payment once more when the pool gets a new list of approved deposits meanwhile", async () => {
+  for (const when of ["before it looks", "before it sends"] as const) {
+    const small = wallet();
+    k.use(small.address);
+    w.fork.newList = when;
+    expect(await k.refill(10), k.view().trouble ?? "").toBe(true);
+    expect([w.fork.newList, k.view().open, await small.got()]).toEqual([null, null, "10.000"]);
+  }
+}, 120_000);
+
 it("a lost answer from the relayer pays exactly once", async () => {
   const small = wallet();
   k.use(small.address);
