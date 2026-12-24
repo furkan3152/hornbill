@@ -94,7 +94,7 @@ export function App() {
     <Net>
       <Stage scene={scene} next="covered" onEnded={ended}>
         {open === "story" ? (
-          <Story page={page} onPage={setPage} onTry={practise} onClose={close("story")} />
+          <Story page={page} onPage={setPage} onBreak={toBreak} onTry={practise} onClose={close("story")} />
         ) : open === "break" ? (
           <Break onTry={practise} onClose={close("Limits")} />
         ) : open === "guide" ? (

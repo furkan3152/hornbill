@@ -6,9 +6,11 @@ You pay people from a small wallet. Overcoat refills it out of a pool that many 
 
 **Why not from an exchange, or straight from the pool?** An exchange knows your name and every refill, and the pool pays out even when anybody can tell that it was you. Overcoat waits until they cannot tell at a glance.
 
+**And in ten years?** The chain keeps the pool's encrypted notes for good, and a quantum computer may open the usual ones one day. Overcoat keeps the key to yours off the chain. [What that does, and what it does not](#and-years-later)
+
 [![A snowy street at night. Somebody in an overcoat pays at a kiosk, and a torch follows the footprints back to the house where the savings are. The second time it only finds a crowd in the same coats.](docs/img/overcoat.gif)](https://hornbill.onrender.com)
 
-**[Open the app](https://hornbill.onrender.com)** · [The problem, measured](docs/problem.md) · [How it works](docs/how-it-works.md) · [What stays private](docs/privacy.md) · [We attacked our own users](docs/attack.md)
+**[Open the app](https://hornbill.onrender.com)** · [The problem, measured](docs/problem.md) · [How it works](docs/how-it-works.md) · [What stays private](docs/privacy.md) · [We attacked our own users](docs/attack.md) · [The seal](docs/seal.md)
 
 BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
