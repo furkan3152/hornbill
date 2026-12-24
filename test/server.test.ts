@@ -1,9 +1,11 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 import type { Plugin } from "vite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -223,6 +225,18 @@ describe("the RPC endpoint", () => {
     vi.stubEnv("BSC_RPC_URL", "http://127.0.0.1:1/v2/secret-node-key");
     expect(await (await post(rpc, call("eth_blockNumber"))).text()).not.toContain("secret");
   });
+});
+
+it("is started with what .env says, if there is one, and what is set already wins", async () => {
+  const root = await mkdtemp(join(tmpdir(), "start-test-"));
+  await mkdir(join(root, "server"));
+  await writeFile(join(root, "server/index.ts"), "console.log(String(process.env.BSC_RPC_URL));");
+  const [tsx, ...how] = (JSON.parse(await readFile("package.json", "utf8")) as { scripts: Record<string, string> }).scripts.start!.split(" ");
+  expect(tsx).toBe("tsx");
+  const start = async (set?: string) => (await promisify(execFile)(process.execPath, [join(process.cwd(), "node_modules/tsx/dist/cli.mjs"), ...how], { cwd: root, env: { PATH: process.env.PATH, ...(set !== undefined && { BSC_RPC_URL: set }) } })).stdout.trim();
+  expect(await start()).toBe("undefined");
+  await writeFile(join(root, ".env"), "# A comment\nBSC_RPC_URL=http://from.the.file/v2/key\n");
+  expect([await start(), await start("http://set.already/")]).toEqual(["http://from.the.file/v2/key", "http://set.already/"]);
 });
 
 describe("the web server", () => {
