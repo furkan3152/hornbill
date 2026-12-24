@@ -27,8 +27,8 @@ function Trail({ title, from, back }: { title?: string; from: Card; back: Card }
   );
 }
 
-/** The middle one of the large wallets that stood behind a small one when we measured, on 23 December 2026. */
-const RICHER = "$8,155 and 803 transactions, all there to read";
+/** Made up. */
+const RICHER = "$8,000 and every payment it ever made, there to read";
 const pool = (more: string) => ({ who: "Privacy Pools", kind: "shut" as const, lines: [more] });
 
 function behind(f: Filled): Card {
@@ -95,7 +95,6 @@ export function SeeMine({ v, play, onBreak, onClose }: Place & { onBreak: () => 
   const small = { who: "Your small wallet", lines: [last ? `Got ${cents(last.usdt)} USDT ${when(last.time)}` : "Got 20 USDT"] };
   return (
     <Sheet title="What do they see?" onClose={onClose}>
-      <p>{seen}</p>
       <Trail title="Refilled from your big wallet" from={small} back={{ who: "Your big wallet", kind: "open", lines: [`For example ${RICHER}`] }} />
       {!last && <p className="notice">After your first refill, what they find then stands here too.</p>}
       {last && play && <Trail title={`Refilled by ${NAME}`} from={small} back={pool("The chain does not say whose money it was")} />}

@@ -89,4 +89,7 @@ export const PLAY = {
   small: "0x2222222222222222222222222222222222222222",
   old: "0x3333333333333333333333333333333333333333",
   big: "0x4444444444444444444444444444444444444444",
+  home: "0x5555555555555555555555555555555555555555",
 } as const satisfies Record<string, Address>;
+/** A small wallet has its refills, then the next one takes its place. */
+export const playSmall = (n: number): Address => (n ? `0x${n.toString(16).padStart(40, "2")}` : PLAY.small);

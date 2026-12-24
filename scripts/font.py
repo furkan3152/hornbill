@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 UNIT = 64
 NOTE = "Drawn pixel by pixel from a typeface by The Alfa Slab One Project Authors, Copyright 2016 (http://www.jmsole.cl | info@jmsole.cl)"
 LETTERS = "".join(map(chr, range(32, 127))) + "’‘“”–—…·×©é€→"
-FIGURES = "0123456789$,.%+-– Nofinel"
+FIGURES = "0123456789$,.%+-– Nofinel" + "bdhrsty"
 OUT = Path(__file__).parent.parent / "src" / "fonts"
 
 

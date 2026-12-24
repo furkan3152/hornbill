@@ -40,7 +40,7 @@ export function Break({ next, onTry, onClose }: { /** Where the last button lead
           <tr><th scope="row">Cross those out, then guess</th><td>–</td><td>1 in {got.left}</td></tr>
         </tbody>
       </table>
-      <p className="notice">{one ? "Only one is left over, so they know it is you. The seal needs company." : "So the seal hides you among the sealed ones only. The more people use it, the better."}</p>
+      <p className="notice">{one ? "Only one is left over, so they know it is you. The seal needs company." : "So the seal hides you among the sealed ones only. Alone it hides nothing. The more people use it, the better."}</p>
       <p className="hint">Made-up accounts, opened in your browser with the pool’s own tools. The seal hides who refilled whom. It does not protect the money itself. <a href={doc("seal")} target="_blank" rel="noreferrer">How it works</a></p>
       <div className="row"><button className="plain" onClick={() => setGot(null)}>Again</button><button className="go" onClick={onTry}>{next}</button></div>
     </Panel>

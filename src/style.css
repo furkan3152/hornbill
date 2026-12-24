@@ -132,10 +132,12 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
 .pages > * { grid-area: 1 / 1; visibility: hidden; }
 .pages > .on { visibility: visible; }
 .pages .hint { font-size: 0.9rem; }
-/* A small laptop: everything a little closer, and no line that only sets the mood. */
+/* A small laptop: everything a little closer. */
 @media (max-height: 720px) and (min-width: 761px) {
   .in { --under: calc(var(--p) * 3); margin-top: calc(var(--p) * 21); gap: calc(var(--p) * 4); padding-top: calc(var(--p) * 2); }
-  .front .lead { display: none; }
+  .front .ways { grid-template-columns: repeat(3, 1fr); gap: calc(var(--p) * 3); }
+  .front .ways > .patch:first-child { grid-column: auto; }
+  .front .ways > .patch { flex-direction: column; justify-content: center; gap: calc(var(--p) * 2); padding: calc(var(--p) * 4); font-size: 0.88rem; line-height: 1.15; text-align: center; }
 }
 /* A phone on its side. */
 @media (max-height: 600px) and (min-width: 761px) {
@@ -211,6 +213,10 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .line.bad { background: #efd2c6; color: #84160f; }
 .line .link { color: inherit; margin-left: 0.4rem; font-weight: 700; }
 .total { display: grid; gap: calc(var(--p) * 1); }
+.total.fine .figure { color: var(--good); }
+.path { list-style: none; display: flex; justify-content: space-between; gap: calc(var(--p) * 3); font-weight: 700; font-size: 0.9rem; }
+.path li { flex: 1 0 auto; display: grid; place-items: center; position: relative; min-height: calc(var(--p) * 15); padding-inline: calc(var(--p) * 3) calc(var(--p) * 7); background: var(--dim); clip-path: polygon(0 0, calc(100% - var(--p) * 5) 0, 100% 50%, calc(100% - var(--p) * 5) 100%, 0 100%); }
+.path .new { background: var(--red); color: var(--cream); }
 .ribbon { position: absolute; left: calc(44px + var(--p) * 6); bottom: calc(var(--p) * 9); padding: calc(var(--p) * 2) calc(var(--p) * 5); background: var(--paper); font-weight: 700; font-size: 0.9rem; }
 .trail { display: grid; gap: calc(var(--p) * 3); }
 .trail ol { list-style: none; display: grid; gap: calc(var(--p) * 3); }
@@ -245,7 +251,6 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
   .ways:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; }
   .top { inset: 0 auto auto 0; display: none; }
   .sky { display: block; }
-  .front h1 + .lead { display: none; }
   .ways { grid-template-columns: repeat(3, 1fr); gap: calc(var(--p) * 4); }
   .ways:not(:has(> :nth-child(4))) > :first-child { grid-column: auto; }
   .ways .patch, .ways .patch:not(.red) { flex-direction: column; justify-content: center; gap: calc(var(--p) * 3); padding: calc(var(--p) * 5) calc(var(--p) * 4); font-size: 0.88rem; text-align: center; }

@@ -143,18 +143,22 @@ try {
   await title("Stop. This one is tied to you");
   await press("Use a new account");
   await press("Send 500 play USDT");
-  await page.getByRole("checkbox").check();
   await press("Go on with 500 USDT");
-  await sees(/^Too high up\./, 30_000);
-  await press("Skip 5 days");
-  await sees(/^Far enough down\./, 30_000);
+  await title("Too early", 30_000);
+  await press("Skip a week");
+  await title("Good to go", 30_000);
   await press("Refill 20 USDT");
+  await title("It is in your pocket", 30_000);
   await page.locator(".places", { hasText: "In your pocket20.00 USDT" }).waitFor({ timeout: 30_000 });
   await press("What do they see?");
   await sees("Refilled by Overcoat");
   await shot("practice-end");
-  await page.keyboard.press("Escape");
-  await press("Close");
+  // The back button of a phone closes one thing after the other and stays on the page.
+  await page.goBack();
+  await title("It is in your pocket");
+  await page.goBack();
+  await title("They see your pocket. Not your savings.");
+  check(page.url() === new URL(SITE).href, `the back button led to ${page.url()}`);
   check(loaded.some((p) => p.includes("/play.worker")) && !loaded.some((p) => /circuits|real/.test(p)), `play money loaded something else: ${loaded}`);
   log("practice run done");
 
@@ -175,7 +179,7 @@ try {
     }
     await page.locator(".answers button").filter({ hasText: new RegExp(`^${right}$`) }).first().click();
   }
-  await title("Whose pocket is it?");
+  await title("Which wallet do you pay from?");
   // Whoever has nothing in it yet gets to the words as well, to read them again or to make room for another wallet.
   await press("My 12 words");
   await press("Show my 12 words");
@@ -227,11 +231,11 @@ try {
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);
   await look(page);
-  await sees(/^Too high up/, 60_000);
-  await shot("too-high");
+  await sees(/^You would be easy to pick out/, 60_000);
+  await shot("too-early");
   await press("Refill 20 USDT");
-  await title("You are too high on the list");
-  await shot("too-high-asks");
+  await title("You would be easy to pick out");
+  await shot("too-early-asks");
   const paying = await screen(page);
   await press("Refill anyway");
   await page.waitForTimeout(6_000);

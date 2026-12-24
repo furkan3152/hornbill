@@ -4,7 +4,7 @@ import type { SceneName } from "../film/clips.ts";
 import { NAME } from "../name.ts";
 import { newPractice, openKeeper, player } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
-import { Front, TALES, type Tale, type Way } from "./Front.tsx";
+import { Front, type Tale, type Way } from "./Front.tsx";
 import { Guide } from "./Guide.tsx";
 import type { Journey, Trip } from "./Journey.tsx";
 import { See } from "./See.tsx";
@@ -28,7 +28,7 @@ export function App() {
   const [open, setOpen] = useState<"see" | "story" | "break" | "guide" | null>(null);
   const [page, setPage] = useState(0);
   const [leaf, setLeaf] = useState<SceneName>("idle");
-  /** The front page tells its three stories one after the other, until somebody picks one. */
+  /** The front page shows how it goes the usual way, and then how it goes here. The rest is for whoever asks. */
   const [tale, setTale] = useState<Tale>("usual");
   const [picked, setPicked] = useState(false);
   const [going, setGoing] = useState<(Trip & { On: typeof Journey }) | null>(null);
@@ -42,11 +42,11 @@ export function App() {
     if (open === "guide") return { name: leaf, loop: true };
     if (open === "story") return { name: PAGES[page]!.scene, loop: true };
     if (open === "break") return { name: "later", loop: true };
-    return going ? own : { name: tale, loop: picked };
+    // Twice, so that there is time to read.
+    return going ? own : { name: tale, loop: picked || tale !== "usual", rounds: 2 };
   }, [open, leaf, page, going, own, tale, picked]);
-  const after = TALES[(TALES.indexOf(tale) + 1) % TALES.length]!;
   /** What played once is over. */
-  const ended = () => (going ? setOwn(IDLE) : setTale(after));
+  const ended = () => (going ? setOwn(IDLE) : setTale("covered"));
 
   const start = () =>
     void run("Opening", async () => {
@@ -86,7 +86,7 @@ export function App() {
   const note = isOpen() ? undefined : "No real money yet";
   return (
     <Net>
-      <Stage scene={scene} next={going ? "covered" : after} onEnded={ended}>
+      <Stage scene={scene} next="covered" onEnded={ended}>
         {open === "story" ? (
           <Story page={page} onPage={setPage} onBreak={() => setOpen("break")} onClose={close("story")} />
         ) : open === "break" ? (
