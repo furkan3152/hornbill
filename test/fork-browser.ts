@@ -80,6 +80,24 @@ async function open(o: Parameters<typeof browser.newContext>[0]) {
 }
 /** The open page looks again, as it does after a change in another tab. */
 const look = (page: Page) => page.evaluate(() => void dispatchEvent(new StorageEvent("storage")));
+/** Watches the screen while something heavy runs. Says afterwards how long it stood still at the most, in milliseconds. */
+async function screen(page: Page) {
+  const watch = await page.evaluateHandle(() => {
+    const seen = {
+      longest: 0,
+      last: performance.now(),
+      over: false,
+      frame(now: number) {
+        seen.longest = Math.max(seen.longest, now - seen.last);
+        seen.last = now;
+        if (!seen.over) requestAnimationFrame(seen.frame);
+      },
+    };
+    seen.frame(seen.last);
+    return seen;
+  });
+  return () => watch.evaluate((seen) => ((seen.over = true), Math.round(Math.max(seen.longest, performance.now() - seen.last))));
+}
 
 let failed = false;
 try {
@@ -92,19 +110,19 @@ try {
   const loaded: string[] = [];
   page.on("response", (r) => loaded.push(new URL(r.url()).pathname));
   await page.goto(SITE);
-  await title("They see your pocket. Not your nest.");
+  await title("They see your pocket. Not your savings.");
   await shot("front");
 
   await press("Break the seal");
   await press("Open them all");
-  await title("12 of 12 lie open. Hornbill’s does not.", 40_000);
-  const ways = await page.locator(".ways tbody tr").evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent)));
-  check(JSON.stringify(ways) === JSON.stringify(Array(3).fill(["12 of 12", "none"])), `the attack ended otherwise: ${JSON.stringify(ways)}`);
+  await title("12 of 12 lie open. The 3 sealed ones do not.", 40_000);
+  const ways = await page.locator(".ways-in tbody tr").evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent)));
+  check(JSON.stringify(ways) === JSON.stringify([...Array(3).fill(["12 of 12", "none"]), ["–", "1 in 3"]]), `the attack ended otherwise: ${JSON.stringify(ways)}`);
   await shot("sealed");
   await press("Close");
-  log("the attack ran in the browser: every usual account opened three ways, Hornbill's in none");
+  log("the attack ran in the browser: every usual account opened three ways, the sealed ones in none");
 
-  await press("What do they see?");
+  await press("Look one step back");
   await page.getByLabel("Look behind any wallet on BNB Chain").fill(old);
   await press("Look");
   await sees(`Holds 8,115.00 in USDT and USDC`);
@@ -118,25 +136,24 @@ try {
   await press("One I filled before");
   await title("Stop. This one is tied to you");
   await press("Use a new account");
-  await press("Send 100 play USDT");
+  await press("Send 500 play USDT");
   await page.getByRole("checkbox").check();
-  await press("Go on with 100 USDT");
-  await page.getByText(/^Wait until it says 5\./).waitFor({ timeout: 30_000 });
+  await press("Go on with 500 USDT");
+  await sees(/^Too high up\./, 30_000);
   await press("Skip 5 days");
-  await page.locator(".plank .next", { hasText: "Refill 20 USDT" }).click({ timeout: 30_000 });
-  // The words step aside for the bird that brings the money, and come back when it has landed.
-  await page.locator(".hud.aside").waitFor({ timeout: 30_000 });
-  await page.locator(".hud:not(.aside) .places", { hasText: "Small wallet20.00 USDT" }).waitFor({ timeout: 30_000 });
+  await sees(/^Far enough down\./, 30_000);
+  await press("Refill 20 USDT");
+  await page.locator(".places", { hasText: "In your pocket20.00 USDT" }).waitFor({ timeout: 30_000 });
   await press("What do they see?");
-  await sees("Refilled by Hornbill");
+  await sees("Refilled by Overcoat");
   await shot("practice-end");
   await page.keyboard.press("Escape");
-  await press("Leave");
-  check(!loaded.some((p) => p.startsWith("/circuits/") || /live|tools|keeper/.test(p)), `play money loaded what only real money needs: ${loaded.filter((p) => /live|tools|keeper|circuits/.test(p))}`);
+  await press("Close");
+  check(loaded.some((p) => p.includes("/play.worker")) && !loaded.some((p) => /circuits|real/.test(p)), `play money loaded something else: ${loaded}`);
   log("practice run done");
 
   for (const l of Object.values(heard)) l.length = 0;
-  await press("Start");
+  await press("Refill a wallet");
   await title("Twelve words");
   await shot("twelve-words");
   const words = (await page.locator(".twelve li").allTextContents()).join(" ");
@@ -152,7 +169,13 @@ try {
     }
     await page.locator(".answers button").filter({ hasText: new RegExp(`^${right}$`) }).first().click();
   }
-  await title("Your small wallet");
+  await title("Whose pocket is it?");
+  // Whoever has nothing in it yet gets to the words as well, to read them again or to make room for another wallet.
+  await press("My 12 words");
+  await press("Show my 12 words");
+  await page.locator("dialog .twelve li").first().waitFor();
+  check((await page.locator("dialog .twelve li").allTextContents()).join(" ") === words, "other words than before");
+  await page.keyboard.press("Escape");
   await page.getByLabel("Address of the small wallet").fill(old);
   await press("Check it");
   await page.getByLabel(/^It has had payments before/).fill(big.address);
@@ -163,7 +186,7 @@ try {
   await press("Use a new account");
   await page.getByLabel("Address of the small wallet").fill(small);
   await press("Check it");
-  await title("Fill it from your big wallet");
+  await title("Fill it from your savings");
   check((await page.locator(".address").textContent())!.replace(/\s/g, "") === D, "another address than the one of the words");
   const dots = await page.getByRole("img", { name: /^The address as a code/ }).locator("path").getAttribute("d");
   check(encode(D, { ecc: "M", border: 0 }).data.every((row, y) => row.every((on, x) => on === dots!.includes(`M${x} ${y}h`))), "the code is not that address");
@@ -179,14 +202,17 @@ try {
   await shot("filled");
   const early = files.join();
   check(files.length === 6 && files.every((f) => /deposit|ragequit/.test(f)), `not the files for a deposit and a public exit: ${files}`);
+  const stood = await screen(page);
   await press("Go on with 100 USDT");
-  await title("Your money goes into Privacy Pools");
+  await title("Your money joins the crowd");
   await page.waitForTimeout(1_500);
   await shot("going-in");
   await sees(/^0xbow is checking your money/, 180_000);
+  const still = await stood();
+  check(still < 1_000, `the screen stood still for ${still} ms during the deposit`);
   await shot("checking");
   check(files.join() === early, `our server was asked for a proof file during the deposit: ${files}`);
-  log("two plain payments in, and the refill wallet put them into the pool");
+  log(`two plain payments in, and the refill wallet put them into the pool. The screen never stood still for more than ${still} ms`);
 
   // The pool's own part. A second device with the same words tells the test which deposit it is.
   const twin = w.browser();
@@ -195,26 +221,29 @@ try {
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);
   await look(page);
-  await sees(/^Wait until it says 5\.|^Hardly anybody/, 60_000);
-  await shot("too-few");
+  await sees(/^Too high up/, 60_000);
+  await shot("too-high");
   await press("Refill 20 USDT");
-  await title("Too few people yet");
-  await shot("too-few-asks");
+  await title("You are too high on the list");
+  await shot("too-high-asks");
+  const paying = await screen(page);
   await press("Refill anyway");
   await page.waitForTimeout(6_000);
   await shot("refilling");
-  await page.locator(".places", { hasText: "Small wallet20.00 USDT" }).waitFor({ timeout: 120_000 });
-  await page.waitForTimeout(4_000);
+  await page.locator(".places", { hasText: "In your pocket20.00 USDT" }).waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(2_000);
   await shot("refilled");
+  const waited = await paying();
+  check(waited < 1_000, `the screen stood still for ${waited} ms during the refill`);
   check((await usdt(small)) >= parseEther("20"), "the small wallet got less than 20 USDT");
-  log("first refill, against the page's advice");
+  log(`first refill, against the page's advice. The screen never stood still for more than ${waited} ms`);
 
   await page.reload();
   await press("My refill wallet");
   await page.getByRole("radio", { name: "10", exact: true }).check({ timeout: 60_000 });
   await page.getByRole("button", { name: "Refill 10 USDT" }).click({ timeout: 60_000 });
   await press("Refill anyway");
-  await page.locator(".places", { hasText: "Small wallet30.00 USDT" }).waitFor({ timeout: 120_000 });
+  await page.locator(".places", { hasText: "In your pocket30.00 USDT" }).waitFor({ timeout: 120_000 });
   await press("What do they see?");
   await title("Looked up just now, as anybody can");
   await page.locator(".trail .shut", { hasText: "Privacy Pools" }).waitFor({ timeout: 30_000 });
@@ -225,7 +254,7 @@ try {
   const phone = await open({ ...devices["Pixel 7"] });
   await phone.page.goto(SITE);
   await phone.shot("phone-front");
-  await phone.press("Start");
+  await phone.press("Refill a wallet");
   await phone.title("Twelve words");
   await phone.shot("phone-words");
   await phone.press("I have 12 words");
@@ -236,7 +265,7 @@ try {
   await phone.press("Check it");
   await phone.page.getByLabel(/^It has had payments before/).fill(big.address);
   await phone.press("Check it");
-  await phone.page.locator(".places", { hasText: "Small wallet30.00 USDT" }).waitFor({ timeout: 60_000 });
+  await phone.page.locator(".places", { hasText: "In your pocket30.00 USDT" }).waitFor({ timeout: 60_000 });
   await phone.shot("phone-home");
   await phone.press("Take it home");
   await phone.page.getByLabel("To which address").fill(reserve);
@@ -304,12 +333,12 @@ try {
   await phone.press("Send back the rest");
   await phone.page.getByRole("dialog").waitFor({ state: "detached", timeout: 60_000 });
   check((await client.getBalance({ address: D })) < parseEther("0.00002"), "BNB stayed behind");
-  check(named("ours", near).length === 0, "Hornbill's server heard of the refill wallet");
+  check(named("ours", near).length === 0, "our own server heard of the refill wallet");
   await phone.press("Take it home");
   await phone.press("12 words");
   await phone.page.getByRole("checkbox").check();
   await phone.press("Forget them in this browser");
-  await phone.title("They see your pocket. Not your nest.");
+  await phone.title("They see your pocket. Not your savings.");
   check((await phone.page.evaluate("localStorage.length")) === 0, "something was left in this browser");
   log("the last BNB followed, and the phone forgot the words");
 

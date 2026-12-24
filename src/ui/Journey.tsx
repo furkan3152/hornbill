@@ -27,7 +27,7 @@ export interface Place extends Trip {
 export function Journey({ keeper, play, fresh, onScene, onBreak, onClose }: Trip & { onScene: (s: Shown) => void; onBreak: () => void; onClose: () => void }) {
   const v = useSyncExternalStore(keeper.watch, keeper.view);
   const [size, setSize] = useState<Refill>(20);
-  const [open, setOpen] = useState<"see" | "out" | null>(null);
+  const [open, setOpen] = useState<"see" | "out" | "words" | null>(null);
   /** A step somebody went back to. */
   const [again, setAgain] = useState<"small" | "fill" | null>(null);
   /** The wallet that a small one turned out to be tied to. */
@@ -48,7 +48,7 @@ export function Journey({ keeper, play, fresh, onScene, onBreak, onClose }: Trip
   const back = again && (() => setAgain(null));
   const step = () => {
     if (!v.address) return <Words {...place} onClose={onClose} />;
-    if (!at || again === "small") return <Small {...place} onTied={setTied} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onClose={back ?? onClose} />;
+    if (!at || again === "small") return <Small {...place} onTied={setTied} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onWords={() => setOpen("words")} onClose={back ?? onClose} />;
     if (v.job?.what === "start") return <Working {...place} />;
     if (!v.loose || !v.pool) {
       return (
@@ -63,7 +63,7 @@ export function Journey({ keeper, play, fresh, onScene, onBreak, onClose }: Trip
         </Panel>
       );
     }
-    if (v.sealed !== false && (again === "fill" || (!mine && !v.sent && v.payments?.length === 0))) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onClose={back ?? onClose} />;
+    if (v.sealed !== false && (again === "fill" || (!mine && !v.sent && v.payments?.length === 0))) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onWords={() => setOpen("words")} onClose={back ?? onClose} />;
     return <Home {...place} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen("see")} onOut={() => setOpen("out")} onAgain={setAgain} onClose={onClose} />;
   };
   return (
@@ -71,7 +71,7 @@ export function Journey({ keeper, play, fresh, onScene, onBreak, onClose }: Trip
       {step()}
       {play && <p className="ribbon">Practice. Nothing here is real.</p>}
       {open === "see" && <SeeMine {...place} onBreak={onBreak} onClose={() => setOpen(null)} />}
-      {open === "out" && <Out {...place} onClose={() => setOpen(null)} onForgot={onClose} />}
+      {(open === "out" || open === "words") && v.loose && <Out {...place} words={open === "words"} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>
   );
 }

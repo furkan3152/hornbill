@@ -8,7 +8,7 @@ const NONE = { ready: [], waiting: [], refused: [] };
 type Way = "private" | "public" | "back" | "words";
 
 /** Every way for the money to come back. */
-export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: () => void; onForgot: () => void }) {
+export function Out({ keeper, v, play, words: first, onClose, onForgot }: Place & { /** Opens where the 12 words are. */ words: boolean; onClose: () => void; onForgot: () => void }) {
   const { ready, waiting, refused } = v.pool ?? NONE;
   /** Nobody could say what is in the pool. The way out in public finds it all the same. */
   const unread = !v.pool;
@@ -17,7 +17,7 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
   const lies = outside(v);
   const pooled = (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / ONE;
   const refusedOnly = refused.length > 0 && ready.length + waiting.length === 0;
-  const [way, setWay] = useState<Way>(refused.length ? "public" : none || lies > ONE ? "back" : unread ? "public" : "private");
+  const [way, setWay] = useState<Way>(first || (none && lies < CENT && loose.bnb === 0n) ? "words" : refused.length ? "public" : none || lies > ONE ? "back" : unread ? "public" : "private");
   const [to, setTo] = useState(play ? PLAY.big : "");
   const most = mostHome(ready, v.rate ?? 0n);
   const [sum, setSum] = useState(String(most));

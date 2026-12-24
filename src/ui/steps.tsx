@@ -73,7 +73,7 @@ export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onCl
   );
 }
 
-export function Small({ keeper, v, play, onTied, onDone, onOut, onClose }: Place & { onTied: (yes: boolean) => void; onDone: () => void; onOut: () => void; onClose: () => void }) {
+export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose }: Place & { onTied: (yes: boolean) => void; onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
   const [at, setAt] = useState("");
   const [big, setBig] = useState("");
   const [found, setFound] = useState<Pocket | null>(null);
@@ -123,7 +123,7 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onClose }: Place
           )}
           {found?.link === "unknown" && <p className="error" role="alert">Its history could not be read in full, so {NAME} cannot tell whether it is tied to your other wallets. Try again in a minute, or use a new account.</p>}
           <div className="row">
-            {full && <button type="button" className="plain" onClick={onOut}>Take it home</button>}
+            {v.loose && <button type="button" className="plain" onClick={full ? onOut : onWords}>{full ? "Take it home" : "My 12 words"}</button>}
             <button className="go" disabled={busy || !at.trim() || (found?.link === "apart" && !big.trim())}>Check it</button>
           </div>
         </form>
@@ -140,7 +140,7 @@ function Code({ address }: { address: Address }) {
   return <svg className="code" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="The address as a code for your phone’s camera"><path d={dots} /></svg>;
 }
 
-export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDone: () => void; onOut: () => void; onClose: () => void }) {
+export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place & { onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
   const [agreed, setAgreed] = useState(false);
   const { usdt, bnb } = v.loose!;
   const most = BigInt(MOST_IN) * 10n ** 18n;
@@ -171,7 +171,7 @@ export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDo
           </ul>
           <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
-          {play && !some && <div className="row left"><button className="go" onClick={() => void play.give()}>Send 500 play USDT</button></div>}
+          {!some && <div className="row left">{play ? <button className="go" onClick={() => void play.give()}>Send 500 play USDT</button> : <button className="plain" onClick={onWords}>My 12 words</button>}</div>}
           {some && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} autoFocus={!!play} />
