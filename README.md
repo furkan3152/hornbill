@@ -22,7 +22,7 @@ The free server sleeps when nobody visits, so the first load can take half a min
 
 ## The problem has two halves
 
-**Today: one step back.** Nobody carries their life savings to the market. With crypto, careful people copy that habit: a big wallet for savings, a small one to pay from. BNB Chain's own [DappBay](https://dappbay.bnbchain.org/topic/125-adopting-web3-standards) and [Binance Academy](https://www.binance.com/en/academy/articles/hot-vs-cold-wallet-which-crypto-wallet-should-you-use) teach it. Then the small wallet runs empty, they refill it from the big one, and that payment stays public for good.
+**Today: one step back.** Nobody carries their life savings to the market. With crypto, careful people copy that habit: a big wallet for savings, a small one to pay from. [BNB Chain](https://www.bnbchain.org/en/blog/moving-from-a-centralized-exchange-to-bnb-chain) and [Binance Academy](https://www.binance.com/en/academy/articles/hot-vs-cold-wallet-which-crypto-wallet-should-you-use) teach it. Then the small wallet runs empty, they refill it from the big one, and that payment stays public for good.
 
 > "How do you fund the small wallet? The big and small wallet appear correlated"
 >

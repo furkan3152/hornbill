@@ -10,6 +10,10 @@ Many people keep savings in a **big wallet** and pay from a **small wallet**. Wh
 
 ## The habit is taught, the catch is not
 
+> "A common setup is a hardware wallet for savings you rarely touch and a hot wallet for day-to-day activity."
+>
+> BNB Chain, [Moving From a Centralized Exchange to BNB Chain](https://www.bnbchain.org/en/blog/moving-from-a-centralized-exchange-to-bnb-chain), 30 June 2026
+
 > "It's essential to create and use multiple wallets – one for holding your investments and another for daily activities. You can top up the latter as needed […]"
 >
 > A guide on BNB Chain's [DappBay](https://dappbay.bnbchain.org/topic/125-adopting-web3-standards), 7 June 2023. Its reason is safety

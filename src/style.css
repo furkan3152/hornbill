@@ -185,6 +185,7 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .address { padding: calc(var(--p) * 4) calc(var(--p) * 5); background: var(--pale); font-weight: 700; }
 .whole { display: inline-flex; flex-wrap: wrap; gap: 0 0.35em; }
 .take { display: flex; justify-content: space-between; gap: calc(var(--p) * 8); }
+.take .stack { align-items: flex-start; justify-content: center; }
 .code { flex: none; width: 108px; height: 108px; fill: var(--ink); }
 .arrive, .steps { list-style: none; display: grid; gap: calc(var(--p) * 4); }
 .arrive li, .steps li { position: relative; padding-left: calc(var(--p) * 14); }

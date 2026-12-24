@@ -158,7 +158,10 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
               <p className="address">{play ? "In real life the address of your refill wallet stands here." : <Whole address={v.address!} />}</p>
               {play ? <p className="hint">It is your own wallet, not ours. Nothing is connected, nothing is signed.</p> : (
                 <div className="take">
-                  <div className="row left"><Copy text={v.address!}>Copy the address</Copy></div>
+                  <div className="stack">
+                    <Copy text={v.address!}>Copy the address</Copy>
+                    {!some && <button type="button" className="link" onClick={onWords}>My 12 words</button>}
+                  </div>
                   <Code address={v.address!} />
                 </div>
               )}
@@ -171,7 +174,7 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
           </ul>
           <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
-          {!some && <div className="row left">{play ? <button className="go" onClick={() => void play.give()}>Send 500 play USDT</button> : <button className="plain" onClick={onWords}>My 12 words</button>}</div>}
+          {play && !some && <div className="row left"><button className="go" onClick={() => void play.give()}>Send 500 play USDT</button></div>}
           {some && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} autoFocus={!!play} />
