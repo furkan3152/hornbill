@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import type { Address } from "viem";
 import { readAddress } from "../core/pocket.ts";
+import { NAME, doc } from "../name.ts";
 import { type Filled, oneStepBack } from "../see.ts";
 import { type Place, current } from "./Journey.tsx";
 import { Sheet, TxLink, amount, cents, same, short, useAction, when } from "./bits.tsx";
@@ -67,7 +68,7 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
       }}>
         <label>Look behind any wallet on BNB Chain
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
-          <small>Hornbill’s server looks it up and writes nothing down.</small>
+          <small>{NAME}’s server looks it up and writes nothing down.</small>
         </label>
         <div className="row">
           <button type="button" className="plain" onClick={onTry}>Try the other way</button>
@@ -75,13 +76,13 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
         </div>
       </form>
       {status}
-      <p className="hint">We drew 9,500 payments of $5 to $500 here and looked behind the wallets that paid. Behind 1 in 13 stood one with over $1,000 and at least ten times as much. Most look like a business, about 1 in 50 like savings. <a href="https://github.com/furkan3152/hornbill/blob/main/docs/problem.md" target="_blank" rel="noreferrer">How we counted</a></p>
+      <p className="hint">We drew 9,500 payments of $5 to $500 here and looked behind the wallets that paid. Behind 1 in 13 stood one with over $1,000 and at least ten times as much. Most look like a business, about 1 in 50 like savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></p>
     </Sheet>
   );
 }
 
 /** The person's own small wallet: as it was, and as it is now. */
-export function SeeMine({ v, play, onClose }: Place & { onClose: () => void }) {
+export function SeeMine({ v, play, onBreak, onClose }: Place & { onBreak: () => void; onClose: () => void }) {
   const at = current(v);
   const [found, setFound] = useState<Awaited<ReturnType<typeof oneStepBack>> | null>(null);
   const { run, status } = useAction();
@@ -96,10 +97,11 @@ export function SeeMine({ v, play, onClose }: Place & { onClose: () => void }) {
       <p>{seen}</p>
       <Trail title="Refilled from your big wallet" from={small} back={{ who: "Your big wallet", kind: "open", lines: [`For example ${RICHER}`] }} />
       {!last && <p className="notice">After your first refill, what they find then stands here too.</p>}
-      {last && play && <Trail title="Refilled by Hornbill" from={small} back={pool("The chain does not say whose money it was")} />}
+      {last && play && <Trail title={`Refilled by ${NAME}`} from={small} back={pool("The chain does not say whose money it was")} />}
       {last && !play && found && at && <><h3>Looked up just now, as anybody can</h3><Found of={at} who="Your small wallet" found={found} /></>}
       {status}
       {last && <p className="hint">Still open to everyone: when your small wallet was refilled, with how much, and whom it pays.</p>}
+      {last && <p className="line">And a quantum computer, one day?<button className="link" onClick={onBreak}>Try to break it</button></p>}
     </Sheet>
   );
 }

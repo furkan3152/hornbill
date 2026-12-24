@@ -1,11 +1,13 @@
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Refill } from "../core/config.ts";
 import type { Keeper, View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
-import type { Flight, Scene, SceneState } from "../scene/scene.ts";
+import { NAME } from "../name.ts";
+import { IDLE } from "./App.tsx";
 import { Home } from "./Home.tsx";
 import { Out } from "./Out.tsx";
 import { SeeMine } from "./See.tsx";
+import type { Shown } from "./Stage.tsx";
 import { Panel, same } from "./bits.tsx";
 import { Fill, Small, Words, Working } from "./steps.tsx";
 
@@ -20,7 +22,7 @@ export const inside = (v: View) => (v.pool ? [...v.pool.ready, ...v.pool.waiting
 export const current = (v: View) => v.small.at(-1)?.at;
 
 /** Everything that happens with one refill wallet: the steps to fill it, then the refills. */
-export function Journey({ keeper, play, flock, scene, onScene, onClose }: { keeper: Keeper; play?: Practice; flock: number | null; scene: RefObject<Scene | null>; onScene: (s: SceneState) => void; onClose: () => void }) {
+export function Journey({ keeper, play, onScene, onBreak, onClose }: { keeper: Keeper; play?: Practice; onScene: (s: Shown) => void; onBreak: () => void; onClose: () => void }) {
   const v = useSyncExternalStore(keeper.watch, keeper.view);
   const [size, setSize] = useState<Refill>(20);
   const [open, setOpen] = useState<"see" | "out" | null>(null);
@@ -29,31 +31,16 @@ export function Journey({ keeper, play, flock, scene, onScene, onClose }: { keep
   /** The wallet that a small one turned out to be tied to. */
   const [tied, setTied] = useState(false);
   const at = current(v);
-  const fed = (v.payments ?? []).filter((p) => at && p.to && same(p.to, at)).length;
-  const after = v.counts?.[size].after ?? 0;
   const mine = inside(v).length > 0;
-  useEffect(() => onScene({ flock, after, mine, home: !!at || tied, figs: fed, trail: tied ? "nest" : fed ? "pool" : null, mist: 3 }), [onScene, flock, after, mine, at, fed, tied]);
+  useEffect(() => onScene(tied ? { name: "usual", loop: true } : IDLE), [onScene, tied]);
 
-  /** A bird is on its way, and the words over the pool step aside for it. */
-  const [aloft, setAloft] = useState(false);
-  const flights = useRef(0);
-  const fly = async (kind: Flight) => {
-    const n = ++flights.current;
-    setAloft(true);
-    await scene.current?.fly(kind);
-    if (n === flights.current) setAloft(false);
-  };
-  // The birds fly once the money has moved, never before.
+  // The street answers once the money has moved, never before.
   const was = useRef(v);
   useEffect(() => {
     const old = was.current;
     was.current = v;
-    if (old.address !== v.address) return;
-    const last = v.payments?.at(-1);
-    if (at && at !== current(old)) void fly("arrive");
-    else if (last && old.payments && v.payments!.length > old.payments.length) void fly(v.small.some((s) => last.to && same(s.at, last.to)) ? "refill" : "home");
-    else if (old.pool && mine && inside(old).length === 0) void fly("in");
-  }, [v, at, mine, scene]);
+    if (old.address === v.address && old.payments && (v.payments?.length ?? 0) > old.payments.length) onScene({ name: "covered", loop: false });
+  }, [v, onScene]);
 
   const place = { keeper, v, play };
   const back = again && (() => setAgain(null));
@@ -67,21 +54,21 @@ export function Journey({ keeper, play, flock, scene, onScene, onClose }: { keep
           {v.trouble ? <p className="error" role="alert">{v.trouble}</p> : <p className="busy" role="status">Reading what is in it</p>}
           {v.trouble && v.loose && (
             <>
-              <p>Hornbill looks again by itself. If it stays like this, your money can still come home.</p>
+              <p>{NAME} looks again by itself. If it stays like this, your money can still come home.</p>
               <div className="row"><button className="plain" onClick={() => setOpen("out")}>Take it home</button></div>
             </>
           )}
         </Panel>
       );
     }
-    if (again === "fill" || (!mine && !v.sent && v.payments?.length === 0)) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onClose={back ?? onClose} />;
-    return <Home {...place} size={size} setSize={setSize} scene={scene} aloft={aloft} onSee={() => setOpen("see")} onOut={() => setOpen("out")} onAgain={setAgain} />;
+    if (v.sealed !== false && (again === "fill" || (!mine && !v.sent && v.payments?.length === 0))) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onClose={back ?? onClose} />;
+    return <Home {...place} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen("see")} onOut={() => setOpen("out")} onAgain={setAgain} onClose={onClose} />;
   };
   return (
     <>
       {step()}
       {play && <p className="ribbon">Practice. Nothing here is real.</p>}
-      {open === "see" && <SeeMine {...place} onClose={() => setOpen(null)} />}
+      {open === "see" && <SeeMine {...place} onBreak={onBreak} onClose={() => setOpen(null)} />}
       {open === "out" && <Out {...place} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>
   );

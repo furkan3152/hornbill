@@ -4,6 +4,7 @@ import { type Address, type Hex, formatEther } from "viem";
 import type { Job, View } from "../core/keeper.ts";
 import { Unconfirmed } from "../core/tx.ts";
 import { readable } from "../readable.ts";
+import { Eyelet } from "./icons.tsx";
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const amount = (wei: bigint, digits = 2) => Number(formatEther(wei)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -39,24 +40,40 @@ export function when(at: number, now = Date.now() / 1000) {
   return new Intl.RelativeTimeFormat("en", { numeric: "always" }).format(d > 0 ? Math.ceil(n) : Math.round(n), unit);
 }
 
-export const Name = () => (
-  <>
-    Horn<span className="bill">bill</span>
-  </>
-);
+/** What all pages stand on: the tag of a cloakroom, on a string. It turns over when something else is asked. */
+export function Paper({ step, children }: { step?: unknown; children: ReactNode }) {
+  const turned = useRef({ step, n: 0 });
+  if (turned.current.step !== step) turned.current = { step, n: turned.current.n + 1 };
+  return (
+    <>
+      <i className="shade" aria-hidden="true" />
+      <i className="string" aria-hidden="true" />
+      <div className={`tag turn${turned.current.n && 1 + (turned.current.n % 2)}`}>
+        <i className="frame" aria-hidden="true" />
+        <Eyelet />
+        <div className="in">{children}</div>
+      </div>
+    </>
+  );
+}
 
-/** One step on the way: it lies over the sky, so the forest below stays in sight and answers. */
+/** One step on the way. The street beside it stays in sight. */
 export function Panel({ title, step, className = "", onClose, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; className?: string; onClose?: () => void; children: ReactNode }) {
   const el = useRef<HTMLElement>(null);
   const id = useId();
-  useEffect(() => el.current?.focus(), [step]);
+  useEffect(() => {
+    el.current?.focus({ preventScroll: true });
+    el.current?.querySelector(".in")?.scrollTo(0, 0);
+  }, [step]);
   return (
-    <section className={`panel ${className}`} ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
-      <div className="sheet-head">
-        <h2 id={id}>{title}</h2>
-        {onClose && <button className="close" aria-label="Close" onClick={onClose}>×</button>}
-      </div>
-      {children}
+    <section className={`hang ${className}`} ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
+      <Paper step={step}>
+        <div className="head">
+          <h2 id={id}>{title}</h2>
+          {onClose && <button className="close" aria-label="Close" onClick={onClose} />}
+        </div>
+        {children}
+      </Paper>
     </section>
   );
 }
@@ -72,8 +89,8 @@ export function Copy({ text, children }: { text: string; children: ReactNode }) 
   return <button type="button" className="plain" onClick={() => void navigator.clipboard.writeText(text).then(() => setDone("Copied"), () => setDone("Could not copy"))}><span aria-live="polite">{done ?? children}</span></button>;
 }
 
-/** A panel from the side on a wide screen, from below on a phone. It stays open while something runs. */
-export function Sheet({ title, onClose, busy = false, className = "", children }: { title: string; className?: string; onClose: () => void; busy?: boolean; children: ReactNode }) {
+/** The same tag in front of another one. It stays open while something runs. */
+export function Sheet({ title, step, onClose, busy = false, className = "", children }: { title: string; step?: unknown; className?: string; onClose: () => void; busy?: boolean; children: ReactNode }) {
   const el = useRef<HTMLDialogElement>(null);
   const gone = useRef(false);
   const id = useId();
@@ -91,7 +108,7 @@ export function Sheet({ title, onClose, busy = false, className = "", children }
   return (
     <dialog
       ref={el}
-      className={`sheet ${className}`}
+      className={`hang ${className}`}
       aria-labelledby={id}
       onCancel={(e) => {
         if (e.target !== el.current) return;
@@ -104,15 +121,14 @@ export function Sheet({ title, onClose, busy = false, className = "", children }
         if (busy) el.current.showModal();
         else onClose();
       }}
-      onClick={(e) => e.target === el.current && !busy && onClose()}
     >
-      <div className="sheet-in">
-        <div className="sheet-head">
+      <Paper step={step}>
+        <div className="head">
           <h2 id={id} tabIndex={-1}>{title}</h2>
-          {!busy && <button className="close" aria-label="Close" onClick={onClose}>×</button>}
+          {!busy && <button className="close" aria-label="Close" onClick={onClose} />}
         </div>
         {children}
-      </div>
+      </Paper>
     </dialog>
   );
 }

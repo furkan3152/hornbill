@@ -16,6 +16,7 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
   const none = !unread && inside(v).length === 0;
   const loose = v.loose!;
   const lies = outside(v);
+  const pooled = (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / ONE;
   const refusedOnly = refused.length > 0 && ready.length + waiting.length === 0;
   const [way, setWay] = useState<Way>(refused.length ? "public" : none || lies > ONE ? "back" : unread ? "public" : "private");
   const [to, setTo] = useState(play ? PLAY.big : "");
@@ -78,7 +79,8 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
     ),
     words: (
       <div className="stack">
-        <p>They open the refill wallet in this page on another device, and in any wallet app.</p>
+        <p>They open the refill wallet in this page on another device. In any other wallet app they show what lies in the wallet itself, but not what is in the pool.</p>
+        <p className="notice">{unread ? "What is still in the pool could not be read." : none && lies < CENT ? "Nothing is inside now." : `Still inside: ${cents(pooled + lies)} USDT.`} {!(none && lies < CENT) && "Only these words bring it back."}</p>
         {words ? <ol className="twelve">{keeper.words()?.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol> : <button className="plain" onClick={() => setWords(true)}>Show my 12 words</button>}
         <label className="agree"><input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} disabled={busy} /><span>I have the 12 words on paper.</span></label>
         {state}
@@ -87,7 +89,7 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
     ),
   };
   return (
-    <Sheet title="Take it home" onClose={onClose} busy={busy}>
+    <Sheet title="Take it home" step={way} onClose={onClose} busy={busy}>
       <Tabs options={[["private", "In private"], ["public", "In public"], ["back", "Send back"], ["words", "12 words"]]} value={way} onChange={(w) => { keeper.hush(); setRead(false); setWay(w); }} disabled={busy} />
       {screens[way]}
     </Sheet>

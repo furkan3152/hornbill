@@ -1,22 +1,43 @@
-import { type ReactNode, type RefObject, useEffect, useRef } from "react";
-import { Scene, type SceneState } from "../scene/scene.ts";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { CLIPS, type SceneName } from "../film/clips.ts";
+import { Film } from "../film/player.ts";
+import { measure } from "./look.ts";
 
-/** The forest behind everything. What it shows that matters is also written in the page. */
-export function Stage({ state, scene, children }: { state: SceneState; scene: RefObject<Scene | null>; children: ReactNode }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+export interface Shown {
+  name: SceneName;
+  /** Again and again. Otherwise the page hears when it is over. */
+  loop: boolean;
+}
+
+/** The street behind everything. What it shows that matters is also written in the page. */
+export function Stage({ scene, next, onEnded, children }: { scene: Shown; /** Will be needed soon. */ next?: SceneName; onEnded: (name: SceneName) => void; children: ReactNode }) {
+  const host = useRef<HTMLDivElement>(null);
+  const film = useRef<Film | null>(null);
+  const heard = useRef(onEnded);
+  heard.current = onEnded;
+  const [held, setHeld] = useState(false);
+  const [moves, setMoves] = useState(false);
   useEffect(() => {
-    const s = new Scene(canvas.current!);
-    scene.current = s;
+    const f = (film.current = new Film(host.current!, CLIPS, (name) => heard.current(name as SceneName)));
+    const size = () => f.aside(measure());
+    size();
+    setMoves(!f.still);
+    addEventListener("resize", size);
     return () => {
-      s.destroy();
-      scene.current = null;
+      removeEventListener("resize", size);
+      f.end();
+      film.current = null;
     };
-  }, [scene]);
-  useEffect(() => scene.current?.set(state), [state, scene]);
+  }, []);
+  useEffect(() => film.current?.show(scene.name, scene.loop), [scene.name, scene.loop]);
+  useEffect(() => {
+    if (next) film.current?.ready(next);
+  }, [next]);
   return (
     <div className="stage">
-      <canvas ref={canvas} aria-hidden="true" />
+      <div className="film" ref={host} aria-hidden="true" />
       {children}
+      {moves && <button className={`hold ${held ? "on" : ""}`} aria-label={held ? "Play the film" : "Pause the film"} onClick={() => { film.current?.hold(!held); setHeld(!held); }} />}
     </div>
   );
 }

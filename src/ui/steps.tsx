@@ -5,6 +5,7 @@ import type { Job } from "../core/keeper.ts";
 import type { Pocket } from "../core/pocket.ts";
 import { PLAY } from "../core/practice.ts";
 import { type Question, quiz } from "../core/words.ts";
+import { NAME } from "../name.ts";
 import { type Place, inside } from "./Journey.tsx";
 import { CENT, Code, Copy, Panel, SAYS, Whole, amount, cents, outside, same, short, useAction } from "./bits.tsx";
 
@@ -25,7 +26,7 @@ export function Words({ keeper, v, play, onClose }: Place & { onClose: () => voi
           <label>The 12 words of your refill wallet, in their order
             <textarea rows={3} value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoComplete="off" autoCapitalize="none" />
           </label>
-          <p className="hint">Never type the words of your big wallet here, or on any page.</p>
+          <p className="hint">Only the words that {NAME} made. Never type those of another wallet here, or on any page.</p>
           <Trouble v={v} />
           <div className="row">
             {!v.damaged && <button type="button" className="plain" onClick={() => { keeper.hush(); setMode("new"); }}>Back</button>}
@@ -55,9 +56,9 @@ export function Words({ keeper, v, play, onClose }: Place & { onClose: () => voi
     );
   return (
     <Panel title="Twelve words" step={mode} onClose={onClose}>
-      <p>They open your refill wallet: an ordinary new wallet that takes money from your big one, passes it through Privacy Pools and refills your small one.</p>
+      <p>They open your refill wallet: a new wallet that takes money from your savings, sends it through the pool and fills your pocket. It is no second secret for a wallet you have.</p>
       <ol className="twelve">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
-      <p>{play ? "In real life you write them down: whoever has them has the money, and nobody can bring them back." : "Write them on paper. Whoever has them has the money, and nobody can bring them back, not even Hornbill. This browser keeps them too, so whoever can open it can use the refill wallet."}</p>
+      <p>{play ? "In real life you write them down: whoever has them has the money, and nobody can bring them back." : `Write them on paper, and “${NAME}” beside them. Whoever has them has the money, and nobody can bring them back. This browser keeps them too, so whoever can open it can use the refill wallet.`}</p>
       <Trouble v={v} />
       <div className="row">
         {play ? <button className="go" onClick={() => keeper.keep(words)}>Go on</button> : <>
@@ -92,13 +93,13 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onClose }: Place
     return (
       <Panel title="Stop. This one is tied to you" step="tied" onClose={close}>
         <p>{play ? "This small wallet once got money straight from your big wallet." : `This small wallet and ${same(found.by!, v.address!) ? "your refill wallet" : `your wallet ${short(found.by!)}`} had a payment with each other.`} It stays on the chain for good: one step back, and anybody stands in front of your savings. Refilling it in private would change nothing.</p>
-        <p>Make a new account in your wallet app and use that one.</p>
+        <p><b>The way on:</b> make a new account in your wallet app and use that one. Its first USDT, and a little BNB for fees, come out of the pool. Spend what is left on the old one, and never pay from one to the other.</p>
         <div className="row"><button className="go" onClick={() => { setAt(""); setBig(""); reset(); if (play) check(PLAY.small); }}>Use a new account</button></div>
         {status}
       </Panel>
     );
   return (
-    <Panel title="Your small wallet" step="small" onClose={close}>
+    <Panel title="Whose pocket is it?" step="small" onClose={close}>
       <p>The one you pay people from. {play ? "Which one do you take?" : "Make a new account in your wallet app, then paste its address."}</p>
       {play ? (
         <div className="row">
@@ -117,7 +118,7 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onClose }: Place
               <small>This address stays on your device. A new account is still the safer choice.</small>
             </label>
           )}
-          {found?.link === "unknown" && <p className="error" role="alert">Its history could not be read in full, so Hornbill cannot tell whether it is tied to your other wallets. Try again in a minute, or use a new account.</p>}
+          {found?.link === "unknown" && <p className="error" role="alert">Its history could not be read in full, so {NAME} cannot tell whether it is tied to your other wallets. Try again in a minute, or use a new account.</p>}
           <div className="row">
             {full && <button type="button" className="plain" onClick={onOut}>Take it home</button>}
             <button className="go" disabled={busy || !at.trim() || (found?.link === "apart" && !big.trim())}>Check it</button>
@@ -135,27 +136,30 @@ export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDo
   const most = BigInt(MOST_IN) * 10n ** 18n;
   const enough = usdt >= BigInt(LEAST_IN) * 10n ** 18n;
   const some = usdt > 0n || bnb > 0n;
+  const here = enough && bnb > 0n;
+  const [more, setMore] = useState(false);
   const start = () => (onDone(), void keeper.start());
   return (
-    <Panel title="Fill it from your big wallet" step="fill" onClose={onClose}>
-      <div className="two">
-        <div className="stack">
-          <p>Two ordinary payments from your wallet app, on BNB Chain (BEP-20), to {play ? "this address" : "your refill wallet"}:</p>
-          <p className="address">{play ? "In real life the address of your refill wallet stands here." : <Whole address={v.address!} />}</p>
-          {play ? <p className="hint">It is your own wallet, not ours. Nothing is connected, nothing is signed.</p> : (
-            <div className="take">
-              <div className="row left"><Copy text={v.address!}>Copy the address</Copy></div>
-              <Code address={v.address!} />
-            </div>
+    <Panel title="Fill it from your savings" step="fill" onClose={onClose}>
+      <div className="stack">
+          {here && !more ? <p>Everything is here. The next step puts it into the pool.</p> : (
+            <>
+              <p>Two ordinary payments from your wallet app, on BNB Chain (BEP-20), to {play ? "this address" : "your refill wallet"}:</p>
+              <p className="address">{play ? "In real life the address of your refill wallet stands here." : <Whole address={v.address!} />}</p>
+              {play ? <p className="hint">It is your own wallet, not ours. Nothing is connected, nothing is signed.</p> : (
+                <div className="take">
+                  <div className="row left"><Copy text={v.address!}>Copy the address</Copy></div>
+                  <Code address={v.address!} />
+                </div>
+              )}
+              {!play && <p className="hint">It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest.</p>}
+            </>
           )}
-        </div>
-        {!play && <p className="hint wide">It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest.</p>}
-        <div className="stack">
           <ul className="arrive">
             <li className={enough ? "yes" : ""}><b>{LEAST_IN} to {MOST_IN} USDT</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.</p>
+          <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
           {play && !some && <div className="row left"><button className="go" onClick={() => play.give()}>Send 500 play USDT</button></div>}
           {some && (
@@ -171,7 +175,6 @@ export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDo
               <button className="go" disabled={!agreed || !enough || bnb === 0n || !!v.job} onClick={start}>Go on with {cents(usdt > most ? most : usdt).replace(/\.00$/, "")} USDT</button>
             </div>
           )}
-        </div>
       </div>
     </Panel>
   );
@@ -182,7 +185,7 @@ export function Working({ v }: Place) {
   // Opening the pool comes before the first of them and takes a moment too.
   const n = v.job!.step === "look" ? STEPS.length : Math.max(0, STEPS.findIndex((s) => s === v.job!.step));
   return (
-    <Panel title="Your money goes into Privacy Pools" step="working">
+    <Panel title="Your money joins the crowd" step="working">
       <ol className="steps" aria-live="polite">
         {STEPS.map((s, i) => <li key={s} className={i < n ? "done" : i === n ? "now" : ""}>{SAYS[s]}</li>)}
       </ol>
