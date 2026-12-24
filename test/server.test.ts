@@ -230,7 +230,7 @@ describe("the web server", () => {
   let root: string;
   let server: Server;
   beforeAll(async () => {
-    root = await mkdtemp(join(tmpdir(), "hornbill-test-"));
+    root = await mkdtemp(join(tmpdir(), "page-test-"));
     await mkdir(join(root, "dist/assets"), { recursive: true });
     await mkdir(join(root, "dist/circuits/deposit"), { recursive: true });
     await writeFile(join(root, "secret.txt"), "outside");
@@ -430,7 +430,7 @@ describe("what the page asks 0xbow through this server", () => {
     reply = (res) => void res.end("{}");
     vi.stubEnv("ASP_URL", `${at(bow)}/index`);
     vi.stubEnv("RELAYER_URL", `${at(bow)}/relayer`);
-    ({ server } = await (await import("../server/index.ts")).app(await mkdtemp(join(tmpdir(), "hornbill-test-"))));
+    ({ server } = await (await import("../server/index.ts")).app(await mkdtemp(join(tmpdir(), "page-test-"))));
     await listen(server);
     url = at(server);
   });

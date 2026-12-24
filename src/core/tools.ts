@@ -10,7 +10,7 @@ import type { Send } from "./tx.ts";
 import { type RefillWallet, sender } from "./words.ts";
 
 export interface Places {
-  /** Hornbill's own server, which hears of small wallets and never of a refill wallet. */
+  /** Our own server, which hears of small wallets and never of a refill wallet. */
   ours: string;
   /** Public nodes, the other way round. */
   nodes: readonly string[];

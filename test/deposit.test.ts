@@ -30,7 +30,7 @@ it("refuses a relayer that names any other contract, whichever way it is asked",
   const wrong: object[] = [{ yield: [] }, { yield: undefined }, { contracts: undefined }, { relayerAddress: undefined }].map((gone) => ({ ...details(), ...gone }));
   for (const k of ["router", "zap", "underlying", "ppToken"]) wrong.push({ ...details(), yield: [{ ...details().yield[0], [k]: THIEF }] });
   for (const k of ["entrypoint", "poolVault", "relay", "relaySwaps"]) wrong.push({ ...details(), contracts: { ...details().contracts, [k]: THIEF } });
-  for (const d of wrong) await expect(says(d)).rejects.toThrow("The relayer names other contracts than the ones Hornbill knows, so Hornbill stopped. Nothing was moved.");
+  for (const d of wrong) await expect(says(d)).rejects.toThrow("knows, so it stopped. Nothing was moved.");
 });
 it("goes on without a relayer that does not answer", async () => {
   for (const answer of [() => Promise.reject(new TypeError("Failed to fetch")), async () => new Response("{}", { status: 429 }), async () => new Response("<html>"), async () => Response.json({ chains: [{ id: 1 }] })]) {

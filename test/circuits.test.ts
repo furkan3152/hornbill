@@ -1,4 +1,4 @@
-/** The proof files, as the browser takes them from Hornbill's server. */
+/** The proof files, as the browser takes them from our server. */
 import { createHash } from "node:crypto";
 import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
 import { afterEach, expect, it, vi } from "vitest";

@@ -15,6 +15,7 @@ import { createGzip } from "node:zlib";
 import { Limiter, visitor } from "./limit.ts";
 import * as links from "./links.ts";
 import * as payouts from "./payouts.ts";
+import { NAME } from "../src/name.ts";
 import { PATHS } from "./pool.ts";
 import * as rpc from "./rpc.ts";
 import { HEADERS } from "./headers.ts";
@@ -27,6 +28,7 @@ const API = new Map<string, Record<string, Run>>([
   ...PATHS,
 ]);
 const MAX_BODY = 200_000;
+const OURS = `Only ${NAME}'s own page can use this.`;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
   ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".mp4": "video/mp4", ".webm": "video/webm", ".webp": "image/webp",
@@ -71,7 +73,7 @@ async function listFiles(root: string): Promise<Map<string, File>> {
 
 /** Compressed copies nearly halve the proof files. Until one is ready, the plain file is served. */
 async function compress(files: Map<string, File>) {
-  const dir = await mkdtemp(join(tmpdir(), "hornbill-"));
+  const dir = await mkdtemp(join(tmpdir(), "page-"));
   for (const f of files.values()) {
     if (PACKED.has(extname(f.at)) || f.size < 1000) continue;
     const at = join(dir, f.etag);
@@ -111,7 +113,7 @@ export async function api(path: string, req: IncomingMessage, res: ServerRespons
   if (!methods) return say(res, 404, "There is nothing at this address.");
   const run = methods[req.method ?? ""];
   if (!run) return say(res, 405, "This address does not take that method.", { allow: Object.keys(methods).join(", ") });
-  if (!fromOurPage(req)) return say(res, 403, "Only Hornbill's own page can use this.", { connection: "close" });
+  if (!fromOurPage(req)) return say(res, 403, OURS, { connection: "close" });
   const who = whois(req);
   if (!requests.take(who)) return say(res, 429, "Too many requests. Wait a minute.", { "retry-after": requests.wait, connection: "close" });
   if ([...coming.values()].filter((w) => w === who).length >= MAX_COMING_EACH) return say(res, 429, "Too many requests at once.", { "retry-after": 1, connection: "close" });
@@ -143,7 +145,7 @@ export async function api(path: string, req: IncomingMessage, res: ServerRespons
 async function file(files: Map<string, File>, path: string, req: IncomingMessage, res: ServerResponse) {
   if (req.method !== "GET" && req.method !== "HEAD") return say(res, 405, "This address does not take that method.", { allow: "GET, HEAD" });
   const f = files.get(path === "/" ? "/index.html" : path);
-  if (!f) return void res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("There is no page here. Hornbill lives at the front page: /");
+  if (!f) return void res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end(`There is no page here. ${NAME} lives at the front page: /`);
   const packed = takesGzip(req) ? f.gzip : undefined;
   // Names under /assets carry a hash of the content, and the page asks for a proof file with its own. The rest is checked each time, which costs no download when it is unchanged.
   const named = path.startsWith("/assets/") || req.url!.split("?v=")[1]?.startsWith(f.etag);
@@ -158,7 +160,7 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
     const total = path.startsWith("/circuits/ragequit/") ? wayOutBytes : allProofBytes;
     const who = whois(req);
     const site = req.headers["sec-fetch-site"];
-    if (site !== undefined && site !== "same-origin") return say(res, 403, "Only Hornbill's own page can use this.");
+    if (site !== undefined && site !== "same-origin") return say(res, 403, OURS);
     if (!proofBytes.room(who, size)) return say(res, 429, "Your network has downloaded the proof files too often today. Try again tomorrow.", { "retry-after": proofBytes.wait });
     if (!total.room("all", size)) return say(res, 503, "The proof files were downloaded too often today. Try again tomorrow.", { "retry-after": total.wait });
     // Counts what is really sent, so asking and hanging up costs others nothing.
@@ -215,5 +217,5 @@ export async function app(root: string) {
 if (process.argv[1] === import.meta.filename) {
   const { server, compressed } = await app(join(import.meta.dirname, "../dist"));
   compressed.catch((e: Error) => console.error(`No compressed copies: ${e.name}`));
-  server.listen(Number(process.env.PORT ?? 3000), "0.0.0.0", () => console.log("Hornbill is up"));
+  server.listen(Number(process.env.PORT ?? 3000), "0.0.0.0", () => console.log(`${NAME} is up`));
 }

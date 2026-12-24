@@ -138,7 +138,7 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   expect([told("node", bare(D)), told("node", bare(toBig[0]!.hash)), told("ours", bare(S)), told("relayer", bare(S)), told("direct", bare(big.address))].flat()).toHaveLength(5);
   // That one payment home is all that 0xbow hears from the browser itself, and so with its IP address.
   expect(fork.heard.direct.map((q) => q.split(" ")[0])).toEqual(["/direct/relayer/v1/details", "/direct/relayer/v1/quote/evm/56/receive", "/direct/relayer/v1/relay/evm/56/withdrawal"]);
-  // Hornbill's server was asked who got the payments, but always for everybody's and never for one of them.
+  // Our server was asked who got the payments, but always for everybody's and never for one of them.
   const everybody = (await fetchPublicRecord(fork.services)).spends.filter((s) => s.asset === PP_USDT.toLowerCase()).map((s) => s.hash);
   const lists = fork.heard.ours.filter((q) => q.startsWith(LIST)).map((q) => JSON.parse(q.slice(LIST.length)).hashes as string[]);
   expect(lists.length).toBeGreaterThan(0);
@@ -223,7 +223,7 @@ it("takes a deposit home that was never used while the relayer is down, and puts
   expect(again.view()).toMatchObject({ pool: { ready: [], waiting: [] } });
   expect(Number(formatEther(again.view().loose!.usdt)).toFixed(2)).toBe("1020.00");
   await must(again, again.back(big.address));
-  // Everyone can see this way home on the chain. Hornbill's server still was not told whose it is.
+  // Everyone can see this way home on the chain. Our server still was not told whose it is.
   const near = [address, big.address, ...notes.flatMap((n) => [BigInt(n.commitment), BigInt(n.label), n.shares])].flatMap(bare);
   expect(told("ours", near, start)).toEqual([]);
   expect(told("node", bare(address))).toHaveLength(1);

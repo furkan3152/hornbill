@@ -200,7 +200,7 @@ it("opens an account that another app has made, and lets its money out, but puts
   expect(k.view().trouble).toContain("not sealed");
   expect([sent, vi.mocked(pools.registerKeystore).mock.calls, vi.mocked(flows.shield).mock.calls]).toEqual([[], [], []]);
   expect(await k.refill(20), k.view().trouble ?? "").toBe(true);
-  // One of Hornbill's own.
+  // One of our own.
   sealed = true;
   await start();
   expect(k.view().sealed).toBe(true);
@@ -471,7 +471,7 @@ it("brings money home in private to any other wallet, but not to a small one", a
   });
   expect(await k.home(BIG, 50)).toBe(true);
   expect(vi.mocked(spend.payOut).mock.calls[0]![0]).toMatchObject({ to: BIG, usdt: e(50), gas: false, home: true, relayer: STRAIGHT });
-  // All of it belongs to the big wallet's side, which Hornbill's server never hears of: the address, the change, the transaction and the exact sums.
+  // All of it belongs to the big wallet's side, which our own server never hears of: the address, the change, the transaction and the exact sums.
   expect(marks.home).toEqual(expect.arrayContaining([BIG, CHANGE, HASH]));
   for (const m of [BIG, CHANGE, HASH]) expect(marks.away).not.toContain(m);
   expect(asked).toBe(1);
@@ -687,7 +687,7 @@ it("counts nothing twice that has just left the pool in public", async () => {
   expect(sent.map((t) => t.to)).toEqual([USDT, BIG]);
 });
 
-it("turns loose shares into USDT without telling Hornbill's server how many", async () => {
+it("turns loose shares into USDT without telling our own server how many", async () => {
   const asking: number[] = [];
   vi.mocked(flows.sharesToUsdt).mockImplementation(async () => (asking.push(near), (shares = 0n), HASH));
   await ready();

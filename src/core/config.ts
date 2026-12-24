@@ -1,4 +1,5 @@
 import type { Address } from "viem";
+import { NAME } from "../name.ts";
 
 export const CHAIN_ID = 56;
 
@@ -59,10 +60,10 @@ export const mostHome = (ready: readonly { shares: bigint }[], rate: bigint): nu
 /** A watcher makes a list of suspects for a refill and looks at the first few first. From this place on the refill hides, as far as we can tell. */
 export const FAR = 4;
 /** Why a refill stopped at a small wallet whose link is "unknown". The person may go on all the same. */
-export const UNREAD = "Hornbill could not read the whole history of this small wallet, so it cannot tell whether it is tied to your other wallets. Nothing was sent.";
+export const UNREAD = `${NAME} could not read the whole history of this small wallet, so it cannot tell whether it is tied to your other wallets. Nothing was sent.`;
 
 /** Where the browser keeps the refill wallet. */
-export const STORAGE_KEY = "hornbill:refill-wallet";
+export const STORAGE_KEY = "refill-wallet";
 
 /**
  * Free public nodes. They hear of the refill wallet, and only they. The first

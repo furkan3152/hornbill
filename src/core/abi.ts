@@ -1,6 +1,6 @@
 import { parseAbi } from "viem";
 
-/** The parts of the pool's own contract that Hornbill uses. */
+/** The parts of the pool's own contract that are used here. */
 export const poolAbi = parseAbi([
   "struct RagequitProof { uint256[2] pA; uint256[2][2] pB; uint256[2] pC; uint256[7] pubSignals; }",
   "function ragequit(RagequitProof proof)",

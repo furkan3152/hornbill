@@ -10,7 +10,7 @@ export interface Services {
   /** The same relayer, for money that goes home. */
   home: string;
 }
-/** For whoever runs this on a computer of their own. The page asks through Hornbill's server: see `servicesAt`. */
+/** For whoever runs this on a computer of their own. The page asks through our own server: see `servicesAt`. */
 export const LIVE: Services = { asp: ASP_URL, relayer: RELAYER_URL, home: RELAYER_URL };
 
 export interface PublicDeposit {

@@ -18,6 +18,7 @@ import { type Pool, answered, assertSealed, readRegistration, registerKeystore }
 import { type Attempt, type Payment, type SpendStage, assertReceiver, payOut, payments, settleAttempt } from "./spend.ts";
 import type { Send } from "./tx.ts";
 import { type Question, type RefillWallet, accountOf, makeWords, quiz, readWords } from "./words.ts";
+import { NAME } from "../name.ts";
 
 export interface Tools {
   /** Reads through `ways`. */
@@ -463,7 +464,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   async function pay(k: Kept, pool: Pool, shown: Attempt | null, { to, usdt, gas, home }: { to: Address; usdt: number; gas: boolean; home?: true }, step: (s: SpendStage) => void) {
     const last = await settlePayment(k, pool);
     if (last?.state === "done" || (!last && shown && settled.get(shown.input) !== "lost")) throw new Error(LANDED);
-    if (last?.state === "open") throw new Error("Your last payment is still open: it was handed over, and BNB Chain does not show yet what became of it. Hornbill keeps looking. Nothing else was sent.");
+    if (last?.state === "open") throw new Error(`Your last payment is still open: it was handed over, and BNB Chain does not show yet what became of it. ${NAME} keeps looking. Nothing else was sent.`);
     const result = await payOut({
       session: pool.session,
       client,
@@ -476,7 +477,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       repeats: last?.state === "unspent" ? last.attempt : undefined,
       save: async (attempt) => void (attempt ? await insist(update(k, (k) => ({ ...k, attempt }))) : await update(k, (k) => without(k, "attempt"))),
     });
-    if (result.state === "open") throw new Error("The payment was handed over, but it has not shown up on BNB Chain yet. Hornbill keeps looking, so do not pay again.");
+    if (result.state === "open") throw new Error(`The payment was handed over, but it has not shown up on BNB Chain yet. ${NAME} keeps looking, so do not pay again.`);
     payees.set(result.txHash, { to, usdt: result.received });
   }
   /** Before any money moves there: it is no contract, and this browser still knows it after a crash. */
@@ -518,7 +519,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     forget: () =>
       plainly(async () => {
         const free = (idle: boolean) => {
-          if (!idle) throw new Error("Something is still on its way. Hornbill needs the words until it has arrived.");
+          if (!idle) throw new Error(`Something is still on its way. ${NAME} needs the words until it has arrived.`);
         };
         free(!view.job);
         await store.withLock("wallet", () => store.change((k) => (free(!k || (!k.deposit && !openIn(k))), null)));
@@ -556,7 +557,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         await assertSealed(pool);
         const inside = registered ? (total(await notesOf(pool)) * rate) / ONE : 0n;
         const room = parseEther(String(MOST_IN)) - inside;
-        if (room < parseEther(String(LEAST_IN))) throw new Error(`Hornbill puts at most ${MOST_IN} USDT into the pool for you while it is this young. What is above that can go back to your big wallet.`);
+        if (room < parseEther(String(LEAST_IN))) throw new Error(`${NAME} puts at most ${MOST_IN} USDT into the pool for you while it is this young. What is above that can go back to your big wallet.`);
         await ways.atHome(async () => {
           step("register");
           await registerKeystore(pool, pause);

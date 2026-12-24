@@ -3,7 +3,7 @@
  * money: made-up people who each put 50 USDT into the pool and paid 20 out of it
  * again. The pool's own SDK makes their keys, numbers and sealed messages, and
  * they are written down as the pool's contracts would. Some made their keys the
- * usual way, the others are refill wallets of Hornbill's. In the end every
+ * usual way, the others are refill wallets of ours. In the end every
  * private key is handed over whose public half is there to see.
  */
 import { CryptoService, NoteComputationService, PoseidonHashService, type ProtocolKeys, utils } from "@0xbow/privacy-pools-v2-sdk";

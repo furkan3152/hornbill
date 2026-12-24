@@ -1,9 +1,9 @@
 /**
- * The way to the money for the day when Hornbill's page is gone: npm run recover.
+ * The way to the money for the day when our page is gone: npm run recover.
  * It asks for the 12 words on the terminal, keeps them nowhere, and offers four
  * things: money out of the pool in private, everything out of it in public, away
  * with what the refill wallet holds, and the key that opens the account in 0xbow's
- * own app. Hornbill's server is never asked, the pool's relayer only for a payment
+ * own app. Our server is never asked, the pool's relayer only for a payment
  * in private, and nobody hears the address of a small wallet. See docs/recovery.md.
  */
 import { access, readFile } from "node:fs/promises";

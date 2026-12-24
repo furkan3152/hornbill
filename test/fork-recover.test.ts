@@ -1,5 +1,5 @@
 /**
- * The day when Hornbill's page is gone, on a fork of BNB Chain: scripts/recover.ts
+ * The day when our page is gone, on a fork of BNB Chain: scripts/recover.ts
  * gets the money with the 12 words alone. Contracts and proofs are real. The page
  * makes the deposits first; from then on its server and the relayer are never
  * asked. The test plays the person at the terminal, and nodes as strict as the
@@ -65,7 +65,7 @@ async function sit(places: Places, answers: string[]) {
   const shown = screen.join("\n");
   note(`${shown}\n(${((Date.now() - t0) / 1000).toFixed(0)} seconds)\n`);
   expect(left, shown).toEqual([]);
-  // The words show nowhere, and Hornbill's server is not asked, so it asks nobody either. The relayer is asked only by whoever wants it.
+  // The words show nowhere, and our server is not asked, so it asks nobody either. The relayer is asked only by whoever wants it.
   expect(shown).not.toContain(answers[0]!.split(" ").slice(0, 2).join(" "));
   const { ours, asp, relayer: through } = w.fork.heard;
   expect([ours, asp, through]).toEqual([[], [], []]);

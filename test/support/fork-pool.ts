@@ -4,7 +4,7 @@
  * the relayer are the live ones except where a fork cannot use them: our own
  * deposits are approved here, and the relayer's transaction is sent from its
  * account by the test. Contracts, proofs and the relayer's quotes are real, and
- * so is the code of Hornbill's own server, which asks the index and the relayer
+ * so is the code of our own server, which asks the index and the relayer
  * for the browser. Whatever each of them is told is written down in `heard`.
  */
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
@@ -37,7 +37,7 @@ const read = async (req: IncomingMessage) => {
 };
 const getJson = async (url: string) => (await fetch(url)).json() as Promise<any>;
 
-/** Hornbill's own server, as its page would ask it. The node has no path of its own here. */
+/** Our own server, as its page would ask it. The node has no path of its own here. */
 async function ourServer(req: IncomingMessage, body: string, res: ServerResponse) {
   const { api } = await import("../../server/index.ts");
   const url = `/api${req.url!.slice("/ours".length) || "/rpc"}`;
@@ -46,9 +46,9 @@ async function ourServer(req: IncomingMessage, body: string, res: ServerResponse
 }
 
 export class ForkServices {
-  /** The node that Hornbill pays for. Only its server knows this address. */
+  /** The node that we pay for. Only its server knows this address. */
   readonly paid: string;
-  /** Hornbill's own server, with its real code. */
+  /** Our own server, with its real code. */
   readonly ours: string;
   /** Any public node. */
   readonly node: string;

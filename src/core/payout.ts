@@ -20,7 +20,7 @@ export function payee(logs: Log[]): Payee {
 }
 
 /**
- * Who got each of these payments. Hornbill's server is always asked about the
+ * Who got each of these payments. Our own server is always asked about the
  * pool's whole public list and never about a part of it, so it cannot tell which
  * of them are this person's. Null: not known.
  */

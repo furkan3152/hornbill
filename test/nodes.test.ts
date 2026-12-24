@@ -6,7 +6,7 @@ import { POOL, PP_USDT, USDT } from "../src/core/config.ts";
 import { WouldLink, ways } from "../src/core/nodes.ts";
 import { readable } from "../src/readable.ts";
 
-const OURS = "https://hornbill.test/api/rpc";
+const OURS = "https://ours.test/api/rpc";
 const NODES = ["https://one.test", "https://two.test"];
 const REFILL = "0x00000000000000000000000000000000000000D1";
 const SMALL = "0x00000000000000000000000000000000000000A1";

@@ -7,7 +7,7 @@
  * key. The public half of that key stands in the pool's keystore for whoever has set
  * it. A large quantum computer could work out the private half and read whose
  * payment it was. This asks BNB Chain for everybody who ever put money in, and
- * prints totals, never an address. A refill wallet of Hornbill's counts as well: it
+ * prints totals, never an address. A refill wallet of ours counts as well: it
  * shows a key too, only that no note is sealed to it, and nobody can see that here.
  */
 import { type Address, createPublicClient, http } from "viem";

@@ -17,7 +17,7 @@ const usual = async (of: RefillWallet) => deriveKeys(of.address, await of.signTy
 
 const poseidon = await PoseidonHashService.create();
 const hash = (...parts: string[]) => BigInt(poseidon.hash(parts as never));
-/** What the pool's keystore holds for a refill wallet that Hornbill has registered. */
+/** What the pool's keystore holds for a refill wallet that was registered here. */
 const registered = async (account = KNOWN) => {
   const { keys, second } = await openKeys(account, null);
   return { nullifyingKeyHash: hash(keys.privateNullifyingKey), viewingKey: BigInt(second.viewingPublicKey) };
@@ -44,7 +44,7 @@ it("takes no key from a signature, which a computer that breaks the wallet's own
   const { keys, second } = await openKeys(KNOWN, null);
   const ours = [keys.privateNullifyingKey, keys.privateRevocableKey, keys.viewingPrivateKey, keys.viewingPublicKey];
   for (const k of [theirs.privateNullifyingKey, theirs.privateRevocableKey, theirs.viewingPrivateKey, theirs.viewingPublicKey]) expect(ours).not.toContain(k);
-  // But the one that the chain shows: whoever pays this wallet in private seals to it, and no note of Hornbill's own.
+  // But the one that the chain shows: whoever pays this wallet in private seals to it, and no note of our own.
   expect(second.viewingPublicKey).toBe(theirs.viewingPublicKey);
 });
 
@@ -57,7 +57,7 @@ it("opens a registered wallet as long as the pool knows it by the key of these w
   const mine = await registered();
   const open = await openKeys(KNOWN, null);
   expect(await openKeys(KNOWN, mine)).toEqual(open);
-  // Hornbill stopped halfway, or another app wrote its own viewing key there. The money is still the same.
+  // It stopped halfway, or another app wrote its own viewing key there. The money is still the same.
   for (const viewingKey of [0n, 7n]) expect(await openKeys(KNOWN, { ...mine, viewingKey })).toEqual(open);
 });
 
@@ -151,7 +151,7 @@ it("starts the search for notes at the block that registered the account, becaus
   expect(searchFrom(on, 6n, look)).toBe(700n);
   // Not registered: there is nothing that is older than the record.
   expect(searchFrom(null, 6n, look)).toBe(900n);
-  // Registered a moment ago, or in a way that Hornbill does not know, or no record at all: it looks at everything.
+  // Registered a moment ago, or in a way that is not known here, or no record at all: it looks at everything.
   expect(searchFrom(on, 8n, look)).toBe(BigInt(POOL_START_BLOCK));
   expect(searchFrom(on, 6n, null)).toBe(BigInt(POOL_START_BLOCK));
 });

@@ -10,6 +10,7 @@ import { poolAbi } from "./abi.ts";
 import { LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./config.ts";
 import { type Payee, payee, payees, transfers } from "./payout.ts";
 import { insides } from "./pool.ts";
+import { NAME } from "../name.ts";
 
 export type PoolReader = Pick<PublicClient, "readContract" | "getBlock" | "getTransactionReceipt">;
 type Terms = Parameters<NonNullable<ReturnType<EvmPoolSession["yieldFor"]>>["withdraw"]["prepareYieldWithdrawRelay"]>[0]["signedFeeCommitment"];
@@ -60,7 +61,7 @@ const TERMS_MS = 120_000;
 const CLOCK_MS = 60_000;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const strange = (what: string) => new Error(`The relayer's offer has ${what}, so Hornbill refused it. ${STAYS}`);
+const strange = (what: string) => new Error(`The relayer's offer has ${what}, so ${NAME} refused it. ${STAYS}`);
 
 /** Money sent to any of these is lost or goes in a circle. The last three are LI.FI, Multicall and the usual address for burning. */
 const NEVER: Address[] = [USDT, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, ...Object.values(POOL), "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", "0xcA11bde05977b3631167028862bE2a173976CA11", "0x000000000000000000000000000000000000dEaD"];

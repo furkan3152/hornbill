@@ -1,7 +1,8 @@
 import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
 import { bytesToHex } from "viem";
+import { NAME } from "../name.ts";
 
-/** The circuits Hornbill proves with: deposit, ragequit, and spends of one or two notes. */
+/** The circuits that proofs are made with here: deposit, ragequit, and spends of one or two notes. */
 export const CIRCUITS = ["deposit", "ragequit", "transact_1x1", "transact_1x2", "transact_2x1", "transact_2x2"] as const;
 
 /**
@@ -19,7 +20,7 @@ export function circuitsAt(base: string, manifest = DEFAULT_CIRCUIT_MANIFEST as 
       return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))) === `0x${want}` ? bytes : null;
     };
     const bytes = (await get()) ?? (await get("reload"));
-    if (!bytes) throw new Error("A proof file is not the one that the pool's own code names, so Hornbill stopped. Nothing was sent.");
+    if (!bytes) throw new Error(`A proof file is not the one that the pool's own code names, so ${NAME} stopped. Nothing was sent.`);
     return bytes;
   };
   return { getWasm: file("wasm", "wasmSha256"), getProvingKey: file("zkey", "provingKeySha256"), getVerificationKey: file("vkey.json", "verificationKeySha256") };

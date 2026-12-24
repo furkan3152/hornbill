@@ -1,6 +1,6 @@
 /**
  * The refill wallet: an ordinary wallet made of twelve ordinary words, on this
- * device. Any wallet app opens it with the same words, so nobody needs Hornbill
+ * device. Any wallet app opens it with the same words, so nobody needs us
  * to get at the money.
  */
 import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";

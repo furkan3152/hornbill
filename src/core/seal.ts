@@ -2,7 +2,7 @@
  * The seal. The pool's SDK makes an account's keys out of one signature of its
  * wallet. Whoever works out the wallet's private key can make that signature
  * again, and the public key to work it out from stands on the chain for ever.
- * A large quantum computer could do it. So Hornbill gives the SDK 65 bytes in
+ * A large quantum computer could do it. So this gives the SDK 65 bytes in
  * its place that come from the 12 words by hashes alone. See docs/seal.md.
  */
 import { hkdf } from "@noble/hashes/hkdf.js";

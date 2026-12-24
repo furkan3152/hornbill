@@ -1,6 +1,6 @@
 /**
  * Who is asked about which wallet. Public nodes know the refill wallet and the
- * big one, Hornbill's server knows the small one, so that neither of them could
+ * big one, our own server knows the small one, so that neither of them could
  * write down that they belong to the same person. A question that would tell
  * somebody about both sides is never asked.
  */
@@ -8,20 +8,21 @@ import { type Hex, type Log, type Transport, custom, encodeEventTopics, fallback
 import { bsc } from "viem/chains";
 import { poolAbi } from "./abi.ts";
 import { POOL } from "./config.ts";
+import { NAME } from "../name.ts";
 
 /** An address, or a number the chain knows a note or a transaction by. */
 export type Mark = string | bigint;
 
 export class WouldLink extends Error {
   constructor() {
-    super("Hornbill stopped, because this step would have shown your two wallets together. Nothing was sent.");
+    super(`${NAME} stopped, because this step would have shown your two wallets together. Nothing was sent.`);
   }
 }
 
 /** A payment that this page has not made: another device has, or the page before it was loaded again. Whoever is asked about it learns whose it is, so the pool's public list has to show it first. */
 export class NotYet extends Error {
   constructor() {
-    super("Your last payment is not on the pool's public list yet, so Hornbill cannot see what is left. It looks again in a few seconds.");
+    super(`Your last payment is not on the pool's public list yet, so ${NAME} cannot see what is left. It looks again in a few seconds.`);
   }
 }
 
@@ -77,7 +78,7 @@ export function ways(ours: string, nodes: readonly string[]): Ways {
     const text = JSON.stringify(params ?? []).toLowerCase();
     const { data, fromBlock, toBlock } = (params as { data?: string; fromBlock?: string; toBlock?: string }[] | undefined)?.[0] ?? {};
     const asks = String(data ?? "").slice(0, 10);
-    if (asks === SPENT) throw new Error("Hornbill was about to give away one of its own numbers, so it stopped. Nothing was sent.");
+    if (asks === SPENT) throw new Error(`${NAME} was about to give away one of its own numbers, so it stopped. Nothing was sent.`);
     // The SDK confirms this person's own public exit by asking for its block, and the block tells whose it is.
     const ownExit = method === "eth_getLogs" && fromBlock !== undefined && fromBlock === toBlock && text.includes(EXIT);
     const near = method === "eth_sendRawTransaction" || ownExit || names(homes, text);

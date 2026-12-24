@@ -158,7 +158,7 @@ describe("the pool's index", () => {
 
 describe("the page and everybody it asks", () => {
   // Whatever 0xbow is asked goes through the server the page came from, so 0xbow does not see this device's IP address.
-  const HERE = "https://hornbill.example";
+  const HERE = "https://ours.example";
   const WORDS = "test test test test test test test test test test test junk";
   /** The block in which the wallet of these words has registered. Everyone can look up whose it is. */
   const REGISTERED = 140_111_222;

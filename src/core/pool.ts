@@ -32,6 +32,7 @@ import { NotYet, type Ways } from "./nodes.ts";
 import { type Look, type PublicRecord, type Ragequit, type Screening, type Services, TooOften, askIndex, lookAtIndex } from "./record.ts";
 import type { Send, TxRequest } from "./tx.ts";
 import type { RefillWallet } from "./words.ts";
+import { NAME } from "../name.ts";
 
 /** What this file and flows.ts ask of BNB Chain. */
 export type Chain = Pick<PublicClient, "readContract" | "simulateContract" | "waitForTransactionReceipt">;
@@ -89,7 +90,7 @@ export async function readRegistration(chain: Chain, address: Address): Promise<
   return BigInt(hash) === 0n ? null : { nullifyingKeyHash: BigInt(hash), viewingKey: BigInt(viewingKey) };
 }
 
-const OTHER_KEYS = "The pool knows this wallet by other keys than these words give, so Hornbill stopped. Nothing was moved. If you registered it in another Privacy Pools app, use that app.";
+const OTHER_KEYS = `The pool knows this wallet by other keys than these words give, so ${NAME} stopped. Nothing was moved. If you registered it in another Privacy Pools app, use that app.`;
 const UNSEALED = "This refill wallet is not sealed: what stands on the chain is enough to work out the key to its payments one day. So no new money goes in. Take home what is in the pool, and start again with a new refill wallet.";
 
 /** The hashes the SDK registers and proves with. */
@@ -106,14 +107,14 @@ async function assertSameKeys(address: Address, keys: ProtocolKeys, on: Registra
 }
 
 export interface Keys {
-  /** The account's own. Hornbill's payments are made and read with these. */
+  /** The account's own. Its payments are made and read with these. */
   keys: ProtocolKeys;
   /** The 65 bytes that `keys` were made of. */
   secret: Hex;
   /**
    * The second key, as the pool's docs make it out of the wallet's signature. Its public
    * half is the one that the chain gets to see, so that others can pay this wallet in
-   * private. No note of Hornbill's own is sealed to it.
+   * private. No note that is made here is sealed to it.
    */
   second: Pick<ProtocolKeys, "viewingPublicKey" | "viewingPrivateKey">;
   /** False when what stands on the chain leads to `keys` after all: another app has made the account, or shown its key. */
@@ -168,7 +169,7 @@ export async function askRelayer(url: string): Promise<RelayerChainDetails | nul
     [y?.underlying, USDT],
   ];
   if (d.type !== "evm" || y?.ppDecimals !== 18 || y.underlyingDecimals !== 18 || named.some(([a, b]) => a?.toLowerCase() !== b.toLowerCase())) {
-    throw new Error("The relayer names other contracts than the ones Hornbill knows, so Hornbill stopped. Nothing was moved. You can still take deposits back in public.");
+    throw new Error(`The relayer names other contracts than the ones ${NAME} knows, so it stopped. Nothing was moved. You can still take deposits back in public.`);
   }
   return d;
 }
@@ -182,7 +183,7 @@ export function expectCall(tx: TxRequest, to: Address, abi: Abi, ...names: strin
     // Refused below.
   }
   if (!call || !names.includes(call.functionName) || tx.to.toLowerCase() !== to.toLowerCase() || BigInt(tx.value ?? 0) !== 0n) {
-    throw new Error("Hornbill was about to ask for a transaction it does not expect, so it stopped. Nothing was sent.");
+    throw new Error(`${NAME} was about to ask for a transaction it does not expect, so it stopped. Nothing was sent.`);
   }
   return call.args ?? [];
 }
@@ -193,7 +194,7 @@ function sdkWallet(address: Address, send: Send) {
     getAccounts: async () => [address],
     getChainId: async () => CHAIN_ID,
     signTypedData: async (): Promise<Hex> => {
-      throw new Error("Hornbill does not ask for this signature.");
+      throw new Error(`${NAME} does not ask for this signature.`);
     },
     sendTransaction: async (tx: TxRequest) => {
       if (tx.to.toLowerCase() === POOL.keystore.toLowerCase()) expectCall(tx, POOL.keystore, KEYSTORE_WRITE_ABI as Abi, "setAuthPolicy");
