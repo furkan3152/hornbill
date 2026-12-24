@@ -1,9 +1,9 @@
 /** The attack on made-up users, among the real people of the pool's record of 23 December 2026. */
 import { expect, it } from "vitest";
-import { attack, rank } from "../scripts/attack.ts";
-import { PP_USDT, REFILLS } from "../src/core/config.ts";
+import { type Case, attack, inARow, letThrough, rank } from "../scripts/attack.ts";
+import { FAR, PP_USDT, REFILLS } from "../src/core/config.ts";
 import { deal } from "../src/core/crowd.ts";
-import { byClock, bySize, traces } from "../src/core/guess.ts";
+import { type Count, byClock, bySize, traces } from "../src/core/guess.ts";
 import { parsePublicRecord } from "../src/core/record.ts";
 import snapshot from "./fixtures/record.json";
 
@@ -65,6 +65,34 @@ it("finds people like ours among the likely ones when more of them use the app",
   expect(now.map((c) => c.opened)).toEqual([1, 1, 1]);
   then.forEach((c) => expect(c.opened).toBeLessThanOrEqual(26));
   expect(then.reduce((a, c) => a + c.opened, 0)).toBeGreaterThan(3);
+});
+
+it("asks whoever knows our rules about the same refills as everybody else", () => {
+  const made = (days: number, putIn: number, shown: number) => ({ days, putIn, shown }) as Case;
+  const [soon, week, early, small] = [made(1, 500, 9), made(7, 500, 4), made(14, 500, 3), made(14, 50, 12)];
+  expect(letThrough([soon, week, early, small])).toEqual([week, small]);
+});
+
+it("puts wallets first that have sent as few transactions as a refill wallet, for whoever looks at that too", async () => {
+  const plan = { person: 30, days: 7, putIn: 500 };
+  const [plain, alone, all] = [await attack(record, plan), await attack(record, plan, new Set()), await attack(record, plan, new Set(record.deposits.map((d) => d.from.toLowerCase())))];
+  expect(plain.some((c) => c.rules > 1)).toBe(true);
+  // Nobody else looks like one, so ours is the first suspect. When all others do, the look says nothing.
+  expect(alone.map((c) => c.look)).toEqual(alone.map(() => 1));
+  expect(all.map((c) => c.look)).toEqual(all.map((c) => c.rules));
+  // The other lists do not change.
+  expect(alone.map(({ look, ...c }) => c)).toEqual(plain.map(({ look, ...c }) => c));
+});
+
+it("looks once a day until the app says go, and then refills in its rhythm until the app says stop", async () => {
+  // The app says go from the third day on, lets two refills through and promises one.
+  const says = async (day: number, paid: readonly number[]) => ({ place: day < 3 ? 1 : FAR + 1 - paid.length, lasts: day < 3 || paid.length > 1 ? 0 : 1 }) as Count;
+  const weekly = { from: FAR, day: (n: number) => 7 * n };
+  expect(await inARow(says, weekly, 60)).toEqual({ waited: 3, promised: 1, passed: 2, open: false });
+  // Nobody knows how it goes on after the last day of the record.
+  expect(await inARow(says, weekly, 9)).toEqual({ waited: 3, promised: 1, passed: 1, open: true });
+  expect(await inARow(says, weekly, 2)).toBe(null);
+  expect(await inARow(says, { ...weekly, from: FAR + 2 }, 60)).toBe(null);
 });
 
 it("gives the same numbers for the same record", async () => {

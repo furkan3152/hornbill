@@ -17,7 +17,7 @@ import { type Address, createPublicClient, http, parseEther } from "viem";
 import { bsc } from "viem/chains";
 import { FAR, FEE_SHARES, LEAST_IN, LEFT_IN, MOST_IN, PP_USDT, REFILLS, type Refill } from "../src/core/config.ts";
 import { type Crowd, type Deal, type Match, type Paid, crowd, deal, dice, matches } from "../src/core/crowd.ts";
-import { type Rule, type Trace, byClock, bySize, lists, stand, traces } from "../src/core/guess.ts";
+import { type Count, MOST, type Rule, type Trace, byClock, bySize, count, lists, stand, traces } from "../src/core/guess.ts";
 import { LIVE, type PublicDeposit, type PublicRecord, type PublicSpend, fetchPublicRecord, parsePublicRecord } from "../src/core/record.ts";
 
 const [HOUR, DAY] = [3_600, 86_400];
@@ -93,7 +93,7 @@ function alikes(n: number, time: number, days: number, roll: () => number): Pick
   return { deposits, spends };
 }
 
-type List = "clock" | "size" | "both" | "rules" | "waited" | "opened";
+type List = "clock" | "size" | "both" | "rules" | "look" | "waited" | "opened";
 /** One refill of a made-up person, and where that person stands on each of the attacker's lists, from 1. */
 export interface Case extends Plan, Record<List, number> {
   /** Which five days of the month it falls into. */
@@ -107,7 +107,8 @@ export interface Case extends Plan, Record<List, number> {
   /** Whether everyone would see who paid, had this person taken out everything at once. */
   named: boolean;
 }
-export async function attack(record: PublicRecord, plan: Plan): Promise<Case[]> {
+/** `look`: the wallets that have sent as many transactions as a refill wallet, if that is known. */
+export async function attack(record: PublicRecord, plan: Plan, look?: ReadonlySet<string>): Promise<Case[]> {
   const { person, days, putIn, more = 0 } = plan;
   const end = endOf(record);
   const time = Math.floor(end - MONTH + ((person + roller(person)()) / PEOPLE) * MONTH);
@@ -128,13 +129,16 @@ export async function attack(record: PublicRecord, plan: Plan): Promise<Case[]> 
     const { time: clock, both } = lists(d.waits);
     const [go, ours] = [toldToGo(before, paid), like(d, time)];
     const at = (rule: Rule) => place(rank(l, rule, any), ME);
+    // Somebody who has read these files crosses out whoever broke our limits, and puts those last whom the app told to wait.
+    const rules: Rule = (t) => (ours(t) ? both(t) * (t.who.some((w) => go.has(w)) ? 1 : 1e-6) : 0);
     return [{
       ...plan, part: Math.floor((time - end + MONTH) / (5 * DAY)), usdt, named,
       shown: stand(seen.filter((t) => !itsMe(t)), seen.find(itsMe)!, lists(before.waits)).place,
       after: crowd(before, { paid, me: ME, poolShares: then.held }).after,
       clock: at(clock), size: at(bySize), both: at(both),
-      // For somebody who has read these files: nobody who broke our limits, and last of all those whom the app told to wait.
-      rules: at((t) => (ours(t) ? both(t) * (t.who.some((w) => go.has(w)) ? 1 : 1e-6) : 0)),
+      rules: at(rules),
+      // The same, and wallets that look like a refill wallet come before all others.
+      look: look ? place(rank(l, (t) => rules(t) * (t.who.some((w) => w.startsWith(ME) || look.has(w)) ? 1 : 1e-12), roller(person, 8)), ME) : Infinity,
       // For somebody who knows our limits and that everybody waits about so many days.
       waited: at((t) => (ours(t) ? bySize(t) * (Math.abs(t.wait / DAY / days - 1) < 0.26 ? 1 : 1e-6) : 0)),
       // For somebody who can open every account but the sealed ones one day, and crosses them out.
@@ -144,11 +148,14 @@ export async function attack(record: PublicRecord, plan: Plan): Promise<Case[]> 
   });
 }
 
+/** What the app lets through after one or two weeks. */
+export const letThrough = (l: readonly Case[]) => l.filter((c) => c.days >= 7 && c.shown >= FAR);
+
 /** The same on every core. */
-async function attackAll(record: PublicRecord, plans: readonly Plan[]): Promise<Case[]> {
+async function attackAll(record: PublicRecord, plans: readonly Plan[], look?: ReadonlySet<string>): Promise<Case[]> {
   const n = Math.min(availableParallelism(), plans.length);
   const parts = await Promise.all(Array.from({ length: n }, (_, k) => new Promise<Case[][]>((done, fail) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { record, plans: plans.filter((_, i) => i % n === k) } });
+    const worker = new Worker(new URL(import.meta.url), { workerData: { record, look, plans: plans.filter((_, i) => i % n === k) } });
     worker.once("message", done).once("error", fail);
   })));
   return plans.flatMap((_, i) => parts[i % n]![Math.floor(i / n)]!);
@@ -171,6 +178,86 @@ async function weekly(record: PublicRecord, people = 30) {
     }
   }
   return rows;
+}
+
+/** When somebody refills one small wallet: first on the day on which the app shows `from` or more, and then so many days after that. */
+interface Rhythm {
+  from: number;
+  day: (refills: number) => number;
+}
+/** What came of it. */
+interface Run {
+  /** Days until the first refill. */
+  waited: number;
+  /** How many refills the app then said would pass, and how many did before it said stop. */
+  promised: number;
+  passed: number;
+  /** The record ended before the app said stop. */
+  open: boolean;
+}
+/** Looks at the app once a day, 30 days at most, and stops where it stops. `says`: what it says on a day, after refills on these days. `days`: how many the record still has. */
+export async function inARow(says: (day: number, paid: readonly number[]) => Promise<Count>, { from, day }: Rhythm, days: number): Promise<Run | null> {
+  for (let waited = 0; waited <= Math.min(30, days); waited++) {
+    const { place, lasts } = await says(waited, []);
+    if (place < from || lasts < 1) continue;
+    const paid = [waited];
+    while (paid.length < MOST) {
+      const next = waited + day(paid.length);
+      if (next > days) return { waited, promised: lasts, passed: paid.length, open: true };
+      if ((await says(next, paid)).lasts < 1) break;
+      paid.push(next);
+    }
+    return { waited, promised: lasts, passed: paid.length, open: false };
+  }
+  return null;
+}
+const WEEKLY = "one a week";
+const RHYTHMS: Record<string, Rhythm> = {
+  [WEEKLY]: { from: FAR, day: (n) => 7 * n },
+  "one every two weeks": { from: FAR, day: (n) => 14 * n },
+  "two a week, three days apart": { from: FAR, day: (n) => 7 * Math.floor(n / 2) + 3 * (n % 2) },
+  "two at once, every week": { from: FAR, day: (n) => 7 * Math.floor(n / 2) },
+  [`one a week, the first at ${FAR + 2} or more`]: { from: FAR + 2, day: (n) => 7 * n },
+};
+/** People put money in, each on another day, and refill by what the app says on the record as it was that day. */
+async function rhythms(record: PublicRecord) {
+  const end = endOf(record);
+  // Ours are dealt none of the payments, so one deal a day answers for all of them. That is a little strict: the app itself lets some more through.
+  const days = new Map<number, { d: Deal; held: bigint }>();
+  const runs: { putIn: number; usdt: Refill; rhythm: string; run: Run | null }[] = [];
+  /** For those whom the app told to wait on the first day: the day it named, the day it said go, and the last one looked at. */
+  const waits: { named: number; go: number; last: number }[] = [];
+  for (let person = 0; person < PEOPLE; person++) {
+    const last = 20 + person;
+    for (const putIn of PUT_IN.slice(1)) {
+      const mine = deposit(putIn, Math.floor(end - (last + roller(person, 9)()) * DAY));
+      const ask = async (usdt: Refill, day: number, on: readonly number[]) => {
+        const at = (x: number) => end - (last - x) * DAY;
+        const now = at(day);
+        if (!days.has(now)) {
+          const then = until(record, now);
+          days.set(now, { d: await deal({ ...then, asset: PP_USDT, own: [] }), held: then.held });
+        }
+        const { d, held } = days.get(now)!;
+        return count(d, usdt, { rate: parseEther(String(RATE)), now, paid: on.map((x) => refill(usdt, at(x))), me: ME, poolShares: held + mine.shares, since: mine.time, put: mine.shares });
+      };
+      for (const usdt of REFILLS) {
+        if (refill(usdt, 0).shares + LEFT_IN > mine.shares) continue;
+        const seen = new Map<string, Promise<Count>>();
+        const says = (day: number, on: readonly number[]) => {
+          const key = [day, ...on].join();
+          if (!seen.has(key)) seen.set(key, ask(usdt, day, on));
+          return seen.get(key)!;
+        };
+        const theirs = [];
+        for (const [rhythm, how] of Object.entries(RHYTHMS)) theirs.push({ putIn, usdt, rhythm, run: await inARow(says, how, last) });
+        runs.push(...theirs);
+        const { enough } = await says(0, []);
+        if (enough) waits.push({ named: Math.ceil((enough - end) / DAY) + last, go: theirs[0]!.run?.waited ?? Infinity, last: Math.min(30, last) });
+      }
+    }
+  }
+  return { runs, waits };
 }
 
 /** The clock on real payments whose sender everyone can see, as if nobody had noticed. Each case is left out of what it is judged by. */
@@ -202,7 +289,8 @@ function table(title: string, head: string[], rows: string[][]) {
   for (const r of [head, ...rows]) console.log(`  ${r.map((x, i) => (i ? x.padStart(wide[i]!) : x.padEnd(wide[i]!))).join("   ")}`);
 }
 
-async function report(record: PublicRecord) {
+/** `look`: see `attack`. Only the live record can tell. */
+async function report(record: PublicRecord, look?: ReadonlySet<string>) {
   const [end, times] = [endOf(record), record.deposits.map((d) => d.time)];
   const known = matches(record.deposits, record.spends, PP_USDT);
   const within = (s: number) => known.filter((m) => Math.max(...m.spends.map((x) => x.time)) - Math.max(...m.deposits.map((x) => x.time)) <= s).length;
@@ -218,7 +306,7 @@ What it gives away, without any user of ours
   const MORE = [5, 10, 25, 50];
   // One person of the simulation has put in 500 USDT, like the ones it is compared with.
   const simulated: Plan[] = MORE.flatMap((more) => people.map((person) => ({ person, days: 7, putIn: 500, more })));
-  const [real, several, cases] = await Promise.all([onRealOnes(record, known), weekly(record), attackAll(record, [...plans, ...simulated])]);
+  const [real, several, cases, { runs, waits }] = await Promise.all([onRealOnes(record, known), weekly(record), attackAll(record, [...plans, ...simulated], look), rhythms(record)]);
   console.log(`  the clock on these ${known.length}, as if nobody had noticed: ${right(real, "clock")}
 
 In every pair of numbers: the first suspect is the right one / the right one is among the first three.
@@ -240,15 +328,35 @@ ${PEOPLE} made-up people refill in the last 30 days, each at another moment.`);
   for (const days of [7, 14]) table(`How often the app shows ${FAR} or more, after about ${name(days)}`, sizes, cells(days, (l) => percent(often(l, go))));
 
   const week = all.filter((c) => c.days >= 7);
-  const groups = [week, week.filter((c) => c.putIn <= FIRST.most && c.usdt >= FIRST.refill && c.after >= FIRST.after), week.filter(go)];
+  const groups = [week, week.filter((c) => c.putIn <= FIRST.most && c.usdt >= FIRST.refill && c.after >= FIRST.after), letThrough(all)];
   const rows = ["whenever they like", `our first version: up to ${FIRST.most} USDT in, ${FIRST.after} came in later`, `now: up to ${MOST_IN} USDT in, the app shows ${FAR} or more`];
   table("All refills after one or two weeks, by the moment at which they are made", ["", "cases", "by the clock", "by the amount", "by both"],
     groups.map((l, i) => [rows[i]!, `${l.length}`, right(l, "clock"), right(l, "size"), right(l, "both")]));
   console.log(`  one standard error is up to ${chance(groups, "clock")} by the clock, ${chance(groups, "size")} by the amount and ${chance(groups, "both")} by both`);
-  const bySum = PUT_IN.map((x) => all.filter((c) => c.putIn === x && go(c)));
-  table(`Refills at a moment when the app showed ${FAR} or more, for somebody who also knows our rules`, ["", "cases", "goes by both", "others within our limits"],
-    bySum.map((l, i) => [`${PUT_IN[i]} USDT in`, `${l.length}`, l.length ? right(l, "rules") : "", l.length ? mean(l.map((c) => c.alike)).toFixed(1) : ""]));
-  console.log(`  one standard error is up to ${chance(bySum, "rules")}`);
+  const bySum = [...PUT_IN.map((x) => letThrough(all).filter((c) => c.putIn === x)), letThrough(all)];
+  table(`The last of these, for somebody who also knows our rules${look ? ", and for one who puts wallets first that have sent exactly four transactions by today" : ""}`, ["", "cases", "goes by both", ...(look ? ["and by the look"] : []), "others within our limits"],
+    bySum.map((l, i) => [PUT_IN[i] ? `${PUT_IN[i]} USDT in` : "together", `${l.length}`, ...(l.length ? [right(l, "rules"), ...(look ? [right(l, "look")] : []), mean(l.map((c) => c.alike)).toFixed(1)] : ["", "", ...(look ? [""] : [])])]));
+  console.log(`  one standard error is up to ${chance(bySum, "rules")}${look ? `, and ${chance(bySum, "look")} by the look` : ""}`);
+
+  const inRow = runs.flatMap(({ run, ...x }) => (run ? [{ ...x, ...run }] : []));
+  /** Where the record ends too early, it can only say that enough have passed. */
+  const passed = (l: typeof inRow, n: number) => percent(often(l.filter((x) => !x.open || x.passed >= n), (x) => x.passed >= n));
+  const fewer = (l: typeof inRow) => percent(often(l.filter((x) => !x.open || x.passed >= x.promised), (x) => x.passed < x.promised));
+  const at = (l: readonly number[], part: number) => `${[...l].sort((a, b) => a - b)[Math.floor(part * (l.length - 1))]}`;
+  table(`One refill a week for one small wallet, from the day on which the app first shows ${FAR} or more. ${PEOPLE} people, each puts in on another day`, ["", "go within 30 days", "after days", "refills in a row", "least to most", "promised", "fewer than promised"],
+    PUT_IN.slice(1).flatMap((putIn) => REFILLS.flatMap((usdt) => {
+      const l = inRow.filter((x) => x.rhythm === WEEKLY && x.putIn === putIn && x.usdt === usdt);
+      const [days, kept] = [l.map((x) => x.waited), l.map((x) => x.passed)];
+      return usdt < putIn ? [[`${putIn} USDT in, ${usdt} out`, percent(l.length / PEOPLE), ...(l.length ? [at(days, 0.5), at(kept, 0.5), `${at(kept, 0)} to ${at(kept, 1)}`, at(l.map((x) => x.promised), 0.5), fewer(l)] : ["", "", "", "", ""])]] : [];
+    })));
+  table("All of these together, in other rhythms", ["", "go within 30 days", "two or more pass", "three or more", "cases with two or more promised", "fewer passed then"], Object.keys(RHYTHMS).map((rhythm) => {
+    const l = inRow.filter((x) => x.rhythm === rhythm);
+    const more = l.filter((x) => x.promised > 1);
+    return [rhythm, percent(l.length / runs.filter((x) => x.rhythm === rhythm).length), passed(l, 2), passed(l, 3), `${more.length}`, fewer(more)];
+  }));
+  const [none, some] = [waits.filter((w) => w.named === Infinity), waits.filter((w) => w.named < Infinity)];
+  const kept = (times: number) => percent(often(some.filter((w) => w.go < Infinity || w.named * times <= w.last), (w) => w.go <= w.named * times));
+  console.log(`  On the first day the app named the day of the first refill in ${percent(some.length / waits.length)} of ${waits.length} cases. By that day it said go in ${kept(1)}, by twice the time in ${kept(2)}. Where it named none, it said go within 30 days in ${percent(often(none.filter((w) => w.go < Infinity || w.last === 30), (w) => w.go < Infinity))}.`);
 
   table("20 USDT a week, 30 people with 250 to 1000 USDT in, the first refill about a week after the deposit", ["refills", "by the clock", "by the amount", "by both", "later", "likely", "at most"],
     [1, 2, 3, 4].map((n) => several.filter((r) => r.refills === n)).map((l, i) => [`${i + 1}`, right(l, "clock"), right(l, "size"), right(l, "both"), ...(["after", "likely", "most"] as const).map((k) => mean(l.map((r) => r.others[k])).toFixed(1))]));
@@ -259,19 +367,21 @@ ${PEOPLE} made-up people refill in the last 30 days, each at another moment.`);
   console.log(`\nTaking out everything instead: everyone sees who it was in ${percent(often(all, (c) => c.named))} of the cases, however long they waited.`);
 }
 
-const job = workerData as { record: PublicRecord; plans?: Plan[] } | null;
+const job = workerData as { record: PublicRecord; plans?: Plan[]; look?: ReadonlySet<string> } | null;
 if (job?.plans) {
   const answers: Case[][] = [];
-  for (const plan of job.plans) answers.push(await attack(job.record, plan));
+  for (const plan of job.plans) answers.push(await attack(job.record, plan, job.look));
   parentPort!.postMessage(answers);
 } else if (process.argv[1]?.endsWith("attack.ts")) {
   const file = process.argv[2];
   const record = onlyUsdt(file ? parsePublicRecord(JSON.parse(await readFile(file, "utf8"))) : await fetchPublicRecord(LIVE));
+  let look: Set<string> | undefined;
   if (!file) {
-    // A refill wallet that was filled once has sent four transactions: two to register with the pool, one to allow the USDT and one to deposit it. The file has stand-ins for the wallets, so only the live record can say how many others have sent so few.
+    // A refill wallet that was filled once has sent four transactions: two to register with the pool, one to allow the USDT and one to deposit it. The file has stand-ins for the wallets, so only the live record can say how many others have sent so few. These are the counts of today, not those of the moment of each refill.
     const chain = createPublicClient({ chain: bsc, transport: http("https://bsc-dataseed.bnbchain.org", { batch: { batchSize: 20 } }) });
-    const sent = await Promise.all([...new Set(record.deposits.map((d) => d.from as Address))].map((address) => chain.getTransactionCount({ address })));
-    console.log(`Of ${sent.length} wallets ${sent.filter((n) => n === 4).length} have sent exactly four transactions, as a refill wallet has, ${sent.filter((n) => n < 4).length} fewer and ${sent.filter((n) => n > 10).length} more than ten.\n`);
+    const sent = await Promise.all([...new Set(record.deposits.map((d) => d.from as Address))].map(async (address) => ({ address, n: await chain.getTransactionCount({ address }) })));
+    look = new Set(sent.filter(({ n }) => n === 4).map(({ address }) => address.toLowerCase()));
+    console.log(`Of ${sent.length} wallets ${look.size} have sent exactly four transactions, as a refill wallet has, ${sent.filter(({ n }) => n < 4).length} fewer and ${sent.filter(({ n }) => n > 10).length} more than ten.\n`);
   }
-  await report(record);
+  await report(record, look);
 }
