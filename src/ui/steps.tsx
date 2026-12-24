@@ -55,7 +55,7 @@ export function Words({ keeper, v, play, onClose }: Place & { onClose: () => voi
     );
   return (
     <Panel title="Twelve words" step={mode} onClose={onClose}>
-      <p>They open your refill wallet: an ordinary new wallet that takes money from your big one, passes it through the shared pool and refills your small one.</p>
+      <p>They open your refill wallet: an ordinary new wallet that takes money from your big one, passes it through Privacy Pools and refills your small one.</p>
       <ol className="twelve">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
       <p>{play ? "In real life you write them down: whoever has them has the money, and nobody can bring them back." : "Write them on paper. Whoever has them has the money, and nobody can bring them back, not even Hornbill. This browser keeps them too, so whoever can open it can use the refill wallet."}</p>
       <Trouble v={v} />
@@ -181,7 +181,7 @@ export function Working({ v }: Place) {
   // Opening the pool comes before the first of them and takes a moment too.
   const n = v.job!.step === "look" ? STEPS.length : Math.max(0, STEPS.findIndex((s) => s === v.job!.step));
   return (
-    <Panel title="Your money goes into the shared pool" step="working">
+    <Panel title="Your money goes into Privacy Pools" step="working">
       <ol className="steps" aria-live="polite">
         {STEPS.map((s, i) => <li key={s} className={i < n ? "done" : i === n ? "now" : ""}>{SAYS[s]}</li>)}
       </ol>

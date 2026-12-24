@@ -171,7 +171,7 @@ try {
   const early = files.join();
   check(files.length === 6 && files.every((f) => /deposit|ragequit/.test(f)), `not the files for a deposit and a public exit: ${files}`);
   await press("Go on with 100 USDT");
-  await title("Your money goes into the shared pool");
+  await title("Your money goes into Privacy Pools");
   await page.waitForTimeout(1_500);
   await shot("going-in");
   await sees(/^0xbow is checking your money/, 180_000);

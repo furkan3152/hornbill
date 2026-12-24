@@ -324,6 +324,35 @@ export function perch(c: Ctx, x: number, y: number, ground: number) {
   sprite(c, [".LL", "LLl", "ll."], { L: P.leafL, l: P.leaf }, x + 14, y - 5);
 }
 
+const POOL_NAME = [
+  "www.www.w.w.w.www.www.w.w",
+  "w.w.w.w.w.w.w.w.w.w...w.w",
+  "www.ww..w.w.w.www.w....w.",
+  "w...w.w.w.w.w.w.w.w....w.",
+  "w...w.w.w..w..w.w.www..w.",
+  "",
+  "",
+  "...www.www.www.w...www",
+  "...w.w.w.w.w.w.w...w..",
+  "...www.w.w.w.w.w...www",
+  "...w...w.w.w.w.w.....w",
+  "...w...www.www.www.www",
+];
+/** The board by the water that says whose pool this is. `x` is its left edge, `y` its top. */
+export function signpost(c: Ctx, x: number, y: number, ground: number) {
+  const w = 31;
+  const h = POOL_NAME.length + 6;
+  for (const px of [x + 5, x + w - 8]) {
+    R(c, P.barkL, px, y - 2, 2, ground - y + 2);
+    R(c, P.barkD, px + 2, y - 2, 1, ground - y + 2);
+  }
+  R(c, P.barkD, x, y, w, h);
+  R(c, P.bark, x + 1, y + 1, w - 2, h - 2);
+  R(c, P.barkL, x, y, w, 1);
+  R(c, P.barkD, x + 1, y + 9, w - 2, 1);
+  sprite(c, POOL_NAME, { w: P.cream }, x + 3, y + 3);
+}
+
 /** A big dark leaf in the foreground, growing from (x, y) at an angle, with a midrib and torn edges. */
 export function frond(c: Ctx, x: number, y: number, len: number, ang: number, col: string, rib: string) {
   const ca = Math.cos(ang);

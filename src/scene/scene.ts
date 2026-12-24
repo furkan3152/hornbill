@@ -4,7 +4,7 @@
  * pool, a misty roost full of other birds. One canvas on a coarse grid, scaled by
  * a whole number of device pixels. It draws what it is told and nothing else.
  */
-import { BIRD, FAR_BIRD, FEET, FIG, FISH, FLYING, GHOST, HOLLOW, HOURS, type Ctx, type Hour, LIGHT, P, PEOPLE, PERCHED, type Pal, R, SEEN, SPECK, SQUAWK, UNSURE, WATCHER, WING_MID, WING_UP, canopy, dz, foliage, frond, hash, hollow, hourNow, layer, lit, oldTree, perch, platform, sprite } from "./art.ts";
+import { BIRD, FAR_BIRD, FEET, FIG, FISH, FLYING, GHOST, HOLLOW, HOURS, type Ctx, type Hour, LIGHT, P, PEOPLE, PERCHED, type Pal, R, SEEN, SPECK, SQUAWK, UNSURE, WATCHER, WING_MID, WING_UP, canopy, dz, foliage, frond, hash, hollow, hourNow, layer, lit, oldTree, perch, platform, signpost, sprite } from "./art.ts";
 
 export interface SceneState {
   /** Wallets that have put money into the pool, or null while that is being read. The mist holds one bird for every few of them. */
@@ -214,6 +214,7 @@ export class Scene {
     this.ground(f, W, H, g);
     platform(f, this.deck.x, this.deck.y, g, tall ? 26 : 34);
     perch(f, this.post.x, this.post.y, g + 3);
+    signpost(f, trunk - half - 33, g - (tall ? 27 : 34), g + 1);
     oldTree(f, trunk, tall ? crown - 16 : 0, g + 4, half);
     hollow(f, this.hole.x, this.hole.y);
     foliage(f, trunk + 6, crown - (tall ? 14 : 8), tall ? 38 : 44, tall ? 26 : 24, 21, [P.dark, P.near, P.leaf]);

@@ -2,7 +2,7 @@
 
 **They see your pocket. Not your nest.**
 
-You pay people from a small wallet. Hornbill refills it out of a pool that many people share, so whoever looks one step back finds the pool and not your savings. Built on Privacy Pools v2, on BNB Chain.
+You pay people from a small wallet. Hornbill refills it out of [Privacy Pools](https://docs.privacypools.com), so whoever looks one step back finds a pool that many people share and not your savings. Built with the Privacy Pools v2 SDK, on BNB Chain.
 
 [![The practice run in nine pictures](docs/img/hornbill.gif)](https://hornbill.onrender.com)
 
@@ -49,6 +49,19 @@ Wallets that pay often come up more easily. [How we measured and what it does no
 | **6. Take it home** | Press once | In private like a refill, or in public if the pool or its relayer is down. `prepareRageQuit` |
 
 [How it works, with links into the code](docs/how-it-works.md)
+
+## Why Privacy Pools
+
+Hornbill has no pool of its own and is nothing without this one. A private refill needs four things, and Privacy Pools v2 has them all:
+
+| A private refill needs | Privacy Pools v2 |
+| --- | --- |
+| Other people to stand among | One USDT pool on BNB Chain, open to everybody and not only to our users |
+| Money that was checked | 0xbow screens every deposit. Only an approved one can be paid out in private |
+| Round sums to any address, with BNB for its first fee | The relayer does it all in one payment, and the refill wallet does not appear in it |
+| A way out that needs nobody's yes | Whoever paid in can take the money back in public, also after a refusal |
+
+[Which parts of the SDK we use, and for what](docs/how-it-works.md#what-we-use-of-the-v2-sdk)
 
 ## Why not something else?
 

@@ -17,7 +17,7 @@ const FLIGHTS = { 1: "straight", 2: "in", 4: "refill" } as const;
 const PAGES = [
   ["You pay from a small wallet", "Your savings stay in a big one, walled up in the old tree. Whoever you pay sees the small one only. That is a good habit, and many people have it."],
   ["Then it runs empty", "You refill it from the big one, and that payment stays on the chain for good. The two on the tower are anyone you ever paid: they look one step back and stand in front of your savings."],
-  ["Hornbill takes the way through the crowd", "The money goes into Privacy Pools first, a shared pool that the company 0xbow screens. Everyone sees it go in. Inside, it sits among the money of other people."],
+  ["Hornbill takes the way through Privacy Pools", "That is one pool for many people, and the company 0xbow checks what goes in. Everyone sees your money go in. Inside, it sits among the money of the others."],
   ["Now you wait a few days", "Whoever pays out right after putting money in is easy to guess. So you wait until other people have come in after you. The page counts the ones who could have sent your refill, and warns you while there are too few."],
   ["The pool refills your small wallet", "Whoever looks one step back now finds the pool, and the chain does not say whose money it was. Time and amount can still give hints. That is why the page counts, and why you wait."],
 ] as const;

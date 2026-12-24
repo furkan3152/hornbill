@@ -25,7 +25,7 @@ const FRONT: Omit<SceneState, "flock"> = { after: 0, mine: false, home: true, fi
 const POOLED = { ...FRONT, mine: true, mist: 3 } as const;
 /** The front page tells the story by itself, over and over: first the straight way, then the way through the pool. In milliseconds. */
 const USUAL = "The usual refill. One step back: your savings.";
-const OURS = "With Hornbill. One step back: a crowd.";
+const OURS = "With Hornbill. One step back: Privacy Pools.";
 const LOOP: { state: typeof FRONT; flight?: Flight; says?: string; ms: number }[] = [
   { state: FRONT, ms: 3_000 },
   { state: { ...FRONT, figs: 1, trail: "nest" }, flight: "straight", says: USUAL, ms: 10_000 },
@@ -105,7 +105,7 @@ export function App() {
           <>
             <header className="hero">
               <h1>They see your pocket. Not your nest.</h1>
-              <p>Hornbill refills your small wallet out of a shared pool. Whoever looks one step back finds the pool, not your savings.</p>
+              <p>Hornbill refills your small wallet out of Privacy Pools. Whoever looks one step back finds the pool, not your savings.</p>
               {!isOpen() && <p className="paper">In testing: no real money yet</p>}
             </header>
             <div className="saying">{busy || failed || !front.says ? status : <p key={front.says} aria-hidden="true">{front.says}</p>}</div>

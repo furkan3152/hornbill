@@ -74,7 +74,7 @@ export function Home({ keeper, v, play, size, setSize, scene, aloft, onSee, onOu
         ))}
         <dl className="places">
           <div><dt>Small wallet</dt><dd>{v.holds ? `${cents(v.holds.usdt)} USDT` : "…"}</dd></div>
-          <div><dt>In the pool</dt><dd>{cents(worth)} USDT</dd></div>
+          <div><dt>In Privacy Pools</dt><dd>{cents(worth)} USDT</dd></div>
         </dl>
       </section>
       <nav className="plank" aria-label="Your wallet">
