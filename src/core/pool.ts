@@ -23,19 +23,20 @@ import {
   ViemRPCInteractor,
   createEvmKeystoreInteractor,
 } from "@0xbow/privacy-pools-v2-sdk";
-import { type Abi, type Address, type Hex, type LocalAccount, type PublicClient, decodeFunctionData, keccak256, numberToHex, parseAbi, toBytes } from "viem";
+import { type Abi, type Address, type Hex, type PublicClient, decodeFunctionData, keccak256, numberToHex, parseAbi, toBytes } from "viem";
 import { poolAbi } from "./abi.ts";
 import { ASP_PUBLIC_KEY, CHAIN_ID, KEYSTORE_START_BLOCK, POOL, POOL_START_BLOCK, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "./config.ts";
 import { NotYet, type Ways } from "./nodes.ts";
 import { LIVE, type PublicRecord, type Services, fetchPublicRecord } from "./record.ts";
 import type { Send, TxRequest } from "./tx.ts";
+import type { RefillWallet } from "./words.ts";
 
 /** What this file and flows.ts ask of BNB Chain. */
 export type Chain = Pick<PublicClient, "readContract" | "simulateContract" | "waitForTransactionReceipt">;
 
 const keystoreAbi = parseAbi(["function nullifyingKeys(address) view returns (uint256)", "function viewingKeys(address) view returns (bytes32)"]);
 
-/** The payload the SDK docs prescribe, so the same wallet yields the same account in any Privacy Pools app. */
+/** What a wallet signs in other Privacy Pools apps to open its account, as the SDK docs prescribe. Hornbill asks for no such signature. See seal.ts. */
 export function derivationPayload(address: Address) {
   return {
     domain: {
@@ -59,7 +60,8 @@ export function derivationPayload(address: Address) {
   } as const;
 }
 
-function deriveKeys(address: Address, signature: Hex): ProtocolKeys {
+/** `signature`: of the payload above, or what stands in for it. See seal.ts. */
+export function deriveKeys(address: Address, signature: Hex): ProtocolKeys {
   const keys = new CryptoService().deriveKeysFromSignature({
     signature,
     signerAddress: address,
@@ -85,7 +87,8 @@ export async function readRegistration(chain: Chain, address: Address): Promise<
   return BigInt(hash) === 0n ? null : { nullifyingKeyHash: BigInt(hash), viewingKey: BigInt(viewingKey) };
 }
 
-const OTHER_KEYS = "The pool knows this wallet by other keys than these words give, so Hornbill stopped. Nothing was moved. If you changed its keys in another Privacy Pools app, use that app.";
+const OTHER_KEYS = "The pool knows this wallet by other keys than these words give, so Hornbill stopped. Nothing was moved. If you registered it in another Privacy Pools app, use that app.";
+const UNSEALED = "The key that opens this wallet's payments stands on the chain, so they are no longer sealed, and no money went in. Take home what is in the pool, and start again with a new refill wallet.";
 
 /** The hashes the SDK registers and proves with. */
 async function hashesOf(address: Address, keys: ProtocolKeys) {
@@ -95,16 +98,16 @@ async function hashesOf(address: Address, keys: ProtocolKeys) {
   return { nullifyingKeyHash: BigInt(nullifyingKeyHash), leaf: BigInt(poseidon.hash([new EvmAddressFieldConverter().toField(address), nullifyingKeyHash, authDigest])) };
 }
 
+/** The viewing key on the chain does not matter here: whatever it is, these keys move the money. */
 async function assertSameKeys(address: Address, keys: ProtocolKeys, on: Registration) {
-  const same = (await hashesOf(address, keys)).nullifyingKeyHash === on.nullifyingKeyHash && (on.viewingKey === 0n || on.viewingKey === BigInt(keys.viewingPublicKey));
-  if (!same) throw new Error(OTHER_KEYS);
+  if ((await hashesOf(address, keys)).nullifyingKeyHash !== on.nullifyingKeyHash) throw new Error(OTHER_KEYS);
 }
 
-/** The account's keys, out of one signature that never leaves this device. A registered account is compared with the chain. */
-export async function openKeys(account: LocalAccount, registered: Registration | null): Promise<ProtocolKeys> {
-  const keys = deriveKeys(account.address, await account.signTypedData(derivationPayload(account.address)));
-  if (registered) await assertSameKeys(account.address, keys, registered);
-  return keys;
+/** The account's keys, out of the seal on the 12 words. A registered account is compared with the chain. */
+export async function openKeys({ address, seal }: Pick<RefillWallet, "address" | "seal">, registered: Registration | null): Promise<Pick<Pool, "keys" | "shown">> {
+  const [keys, spare] = [deriveKeys(address, seal.secret), deriveKeys(address, seal.spare)];
+  if (registered) await assertSameKeys(address, keys, registered);
+  return { keys, shown: spare.viewingPublicKey };
 }
 
 export async function fetchRelayerDetails(services: Services = LIVE): Promise<RelayerChainDetails> {
@@ -278,6 +281,8 @@ export interface Pool {
   relayer: RelayerInfo | null;
   address: Address;
   keys: ProtocolKeys;
+  /** The viewing key that the chain gets to see. No note is sealed to it. */
+  shown: Hex;
   chain: Chain;
   send: Send;
   keystore: Keystore;
@@ -290,21 +295,31 @@ export interface Pool {
 /**
  * Stops unless the keys in this session are the ones the pool's keystore holds
  * for this wallet. A deposit under any other keys could never be taken out.
+ * It also stops when the key that the notes are sealed to can be read there.
  */
 export async function assertMyKeystore({ address, keys, chain, keystore }: Pick<Pool, "address" | "keys" | "chain" | "keystore">): Promise<void> {
   const on = await readRegistration(chain, address);
   if (!on) throw new Error("This account is not registered with the pool yet. Nothing was moved.");
   await assertSameKeys(address, keys, on);
+  if (on.viewingKey === BigInt(keys.viewingPublicKey)) throw new Error(UNSEALED);
   const [leaves, { leaf }] = await Promise.all([knownAccounts(keystore), hashesOf(address, keys)]);
   if (!leaves) throw new Error("The pool's list of accounts could not be read in full. Nothing was moved. Try again in a minute.");
   if (!leaves.some((l) => BigInt(l) === leaf)) throw new Error("The pool's list of accounts does not show this account's current key. If you just registered, try again in a minute. If you changed your keys in another Privacy Pools app, use that app.");
 }
 
-/** Registers this account with the pool, once. Continues where an earlier try stopped, and does nothing when all is done. */
+/**
+ * Registers this account with the pool, once. Continues where an earlier try
+ * stopped, and does nothing when all is done. The SDK's own shortcut for this
+ * publishes the viewing key that the notes are sealed to, and a quantum computer
+ * could work the private half out. So the SDK leaves that key out here, and the
+ * spare one takes its place: the account looks like every other.
+ */
 export async function registerKeystore(pool: Pool): Promise<void> {
   const on = await readRegistration(pool.chain, pool.address);
   if (on) await assertSameKeys(pool.address, pool.keys, on);
-  await pool.session.registerKeystore();
+  const plan = await pool.session.prepareRegisterKeystore({ includeViewingKey: false });
+  const viewingKeyCalldata = on?.viewingKey ? null : await pool.keystore.encodeSetViewingKey(pool.shown);
+  await pool.session.executeRegisterKeystore({ ...plan, alreadyRegistered: false, viewingKeyCalldata });
   // The node that answers next may be a block behind.
   for (let i = 0; ; i++) {
     try {
@@ -317,7 +332,7 @@ export async function registerKeystore(pool: Pool): Promise<void> {
 }
 
 export interface PoolOptions {
-  account: LocalAccount;
+  account: RefillWallet;
   /** Reads through `ways`. */
   client: PublicClient;
   ways: Ways;
@@ -336,7 +351,7 @@ export interface PoolOptions {
 export async function openPool({ account, client, ways, send, circuits, services = LIVE, exitOnly }: PoolOptions): Promise<Pool> {
   const { address } = account;
   ways.home(address);
-  const keys = await openKeys(account, await readRegistration(client, address));
+  const { keys, shown } = await openKeys(account, await readRegistration(client, address));
   // Only what the relayer pays out needs its answer.
   const details = exitOnly ? null : await fetchRelayerDetails(services).catch(() => null);
   if (details) assertKnownContracts(details);
@@ -392,5 +407,5 @@ export async function openPool({ account, client, ways, send, circuits, services
   });
   // The first scan starts at the pool's first block, not at the chain's.
   await answered(session.discoverNotes({ fromBlock: numberToHex(POOL_START_BLOCK) }));
-  return { session, relayer: details && relayer, address, keys, chain: client, send, keystore, latest, missed: () => index?.missed ?? null };
+  return { session, relayer: details && relayer, address, keys, shown, chain: client, send, keystore, latest, missed: () => index?.missed ?? null };
 }

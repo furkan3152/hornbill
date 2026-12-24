@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "../src/core/config.ts";
 import { poolNotes, screened, sharesFor, sharesToUsdt } from "../src/core/flows.ts";
 import { NotYet } from "../src/core/nodes.ts";
-import { assertKnownContracts, chainReader, corrected, expectCall, fetchRelayerDetails, openKeys, readRegistration } from "../src/core/pool.ts";
+import { assertKnownContracts, chainReader, corrected, expectCall, fetchRelayerDetails, readRegistration } from "../src/core/pool.ts";
 import { LIVE, fetchPublicRecord } from "../src/core/record.ts";
 import type { TxRequest } from "../src/core/tx.ts";
 
@@ -14,25 +14,6 @@ const THIEF: Address = "0x00000000000000000000000000000000000000bd";
 const HASH = `0x${"ab".repeat(32)}` as Hex;
 const account = privateKeyToAccount(generatePrivateKey());
 afterEach(() => void vi.unstubAllGlobals());
-
-it("opens the same account for the same wallet, today and in every later version", async () => {
-  // The first account of the test words that every Ethereum tool knows. Another number here means that old accounts no longer open.
-  const known = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
-  const keys = await openKeys(known, null);
-  expect(keys.viewingPublicKey).toBe("0x749af022bf7d52cad93609b35c81e020a5373fffbc2a7f193a4e910151b8cb61");
-  expect((await openKeys(account, null)).privateNullifyingKey).not.toBe(keys.privateNullifyingKey);
-  expect(keys.revocableKeyIndex).toBe("0x0");
-});
-
-it("refuses to go on when the pool knows this wallet by other keys", async () => {
-  await expect(openKeys(account, { nullifyingKeyHash: 5n, viewingKey: 0n })).rejects.toThrow("other keys");
-  const poseidon = await PoseidonHashService.create();
-  const keys = await openKeys(account, null);
-  const mine = { nullifyingKeyHash: BigInt(poseidon.hash([keys.privateNullifyingKey])), viewingKey: BigInt(keys.viewingPublicKey) };
-  expect(await openKeys(account, mine)).toEqual(keys);
-  expect(await openKeys(account, { ...mine, viewingKey: 0n })).toEqual(keys);
-  await expect(openKeys(account, { ...mine, viewingKey: 7n })).rejects.toThrow("other keys");
-});
 
 const details = () => ({
   id: 56,

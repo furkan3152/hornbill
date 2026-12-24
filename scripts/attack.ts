@@ -279,10 +279,10 @@ if (process.argv[1]?.endsWith("attack.ts")) {
   const file = process.argv[2];
   const record = onlyUsdt(file ? parsePublicRecord(JSON.parse(await readFile(file, "utf8"))) : await fetchPublicRecord());
   if (!file) {
-    // A refill wallet that was filled once has sent three transactions: it registers with the pool, allows the USDT and deposits it. The file has stand-ins for the wallets, so only the live record can say how many others have sent so few.
+    // A refill wallet that was filled once has sent four transactions: two to register with the pool, one to allow the USDT and one to deposit it. The file has stand-ins for the wallets, so only the live record can say how many others have sent so few.
     const chain = createPublicClient({ chain: bsc, transport: http("https://bsc-dataseed.bnbchain.org", { batch: { batchSize: 20 } }) });
     const sent = await Promise.all([...new Set(record.deposits.map((d) => d.from as Address))].map((address) => chain.getTransactionCount({ address })));
-    console.log(`Of ${sent.length} wallets ${sent.filter((n) => n === 3).length} have sent exactly three transactions, as a refill wallet has, ${sent.filter((n) => n < 3).length} fewer and ${sent.filter((n) => n > 10).length} more than ten.\n`);
+    console.log(`Of ${sent.length} wallets ${sent.filter((n) => n === 4).length} have sent exactly four transactions, as a refill wallet has, ${sent.filter((n) => n < 4).length} fewer and ${sent.filter((n) => n > 10).length} more than ten.\n`);
   }
   await report(record);
 }

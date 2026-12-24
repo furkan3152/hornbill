@@ -87,7 +87,7 @@ What can still give you away:
 
 - **A small pool.** 53 wallets had put USDT into it by 23 December 2026, and about one new person a day comes in. So we [attacked our own made-up users](docs/attack.md). An hour after the deposit, the first guess by time is right in 97% of the cases, after a week in none. That is why the page counts first and tells you to wait.
 - **Your small sum.** Waiting does not help against somebody who suspects the smallest deposits first: that guess is right in 7 of 10 cases, because few people put in so little.
-- **Your new wallet.** The refill wallet has made three transactions and nothing else. None of the pool's 53 wallets looked like that on 24 December 2026, so somebody who looks them all up can pick yours out. Against this and against the small sum only one thing helps: more people like you.
+- **Your new wallet.** The refill wallet has made four transactions and nothing else. Only 4 of the pool's 53 wallets looked like that on 24 December 2026, so somebody who looks them all up can pick yours out. Against this and against the small sum only one thing helps: more people like you.
 - **Repeating it.** All refills of one small wallet belong together for everybody. After two or three, take a new one.
 - **0xbow.** It checks the deposit and runs the only relayer, and it sees your IP address both times.
 - **The maths behind the pool.** The Ethereum Foundation [said on 6 December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that the curve under the pool's proofs should be treated as insecure. A break could let somebody take pooled money. So Hornbill takes at most 250 USDT.

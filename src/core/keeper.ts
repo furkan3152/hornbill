@@ -4,7 +4,7 @@
  * pool or out of it only when a button is pressed. It draws nothing, so the
  * screens, the tests and the practice run all work with the same few commands.
  */
-import { type Address, type Hex, type LocalAccount, type PublicClient, encodeFunctionData, erc20Abi, getAbiItem, getAddress, parseAbi, parseEther } from "viem";
+import { type Address, type Hex, type PublicClient, encodeFunctionData, erc20Abi, getAbiItem, getAddress, parseAbi, parseEther } from "viem";
 import { readable } from "../readable.ts";
 import type { Kept, SentDeposit, SmallWallet } from "../store.ts";
 import { LEAST_IN, MOST_IN, POOL, PP_USDT, type Refill, USDT } from "./config.ts";
@@ -17,7 +17,7 @@ import { type Pool, readRegistration, registerKeystore } from "./pool.ts";
 import type { Services } from "./record.ts";
 import { type Attempt, type Payment, type SpendStage, assertReceiver, payOut, payments, settleAttempt } from "./spend.ts";
 import type { Send } from "./tx.ts";
-import { accountOf, makeWords, readWords } from "./words.ts";
+import { type RefillWallet, accountOf, makeWords, readWords } from "./words.ts";
 
 export interface Tools {
   /** Reads through `ways`. */
@@ -29,8 +29,8 @@ export interface Tools {
     forget(): void;
     withLock<T>(name: string, work: () => Promise<T>): Promise<T>;
   };
-  open(account: LocalAccount, o?: { exitOnly?: boolean }): Promise<Pool>;
-  send(account: LocalAccount): Send;
+  open(account: RefillWallet, o?: { exitOnly?: boolean }): Promise<Pool>;
+  send(account: RefillWallet): Send;
   /** Between two transactions. */
   pause(): Promise<void>;
   /** Where the pool's index and its relayer live. 0xbow's own when it is left out. */
@@ -154,7 +154,7 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
   let opened: Pool | null = null;
   /** Read from the chain alone, which takes minutes. */
   let rescue: Pool | null = null;
-  let mine: { words: string; account: LocalAccount } | null = null;
+  let mine: { words: string; account: RefillWallet } | null = null;
   /** Making an account out of words takes a phone a noticeable moment. */
   const account = (words: string) => (mine?.words === words ? mine : (mine = { words, account: accountOf(words) })).account;
   const reset = () => {
@@ -202,9 +202,9 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
   }
   /** The worth of one share, never of a whole deposit: that number would name it. */
   const readRate = () => client.readContract({ address: PP_USDT, abi: rateAbi, functionName: "previewRedeem", args: [ONE] });
-  const session = async (of: LocalAccount) => (opened ??= await open(of));
+  const session = async (of: RefillWallet) => (opened ??= await open(of));
   /** For everything that the relayer has to pay out, sooner or later. Without it the money still shows, and can leave in public. */
-  async function relayed(of: LocalAccount): Promise<Pool> {
+  async function relayed(of: RefillWallet): Promise<Pool> {
     if (opened && !opened.relayer) opened = null;
     const pool = await session(of);
     if (!pool.relayer) throw new Error("The relayer did not answer, so nothing was sent. Try again in a minute. What you have in the pool can still be taken out in public.");

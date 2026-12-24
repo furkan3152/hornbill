@@ -1,5 +1,5 @@
 /** Puts the keeper together with BNB Chain, the pool and this device's storage. */
-import { type Address, type LocalAccount, createPublicClient } from "viem";
+import { type Address, createPublicClient } from "viem";
 import { bsc } from "viem/chains";
 import { readHistory } from "./history.ts";
 import type { Tools } from "./keeper.ts";
@@ -7,7 +7,7 @@ import { ways } from "./nodes.ts";
 import { type PoolOptions, openPool } from "./pool.ts";
 import type { Services } from "./record.ts";
 import type { Send } from "./tx.ts";
-import { sender } from "./words.ts";
+import { type RefillWallet, sender } from "./words.ts";
 
 export interface Places {
   /** Hornbill's own server, which hears of small wallets and never of a refill wallet. */
@@ -27,7 +27,7 @@ export function connect({ ours, nodes, services, circuits, store, pause, partner
   const client = createPublicClient({ chain: bsc, transport: sides.transport });
   let last: { address: Address; send: Send } | null = null;
   /** One for each account, because it remembers the number of its last transaction. */
-  const send = (account: LocalAccount) => (last?.address === account.address ? last : (last = { address: account.address, send: sender(account, client) })).send;
+  const send = (account: RefillWallet) => (last?.address === account.address ? last : (last = { address: account.address, send: sender(account, client) })).send;
   return {
     client,
     ways: sides,

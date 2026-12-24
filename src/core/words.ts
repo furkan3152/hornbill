@@ -3,17 +3,22 @@
  * device. Any wallet app opens it with the same words, so nobody needs Hornbill
  * to get at the money.
  */
-import { validateMnemonic } from "@scure/bip39";
+import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { type Address, type Hex, type LocalAccount, type PublicClient, keccak256 } from "viem";
-import { english, generateMnemonic, mnemonicToAccount } from "viem/accounts";
+import { HDKey, english, generateMnemonic, hdKeyToAccount } from "viem/accounts";
 import { CHAIN_ID } from "./config.ts";
+import { type Seal, sealOf } from "./seal.ts";
 import { NoFee, type OnSent, type Send, type TxRequest, Unconfirmed, isNoFee, withGasMargin } from "./tx.ts";
 
 const COUNT = 12;
 
 export const makeWords = (): string => generateMnemonic(english);
-/** The first account, which is the one every wallet app shows first. */
-export const accountOf = (words: string): LocalAccount => mnemonicToAccount(words);
+export type RefillWallet = LocalAccount & { seal: Seal };
+/** The first account, which is the one every wallet app shows first, and the seal on what it does in the pool. */
+export function accountOf(words: string): RefillWallet {
+  const seed = mnemonicToSeedSync(words);
+  return { ...hdKeyToAccount(HDKey.fromMasterSeed(seed)), seal: sealOf(seed) };
+}
 
 /** The words as somebody typed or pasted them, with or without numbers. Throws a sentence that says what is wrong. */
 export function readWords(typed: string): string {

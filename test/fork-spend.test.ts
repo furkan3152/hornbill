@@ -15,7 +15,7 @@ let w: Awaited<ReturnType<typeof world>>;
 let k: Keeper;
 let words: string;
 beforeAll(async () => {
-  w = await world(8667);
+  w = await world(8690);
   k = w.browser();
   ({ words } = await w.approved(k, "250"));
 }, 120_000);

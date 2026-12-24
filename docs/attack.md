@@ -4,7 +4,7 @@ Hornbill refills a small wallet out of [Privacy Pools](https://docs.privacypools
 
 - **By the clock, waiting helps.** With the newest deposits suspected first, the right one comes first in 97% of the cases after an hour, in 10% after about 5 days and in none of 60 after a week.
 - **By the size, it hardly does.** With the smallest deposits suspected first, it comes first in about 70%, after an hour as after two weeks. Hornbill takes small deposits, and this pool holds few of them.
-- **By the look of the wallet, it does not.** A refill wallet has sent three transactions: register, allow, deposit. On 24 December 2026 none of the pool's 53 wallets had sent exactly three, and one had sent fewer. Until more people use Hornbill, whoever looks the wallets up can pick yours out.
+- **By the look of the wallet, it does not.** A refill wallet has sent four transactions: two to register, one to allow, one to deposit. On 24 December 2026 only 4 of the pool's 53 wallets had sent exactly four, and one had sent fewer. Until more people use Hornbill, whoever looks the wallets up can pick yours out.
 
 So today Hornbill hides you from people who look one step back, not from somebody who studies the whole pool. What they get is a guess, not a proof. The other numbers rest on the record up to 23 December, 15:13 UTC.
 
