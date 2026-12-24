@@ -67,7 +67,7 @@ dialog.hang::backdrop { background: rgb(8 12 24 / 0.45); }
 .tag::before, .tag::after { content: ""; position: absolute; top: 0; width: calc(var(--p) * 20); height: calc(var(--p) * 20); background: linear-gradient(to bottom right, var(--paper) calc(50% + var(--p) * 2.6), var(--line) 0 calc(50% + var(--p) * 3.4), #0000 0); left: calc(var(--p) * 1.5); top: calc(var(--p) * 1.5); }
 .tag::after { left: auto; right: calc(var(--p) * 1.5); background: linear-gradient(to bottom left, var(--paper) calc(50% + var(--p) * 2.6), var(--line) 0 calc(50% + var(--p) * 3.4), #0000 0); }
 .eyelet { position: absolute; left: 50%; top: calc(var(--p) * 8); width: calc(var(--p) * 14); height: calc(var(--p) * 14); margin-left: calc(var(--p) * -7); shape-rendering: crispEdges; z-index: 1; }
-.in { position: relative; flex: 1; min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; margin: calc(var(--p) * 24) calc(var(--p) * 5) calc(var(--p) * 5); padding: calc(var(--p) * 3) calc(var(--p) * 8) calc(var(--p) * 5); display: flex; flex-direction: column; gap: calc(var(--p) * 5); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.in { --under: calc(var(--p) * 5); position: relative; flex: 1; min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; margin: calc(var(--p) * 24) calc(var(--p) * 5) calc(var(--p) * 5); padding: calc(var(--p) * 3) calc(var(--p) * 8) var(--under); display: flex; flex-direction: column; gap: calc(var(--p) * 5); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .in > [role="status"]:empty, .stack > [role="status"]:empty { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .turn1 { animation: turn-a 0.3s steps(6); }
@@ -108,8 +108,9 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
 .row { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--p) * 6); }
 .row > :only-child { margin-left: auto; }
 .row.left > :only-child { margin-left: 0; }
-/* On a small screen the text runs under the last buttons, and they stay in sight. */
-.in > .row:last-child, .stack > .row:last-child { position: sticky; bottom: 0; z-index: 1; margin: calc(var(--p) * -2) calc(var(--p) * -2) 0; padding: calc(var(--p) * 2) calc(var(--p) * 2) calc(var(--p) * 3); background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); }
+/* On a small screen the text runs under the last buttons, and they stay in sight. Down to the edge: browsers differ on what padding does to them. */
+.in:has(> .row:last-child), .in:has(> .stack:last-child > .row:last-child) { padding-bottom: 0; }
+.in > .row:last-child, .stack > .row:last-child { position: sticky; bottom: 0; z-index: 1; margin: calc(var(--p) * -2) calc(var(--p) * -2) 0; padding: calc(var(--p) * 2) calc(var(--p) * 2) calc(var(--p) * 2 + var(--under)); background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); }
 
 /* ---------- the front page ---------- */
 .top { inset: calc(var(--p) * -14) calc(var(--p) * 16) auto; display: flex; justify-content: space-between; gap: calc(var(--p) * 26); font-size: 0.85rem; color: var(--soft); }
@@ -128,7 +129,7 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
 .pages .hint { font-size: 0.9rem; }
 /* A small laptop: everything a little closer, and no line that only sets the mood. */
 @media (max-height: 720px) and (min-width: 761px) {
-  .in { margin-top: calc(var(--p) * 21); gap: calc(var(--p) * 4); padding-top: calc(var(--p) * 2); padding-bottom: calc(var(--p) * 3); }
+  .in { --under: calc(var(--p) * 3); margin-top: calc(var(--p) * 21); gap: calc(var(--p) * 4); padding-top: calc(var(--p) * 2); }
   .front .lead { display: none; }
 }
 /* A phone on its side. */
@@ -136,6 +137,8 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
   .top { display: none; }
   .ways .icon { display: none; }
   .ways .patch { justify-content: center; }
+  .in:has(> .ways) { padding-bottom: 0; }
+  .foot { padding-bottom: var(--under); }
   .ways { position: sticky; bottom: 0; z-index: 1; padding-block: calc(var(--p) * 3); background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); }
 }
 .ways { display: grid; gap: calc(var(--p) * 5); grid-template-columns: 1fr 1fr; }
@@ -229,7 +232,7 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
   .string, .shade, .eyelet, .tag::before, .tag::after { display: none; }
   .tag { margin: 0; --c: var(--p); }
   .frame { inset: calc(var(--p) * 4) calc(var(--p) * 4) 0; border-bottom: 0; }
-  .in { margin: calc(var(--p) * 5) calc(var(--p) * 4) 0; padding: calc(var(--p) * 5) calc(var(--p) * 7) calc(var(--p) * 8 + env(safe-area-inset-bottom)); }
+  .in { --under: calc(var(--p) * 8 + env(safe-area-inset-bottom)); margin: calc(var(--p) * 5) calc(var(--p) * 4) 0; padding: calc(var(--p) * 5) calc(var(--p) * 7) var(--under); }
   .hold { bottom: auto; top: 0; left: 0; }
   .ribbon { bottom: auto; top: calc(var(--p) * 5); }
   .ways:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; }

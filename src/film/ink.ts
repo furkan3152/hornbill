@@ -69,6 +69,9 @@ export async function inkOn(canvas: HTMLCanvasElement): Promise<Ink | null> {
     gl.attachShader(program, s);
   }
   gl.linkProgram(program);
+  // Asking too early makes the whole page wait for the graphics driver.
+  const later = gl.getExtension("KHR_parallel_shader_compile");
+  while (later && !gl.isContextLost() && !gl.getProgramParameter(program, later.COMPLETION_STATUS_KHR)) await new Promise((r) => setTimeout(r, 15));
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
   gl.useProgram(program);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
