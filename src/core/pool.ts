@@ -195,8 +195,13 @@ export function chainReader(publicClient: PublicClient, made: (note: bigint) => 
  */
 class SidedIndex extends HttpASPDataProvider {
   private times = new Map<string, number>();
-  constructor(private services: Services, private rpc: ViemRPCInteractor, private ways: Ways, public latest: PublicRecord) {
+  private services: Services;
+  private rpc: ViemRPCInteractor;
+  private ways: Ways;
+  latest: PublicRecord;
+  constructor(services: Services, rpc: ViemRPCInteractor, ways: Ways, latest: PublicRecord) {
     super({ aspUrl: services.asp, chainId: CHAIN_ID, entrypointAddress: POOL.entrypoint, httpClient: new HTTPClient() });
+    [this.services, this.rpc, this.ways, this.latest] = [services, rpc, ways, latest];
   }
   made = (note: bigint) => this.times.get(String(note));
   /** Why the last try got no new list. The SDK then goes on with what it has, and tells nobody. */

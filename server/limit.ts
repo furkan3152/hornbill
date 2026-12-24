@@ -5,7 +5,12 @@ import { isIP } from "node:net";
 export class Limiter {
   private start = 0;
   private used = new Map<string, number>();
-  constructor(private max: number, private ms: number, private keys = 10_000) {}
+  private max: number;
+  private ms: number;
+  private keys: number;
+  constructor(max: number, ms: number, keys = 10_000) {
+    [this.max, this.ms, this.keys] = [max, ms, keys];
+  }
 
   room(key: string, n = 1): boolean {
     const now = Date.now();

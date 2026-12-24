@@ -45,6 +45,7 @@ const SWAY = 6;
 const rnd = (n: number) => (Math.random() - 0.5) * 2 * n;
 
 export class Scene {
+  private el: HTMLCanvasElement;
   private c: Ctx;
   private W = 0;
   private H = 0;
@@ -85,7 +86,8 @@ export class Scene {
   private came = 0;
   private ro: ResizeObserver;
 
-  constructor(private el: HTMLCanvasElement) {
+  constructor(el: HTMLCanvasElement) {
+    this.el = el;
     this.c = el.getContext("2d")!;
     this.ro = new ResizeObserver(() => this.build());
     this.ro.observe(el.parentElement!);

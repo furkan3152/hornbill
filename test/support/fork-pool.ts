@@ -55,8 +55,13 @@ export class ForkServices {
   lie: ((path: string, said: any) => any) | null = null;
   stop = () => {};
   private approved: bigint[] = [];
+  private client: Client;
+  private anvil: string;
+  private details: RelayerChainDetails;
+  private forkBlock: bigint;
 
-  private constructor(private client: Client, private anvil: string, base: string, private details: RelayerChainDetails, private forkBlock: bigint) {
+  private constructor(client: Client, anvil: string, base: string, details: RelayerChainDetails, forkBlock: bigint) {
+    [this.client, this.anvil, this.details, this.forkBlock] = [client, anvil, details, forkBlock];
     this.paid = `${base}/paid`;
     this.ours = `${base}/ours`;
     this.node = `${base}/node`;
