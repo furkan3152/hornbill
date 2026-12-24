@@ -190,7 +190,7 @@ try {
 
   // The pool's own part. A second device with the same words tells the test which deposit it is.
   const twin = w.browser();
-  twin.keep(words);
+  await twin.keep(words);
   await twin.look();
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);

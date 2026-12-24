@@ -1,10 +1,6 @@
 import { readFileSync } from "node:fs";
-import type { Address, Hex } from "viem";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LIVE, lookAtIndex, parsePublicRecord } from "../src/core/record.ts";
-import type { Attempt } from "../src/core/spend.ts";
-import * as store from "../src/store.ts";
-import { fakeStorage } from "./fixtures/storage.ts";
 
 const record = () => JSON.parse(readFileSync(new URL("./fixtures/record.json", import.meta.url), "utf8")) as Record<string, any>;
 
@@ -98,97 +94,5 @@ describe("the pool's index", () => {
   });
   it("says nothing about refused deposits when it cannot read both lists", async () => {
     for (const lists of [{ rejected: { labels: ["7"] } }, { rejected: { labels: ["7"] }, "poi-required": { labels: "none" } }, { rejected: { labels: ["x"] }, "poi-required": { labels: [] } }]) expect((await index({ "": { notes: [], ...record() } }, lists).read()).screening).toBeNull();
-  });
-});
-
-describe("this device's storage", () => {
-  const SMALL: Address = "0x00000000000000000000000000000000000b0b02";
-  const BIG: Address = "0x00000000000000000000000000000000000a11ce";
-  const hash = `0x${"1f".repeat(32)}` as Hex;
-  const words = "test test test test test test test test test test test junk";
-  const attempt: Attempt = { to: SMALL, usdt: "20", shares: "21", input: `0x${"07".repeat(32)}`, at: 5 };
-  const all: store.Kept = { words, small: [{ at: SMALL, since: 3, big: BIG }], payers: [BIG], homes: [BIG], deposit: { hash, count: 3, commitment: hash, at: 6 }, attempt: { ...attempt, gas: true, home: true, outputs: [hash], txHash: hash } };
-  let box: ReturnType<typeof fakeStorage>;
-  beforeEach(() => void vi.stubGlobal("localStorage", (box = fakeStorage())));
-  afterAll(() => void vi.unstubAllGlobals());
-  const only = () => box.key(0)!;
-
-  it("keeps one refill wallet and gives back what it was given", () => {
-    expect(store.kept()).toBeNull();
-    store.keep(all);
-    expect(store.kept()).toEqual(all);
-    store.keep({ words, small: [], payers: [] });
-    expect(store.kept()).toEqual({ words, small: [], payers: [] });
-    expect(box.length).toBe(1);
-    store.forget();
-    expect([store.kept(), box.length]).toEqual([null, 0]);
-  });
-  it("never puts another wallet in the place of the one it keeps", () => {
-    store.keep(all);
-    expect(() => store.keep({ ...all, words: words.replace("junk", "test") })).toThrow("another refill wallet");
-    expect(store.kept()).toEqual(all);
-  });
-  it("lets no other payment take the place of an open one", () => {
-    store.keep(all);
-    expect(() => store.keep({ ...all, attempt: { ...attempt, input: hash } })).toThrow("still open");
-    store.keep({ ...all, attempt });
-    const { attempt: _, ...rest } = all;
-    store.keep(rest);
-    store.keep({ ...all, attempt: { ...attempt, input: hash } });
-    expect(store.kept()!.attempt!.input).toBe(hash);
-  });
-  it("never takes a damaged entry for an empty one", () => {
-    store.keep(all);
-    const good = box.getItem(only())!;
-    const bad = [
-      "", "null", "{}", "[]", good.slice(0, -2), good.replace('"version":1', '"version":2'), good.replace(words, "too few words"), good.replace(SMALL, "0x12"), good.replace(/"small":\[.*?\]/, '"small":7'),
-      good.replace(/"payers":\[.*?\]/, '"payers":[5]'), good.replace('"count":3', '"count":"3"'), good.replace('"at":6', '"at":-6'), good.replace('"usdt":"20"', '"usdt":20'), good.replace(/"outputs":\[.*?\]/, '"outputs":["x"]'),
-      good.replace(/"homes":\[.*?\]/, '"homes":["x"]'), good.replace('"home":true', '"home":1'),
-    ];
-    for (const text of bad) {
-      expect(text).not.toBe(good);
-      box.setItem(only(), text);
-      expect(store.kept).toThrow(store.Damaged);
-      expect(() => store.keep(all)).toThrow(store.Damaged);
-    }
-    store.forget();
-    store.keep(all);
-    expect(store.kept()).toEqual(all);
-  });
-  it("keeps nothing that it could not read again, and says so when the browser cannot save", () => {
-    expect(() => store.keep({ ...all, payers: ["0x1" as Address] })).toThrow("could not be saved");
-    expect(store.kept()).toBeNull();
-    box.full = true;
-    expect(() => store.keep(all)).toThrow("could not save");
-    vi.stubGlobal("localStorage", undefined);
-    expect(store.kept).toThrow("does not let Hornbill read its storage");
-  });
-  it("lets one tab work at a time, and refuses without locks", async () => {
-    const held = new Set<string>();
-    const locks = {
-      async request(name: string, _: object, fn: (l: object | null) => unknown) {
-        if (held.has(name)) return fn(null);
-        held.add(name);
-        try {
-          return await fn({ name });
-        } finally {
-          held.delete(name);
-        }
-      },
-    };
-    vi.stubGlobal("navigator", { locks });
-    let free = () => {};
-    const first = store.withLock("move", () => new Promise<string>((r) => (free = () => r("first"))));
-    await expect(store.withLock("move", async () => "second")).rejects.toThrow("Hornbill is busy with another step, perhaps in another tab. Try again in a moment.");
-    await expect(store.withLock("other", async () => "other")).resolves.toBe("other");
-    free();
-    await expect(first).resolves.toBe("first");
-    await expect(store.withLock("move", async () => { throw new Error("down"); })).rejects.toThrow("down");
-    await expect(store.withLock("move", async () => "third")).resolves.toBe("third");
-    vi.stubGlobal("navigator", {});
-    await expect(store.withLock("move", async () => 1)).rejects.toThrow("too old");
-    expect(await store.keepStorage()).toBe(false);
-    vi.stubGlobal("navigator", { storage: { persisted: async () => false, persist: async () => true } });
-    expect(await store.keepStorage()).toBe(true);
   });
 });

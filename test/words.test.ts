@@ -91,6 +91,9 @@ describe("what the refill wallet sends", () => {
     expect(seen).toEqual([`${hash} 7`, "sent"]);
     await expect(run(sender(account, c as never)({ to }, () => { throw new Error("This browser could not save"); }))).rejects.toThrow("could not save");
     expect(seen).toHaveLength(2);
+    // However long that takes.
+    await run(sender(account, c as never)({ to }, () => new Promise((r) => setTimeout(() => (seen.push("written"), r()), 2_000))));
+    expect(seen.slice(2)).toEqual(["written", "sent"]);
   });
   it("waits until the chain has taken it", async () => {
     const c = chain({ receipt: (n) => (n < 5 ? null : { status: "success" }) });

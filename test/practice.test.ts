@@ -24,8 +24,8 @@ beforeEach(() => {
 });
 /** Up to the money lying in the pool, approved. */
 async function filled() {
-  p.keep(p.make());
-  p.use(PLAY.small);
+  await p.keep(p.make());
+  await p.use(PLAY.small);
   p.give();
   expect(await p.start()).toBe(true);
   await vi.waitFor(() => expect(p.view().pool!.ready).toHaveLength(1));
@@ -35,10 +35,10 @@ const inPool = () => usdt((p.view().pool!.ready.reduce((s, n) => s + n.shares, 0
 it("goes the whole way with play money and asks nobody", async () => {
   const fetched = vi.spyOn(globalThis, "fetch");
   expect(p.view()).toMatchObject({ address: null, small: [], pool: null, counts: null });
-  p.keep(p.make());
+  await p.keep(p.make());
   expect(p.view()).toMatchObject({ address: PLAY.refill, loose: { usdt: 0n } });
   expect(await p.check(PLAY.small)).toEqual({ link: "new", needsGas: true });
-  expect(p.use(PLAY.small)).toBe(true);
+  expect(await p.use(PLAY.small)).toBe(true);
   p.give();
   expect(p.view().loose).toMatchObject({ usdt: e(500), bnb: e(0.001) });
 
@@ -71,7 +71,7 @@ it("shows words that no wallet takes, so nobody can put real money on them", () 
 });
 
 it("stops at the small wallet that the big one filled before", async () => {
-  p.keep(p.make());
+  await p.keep(p.make());
   expect(await p.check(PLAY.old)).toEqual({ link: "linked", by: PLAY.big, needsGas: false });
 });
 
@@ -102,8 +102,8 @@ it("ties all refills of one small wallet together, and moves them back with the 
 
 it("lets a deposit in at once when days are skipped", async () => {
   p = createPractice({ record, wait: (ms) => (ms > 3_000 ? new Promise(() => {}) : Promise.resolve()) });
-  p.keep(p.make());
-  p.use(PLAY.small);
+  await p.keep(p.make());
+  await p.use(PLAY.small);
   p.give();
   await p.start();
   expect(p.view().pool).toMatchObject({ ready: [], waiting: [{}] });
@@ -127,6 +127,6 @@ it("takes the money home in private, or out in public and then back, and loses n
 
 it("leaves nothing when it is over", async () => {
   await filled();
-  expect(p.forget()).toBe(true);
+  expect(await p.forget()).toBe(true);
   expect(p.view()).toMatchObject({ address: null, small: [], holds: null, loose: null, pool: null, payments: null, counts: null });
 });

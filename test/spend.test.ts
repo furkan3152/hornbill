@@ -306,6 +306,28 @@ describe("when something goes wrong on the way", () => {
     expect(handed()).toEqual([]);
     expect(saved.at(-1)).toBeNull();
   });
+  it("waits until it is written down, however long that takes", async () => {
+    const { session } = account({ spend: (n) => (n.status = "SPENT") });
+    let known: number | null = null;
+    const slowly = async (a: Attempt | null) => {
+      await new Promise((r) => setTimeout(r, 2_000));
+      if (a?.outputs) known ??= handed().length;
+      saved.push(a);
+    };
+    expect(await pay(session, chain({ receipt: () => receipt(e(20)) }), { save: slowly })).toMatchObject({ state: "done" });
+    expect(known).toBe(0);
+    expect(handed()).toHaveLength(1);
+  });
+  it("follows a payment that was handed over also when the browser can write nothing down any more", async () => {
+    const { session } = account({ spend: (n) => (n.status = "SPENT") });
+    const full = async (a: Attempt | null) => {
+      if (handed().length) throw new Error("This browser could not save");
+      saved.push(a);
+    };
+    expect(await pay(session, chain({ receipt: () => receipt(e(20)) }), { save: full })).toEqual({ state: "done", txHash: TX, received: e(20) });
+    // What it wrote before is enough to find it again.
+    expect(saved.at(-1)!.outputs).toEqual([MADE]);
+  });
   it("asks nobody anything while the device's clock is wrong", async () => {
     await expect(pay(account().session, chain({ time: () => now() - 86_400n }))).rejects.toThrow("Your device's clock and BNB Chain's differ by about 1440 minutes, so nothing was sent.");
     expect(asked).toEqual([]);

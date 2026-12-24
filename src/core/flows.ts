@@ -46,7 +46,7 @@ export async function sharesFor({ session, chain }: Pick<Pool, "session" | "chai
  * `onSent` hears the note as well, before the deposit goes out. `pause` runs
  * between two transactions, so that they do not leave in the rhythm of a program.
  */
-export async function shield(pool: Pool, usdt: bigint, { onStep, onSent, pause }: { onStep?: (s: Step) => void; onSent?: (hash: Hex, count: number, commitment: Hex) => void; pause?: () => Promise<void> } = {}): Promise<Hex> {
+export async function shield(pool: Pool, usdt: bigint, { onStep, onSent, pause }: { onStep?: (s: Step) => void; onSent?: (hash: Hex, count: number, commitment: Hex) => void | Promise<void>; pause?: () => Promise<void> } = {}): Promise<Hex> {
   if (!pool.relayer) throw new Error("This session can only take money out. Open your account again to put money in.");
   const { session, chain, send, address } = pool;
   await Promise.all([assertMyKeystore(pool), assertSealed(pool)]);

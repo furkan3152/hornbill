@@ -32,7 +32,7 @@ const left = () => k.view().pool!.ready.reduce((s, n) => s + n.shares, 0n);
 it("does not open when the relayer names another router", async () => {
   w.fork.lie = (path, said) => (path.endsWith("/v1/details") ? JSON.parse(JSON.stringify(said).replaceAll(PP_USDT_ROUTER, THIEF).replaceAll(PP_USDT_ROUTER.toLowerCase(), THIEF)) : said);
   const other = w.browser();
-  other.keep(words);
+  await other.keep(words);
   await other.look();
   expect(other.view()).toMatchObject({ pool: null, trouble: expect.stringContaining("other contracts") });
 });
@@ -40,7 +40,7 @@ it("does not open when the relayer names another router", async () => {
 it("refuses a relayer that takes 20 shares for itself, whether it hides that or not", async () => {
   const fee = parseEther("20");
   const small = wallet();
-  k.use(small.address);
+  await k.use(small.address);
   const before = left();
   for (const open of [false, true]) {
     w.fork.lie = (path, said) => {
@@ -58,7 +58,7 @@ it("refuses a relayer that takes 20 shares for itself, whether it hides that or 
 it("proves a payment once more when the pool gets a new list of approved deposits meanwhile", async () => {
   for (const when of ["before it looks", "before it sends"] as const) {
     const small = wallet();
-    k.use(small.address);
+    await k.use(small.address);
     w.fork.newList = when;
     expect(await k.refill(10), k.view().trouble ?? "").toBe(true);
     expect([w.fork.newList, k.view().open, await small.got()]).toEqual([null, null, "10.000"]);
@@ -67,7 +67,7 @@ it("proves a payment once more when the pool gets a new list of approved deposit
 
 it("a lost answer from the relayer pays exactly once", async () => {
   const small = wallet();
-  k.use(small.address);
+  await k.use(small.address);
   w.fork.relays = "without a word";
   expect(await k.refill(10), k.view().trouble ?? "").toBe(true);
   expect(k.view().open).toBeNull();
@@ -77,7 +77,7 @@ it("a lost answer from the relayer pays exactly once", async () => {
 
 it("while the relayer is silent the payment stays open, and the same money pays for the next try", async () => {
   const small = wallet();
-  k.use(small.address);
+  await k.use(small.address);
   const before = left();
   w.fork.relays = "not at all";
   expect(await k.refill(10)).toBe(false);
@@ -88,7 +88,7 @@ it("while the relayer is silent the payment stays open, and the same money pays 
   // Nothing else goes out before this one is settled, and the words stay.
   expect(await k.refill(20)).toBe(false);
   expect(k.view().trouble).toContain("not the same one");
-  expect(k.forget()).toBe(false);
+  expect(await k.forget()).toBe(false);
   expect(await k.refill(10), k.view().trouble ?? "").toBe(true);
   expect(k.view().open).toBeNull();
   expect(await small.got()).toBe("10.000");
@@ -103,17 +103,17 @@ it("while the relayer is silent the payment stays open, and the same money pays 
 it("two devices: neither spends what the other has spent, nor takes the other's payment for its own", async () => {
   const small = wallet();
   const other = w.browser();
-  k.use(wallet().address);
+  await k.use(wallet().address);
   expect(await k.refill(10), k.view().trouble ?? "").toBe(true);
   // For some seconds this payment is on no public list. The other device asks nobody about it, and does not call the pool empty.
-  other.keep(words);
+  await other.keep(words);
   await other.look();
   expect(other.view()).toMatchObject({ pool: null, trouble: expect.stringContaining("not on the pool's public list yet") });
   await w.fork.settle();
   await other.look();
   expect(other.view()).toMatchObject({ pool: { ready: [{ shares: left() }] }, trouble: null });
 
-  for (const d of [k, other]) d.use(small.address);
+  for (const d of [k, other]) await d.use(small.address);
   // Its proof is made, and never reaches the relayer.
   w.fork.relays = "not at all";
   expect(await other.refill(10)).toBe(false);

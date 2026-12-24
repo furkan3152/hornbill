@@ -67,7 +67,7 @@ async function usual() {
 async function sealed() {
   const k = w.browser();
   const { big, words } = await w.approved(k, "50");
-  expect(k.use(w.someone().address)).toBe(true);
+  expect(await k.use(w.someone().address)).toBe(true);
   expect(await k.refill(20), k.view().trouble ?? "").toBe(true);
   const me = accountOf(words);
   // The viewing key that it shows the chain is the second one.
@@ -127,10 +127,10 @@ it("finds what somebody else has paid to the refill wallet in private, and pays 
   expect(inPool(ours.k)).toEqual([...before, "15.0"].sort());
   // Another device with the same words finds it too, and can pay with it alone.
   const other = w.browser();
-  other.keep(ours.words);
+  await other.keep(ours.words);
   await other.look();
   expect(inPool(other)).toEqual(inPool(ours.k));
-  other.use(small);
+  await other.use(small);
   await must(other, other.refill(20));
   await must(other, other.refill(10));
   expect(Number(formatEther(await w.usdt(small))).toFixed(3)).toBe("30.000");
@@ -140,12 +140,12 @@ it("opens a wallet that was registered the usual way: its money can leave, and n
   const [me, big] = theirs.wallets as [LocalAccount, LocalAccount];
   await theirs.pool.session.discoverNotes();
   const k = w.browser();
-  k.keep(theirs.words);
+  await k.keep(theirs.words);
   await k.look();
   expect(k.view()).toMatchObject({ sealed: false, trouble: null });
   expect(inPool(k)).toHaveLength(1);
   const small = w.someone().address;
-  k.use(small);
+  await k.use(small);
   await must(k, k.refill(10));
   expect(Number(formatEther(await w.usdt(small))).toFixed(3)).toBe("10.000");
   await w.pay(big as never, me.address, "20");
@@ -166,11 +166,11 @@ it("goes on after a registration that stopped halfway, and never tells anybody t
   await w.payBnb(big, me.address, "0.001");
   // The page is closed between the two steps.
   const closed = w.browser({ pause: async () => Promise.reject(new Error("closed")) });
-  closed.keep(words);
+  await closed.keep(words);
   expect(await closed.start()).toBe(false);
   expect(await readRegistration(w.client as never, me.address)).toMatchObject({ viewingKey: 0n });
   const k = w.browser();
-  k.keep(words);
+  await k.keep(words);
   await k.look();
   expect(k.view()).toMatchObject({ sealed: true, trouble: null });
   await must(k, k.start());

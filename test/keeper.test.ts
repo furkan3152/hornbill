@@ -11,7 +11,9 @@ import * as pools from "../src/core/pool.ts";
 import type { PublicRecord, Screening } from "../src/core/record.ts";
 import * as spend from "../src/core/spend.ts";
 import { accountOf } from "../src/core/words.ts";
-import type { Kept } from "../src/store.ts";
+import type { Shelf } from "../src/shelf.ts";
+import { type Kept, storeOn } from "../src/store.ts";
+import type { Far } from "../src/threads/wire.ts";
 
 vi.mock("../src/core/flows.ts", { spy: true });
 vi.mock("../src/core/pool.ts", { spy: true });
@@ -29,6 +31,22 @@ const e = (n: number) => parseEther(String(n));
 const SILENT = new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
 
 let kept: Kept | null;
+/** What happens between the page's reading and the arrival of its answer. */
+let meanwhile: (() => void | Promise<void>) | null;
+const written = () => kept && JSON.stringify({ version: 1, ...kept });
+/** Storage lies in the page, and every question to it takes a moment. */
+const shelf: Far<Shelf> = {
+  async read() {
+    const text = written();
+    await meanwhile?.();
+    return text;
+  },
+  async swap(was, next) {
+    if (written() !== was) return false;
+    kept = next === null ? null : (({ version: _, ...k }) => k)(JSON.parse(next));
+    return true;
+  },
+};
 let usdt: bigint;
 let bnb: bigint;
 let shares: bigint;
@@ -97,7 +115,7 @@ function tools(): Tools {
       atHome: (work) => w.atHome(() => (near++, work().finally(() => near--))),
       inPublic: () => ((marks.open = true), w.inPublic()),
     },
-    store: { kept: () => structuredClone(kept), keep: (n) => void (kept = structuredClone(n)), forget: () => void (kept = null), withLock: async (_, f) => f() },
+    store: { ...storeOn(shelf), withLock: async (_, f) => f() },
     open: async (_, o = {}) => {
       opened.push(o);
       if (down === "index" && !o.exitOnly) throw SILENT;
@@ -118,20 +136,20 @@ beforeEach(() => {
   [usdt, bnb, shares, registered, nonce, down, missed] = [0n, 0n, 0n, false, 3, null, null];
   [notes, sent, opened, incoming, asked] = [[], [], [], [], []];
   [partners, receipts, marks] = [{}, {}, { home: [], away: [], open: false }];
-  [near, looked, mute, counting, lists, sealed] = [0, [], false, null, null, true];
+  [near, looked, mute, counting, lists, sealed, meanwhile] = [0, [], false, null, null, true, null];
   record = { toBlock: 1n, stateLeaves: {} as never, keystoreLeaves: {} as never, deposits: [], ragequits: [], spends: [] };
   vi.clearAllMocks();
   vi.mocked(pools.registerKeystore).mockImplementation(async () => void (registered = true));
   vi.mocked(flows.shield).mockImplementation(async (_, amount, o) => {
-    o?.onSent?.(HASH, nonce, NOTE);
+    await o?.onSent?.(HASH, nonce, NOTE);
     usdt -= amount;
     notes.push(note(amount, "PENDING"));
     receipts[HASH] = "success";
     return HASH;
   });
   vi.mocked(spend.payOut).mockImplementation(async ({ to, usdt, save }) => {
-    save({ to, usdt: String(usdt), shares: "1", input: NOTE, at: 1, outputs: [toHex(8, { size: 32 })] });
-    save(null);
+    await save({ to, usdt: String(usdt), shares: "1", input: NOTE, at: 1, outputs: [toHex(8, { size: 32 })] });
+    await save(null);
     return { state: "done", txHash: HASH, received: usdt };
   });
   vi.mocked(spend.payments).mockResolvedValue([]);
@@ -141,9 +159,9 @@ beforeEach(() => {
 it("keeps nothing and asks nobody anything until there is a refill wallet", async () => {
   await start(null);
   expect(k.view()).toMatchObject({ address: null, loose: null, pool: null });
-  expect(k.keep("test test")).toBe(false);
+  expect(await k.keep("test test")).toBe(false);
   expect(k.view().trouble).toContain("There should be 12");
-  expect(k.keep(WORDS.toUpperCase())).toBe(true);
+  expect(await k.keep(WORDS.toUpperCase())).toBe(true);
   expect(kept).toEqual({ words: WORDS, small: [], payers: [] });
   await k.look();
   expect(k.view()).toMatchObject({ address: D, loose: { usdt: 0n, bnb: 0n }, pool: { ready: [], waiting: [], refused: [] }, trouble: null });
@@ -181,9 +199,9 @@ it("opens an account that another app has made, and lets its money out, but puts
 
 it("shows its words again, for somebody who wants them on paper after all", async () => {
   await start();
-  expect(k.words()).toBe(WORDS);
-  k.forget();
-  expect(k.words()).toBe(null);
+  expect(await k.words()).toBe(WORDS);
+  await k.forget();
+  expect(await k.words()).toBe(null);
 });
 
 it("remembers who filled the refill wallet, but no company that fills thousands, no contract and no dust", async () => {
@@ -209,7 +227,7 @@ it("puts money in only when told to, once, and writes the deposit down before it
   let noted: Kept["deposit"];
   vi.mocked(flows.shield).mockImplementationOnce(async (_, amount, o) => {
     expect(amount).toBe(e(100));
-    o!.onSent!(HASH, 3, NOTE);
+    await o!.onSent!(HASH, 3, NOTE);
     noted = kept!.deposit;
     expect(k.view().job).toMatchObject({ what: "start" });
     [usdt, receipts[HASH]] = [10n, "success"];
@@ -323,10 +341,10 @@ it("knows a small wallet by what it gives away, and never takes the refill walle
   expect(await k.check(SMALL.toLowerCase())).toEqual({ link: "new", needsGas: true });
   partners[OTHER] = { with: [BIG.toLowerCase()], complete: true };
   expect(await k.check(OTHER)).toMatchObject({ link: "linked", by: BIG });
-  expect(k.use(SMALL.toLowerCase(), BIG)).toBe(true);
+  expect(await k.use(SMALL.toLowerCase(), BIG)).toBe(true);
   expect(kept!.small).toEqual([{ at: SMALL, since: expect.any(Number), big: BIG }]);
-  k.use(OTHER);
-  k.use(SMALL);
+  await k.use(OTHER);
+  await k.use(SMALL);
   expect(kept!.small.map((s) => s.at)).toEqual([OTHER, SMALL]);
 });
 
@@ -362,6 +380,15 @@ it("an open payment is only ever tried again as it was, and never after it has g
   expect(k.view().trouble).toContain("went through after all");
   expect(spend.payOut).toHaveBeenCalledOnce();
 
+  // The same when this page has heard of it already, and the screen has not shown it yet.
+  state.mockResolvedValue("done");
+  await ready({ attempt });
+  expect(k.view().open).toBeNull();
+  expect(await k.refill(20, false, attempt)).toBe(false);
+  expect(k.view().trouble).toContain("went through after all");
+  expect(await k.home(BIG, 20, false, attempt)).toBe(false);
+  expect(spend.payOut).toHaveBeenCalledOnce();
+
   // By itself it finds out what became of one.
   for (const s of ["done", "lost"] as const) {
     state.mockResolvedValue(s);
@@ -382,10 +409,10 @@ it("brings money home in private to any other wallet, but not to a small one", a
   vi.mocked(spend.payOut).mockImplementationOnce(async ({ to, usdt, save }) => {
     asked = near;
     const attempt = { to, usdt: String(usdt), shares: "1", input: NOTE, at: 1, outputs: [CHANGE], home: true as const };
-    save(attempt);
+    await save(attempt);
     expect(kept).toMatchObject({ attempt, homes: [BIG] });
-    save({ ...attempt, txHash: HASH });
-    save(null);
+    await save({ ...attempt, txHash: HASH });
+    await save(null);
     return { state: "done", txHash: HASH, received: usdt };
   });
   expect(await k.home(BIG, 50)).toBe(true);
@@ -415,7 +442,7 @@ it("knows the big wallet again after money went home to it", async () => {
   // It is no small wallet, and nobody is asked about it.
   looked = [];
   await expect(k.check(BIG)).rejects.toThrow("your big wallet");
-  expect(k.use(BIG)).toBe(false);
+  expect(await k.use(BIG)).toBe(false);
   expect(looked).toEqual([]);
 });
 
@@ -717,9 +744,85 @@ it("does one thing at a time, and forgets the words only when nothing is under w
   const first = k.refill(20);
   await vi.waitFor(() => expect(spend.payOut).toHaveBeenCalled());
   expect(await k.refill(20)).toBe(false);
-  expect(k.forget()).toBe(false);
+  expect(await k.forget()).toBe(false);
   free();
   expect(await first).toBe(true);
-  expect(k.forget()).toBe(true);
+  expect(await k.forget()).toBe(true);
   expect([kept, k.view().address]).toEqual([null, null]);
+});
+
+it("hands nothing over once this browser no longer keeps the wallet", async () => {
+  await ready();
+  let refused: unknown;
+  vi.mocked(spend.payOut).mockImplementationOnce(async ({ to, usdt, save }) => {
+    // Somebody clears the site's data in the middle of it.
+    kept = null;
+    await save({ to, usdt: String(usdt), shares: "1", input: NOTE, at: 1 })?.catch((e) => { refused = e; throw e; });
+    return { state: "done", txHash: HASH, received: usdt };
+  });
+  expect(await k.refill(20)).toBe(false);
+  expect(String(refused)).toContain("no longer keeps this refill wallet, so nothing was sent");
+  expect(kept).toBeNull();
+
+  [registered, notes, usdt, bnb] = [false, [], e(100), e(0.001)];
+  await start();
+  vi.mocked(flows.shield).mockImplementationOnce(async (_, __, o) => {
+    kept = null;
+    await o!.onSent!(HASH, 3, NOTE);
+    return HASH;
+  });
+  expect(await k.start()).toBe(false);
+  expect(k.view().trouble).toContain("no longer keeps this refill wallet, so nothing was sent");
+});
+
+it("changes nothing of another wallet that has taken the place of this one meanwhile", async () => {
+  const other = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+  const deposit = { hash: HASH, count: 3, commitment: NOTE, at: 1 };
+  await start({ deposit: { ...deposit, count: 9 } });
+  receipts[HASH] = "success";
+  const theirs = { words: other, small: [], payers: [], deposit };
+  // Right after this page has read what it keeps, another tab forgets it and opens the other one.
+  meanwhile = () => ([kept, meanwhile] = [structuredClone(theirs), null], undefined);
+  [usdt, incoming, asked] = [e(50), [transfer(BIG, e(50))], []];
+  await k.look();
+  expect(kept).toEqual(theirs);
+  // Nor is anybody asked about its deposit in the name of this one.
+  expect(asked).not.toContain(D);
+});
+
+it("a look that began before the words were typed does not hide them again", async () => {
+  await start(null);
+  let free = () => {};
+  meanwhile = () => ((meanwhile = null), new Promise((r) => (free = r)));
+  const looking = k.look();
+  await vi.waitFor(() => expect(meanwhile).toBeNull());
+  expect(await k.keep(WORDS)).toBe(true);
+  expect(k.view().address).toBe(D);
+  free();
+  await looking;
+  expect(k.view().address).toBe(D);
+});
+
+it("forgets nothing while a deposit or a payment is written down, even when the screen does not know of it", async () => {
+  await ready();
+  // Another tab has sent it.
+  kept!.deposit = { hash: HASH, count: 3, commitment: NOTE, at: 1 };
+  expect(k.view().sent).toBeNull();
+  expect(await k.forget()).toBe(false);
+  expect(k.view().trouble).toContain("still on its way");
+  expect(kept!.words).toBe(WORDS);
+});
+
+it("looks once more when something may have changed while it was looking", async () => {
+  await start();
+  let free = () => {};
+  meanwhile = () => ((meanwhile = null), new Promise((r) => (free = r)));
+  const first = k.look();
+  await vi.waitFor(() => expect(meanwhile).toBeNull());
+  // Another tab chooses a small wallet, and the browser tells this one.
+  kept!.small = [{ at: SMALL, since: 1 }];
+  const second = k.look();
+  free();
+  await Promise.all([first, second]);
+  expect(k.view().small).toHaveLength(1);
 });

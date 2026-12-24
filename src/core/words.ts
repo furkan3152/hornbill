@@ -89,7 +89,7 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
     // The network's own price and no tip on top, as most deposits into this pool have it.
     const raw = await account.signTransaction({ ...call, type: "eip1559", chainId: CHAIN_ID, nonce, maxFeePerGas: price, maxPriorityFeePerGas: price, gas: withGasMargin(estimate) });
     const hash = keccak256(raw);
-    onSent?.(hash, nonce);
+    await onSent?.(hash, nonce);
     await chain.sendRawTransaction({ serializedTransaction: raw }).catch((e) => {
       // A node checks this first, so then nothing went out. After any other trouble it may have.
       if (isNoFee(e)) throw new NoFee();

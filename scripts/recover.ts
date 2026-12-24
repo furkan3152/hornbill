@@ -20,7 +20,8 @@ import { accountKeyOf } from "../src/core/seal.ts";
 import { connect } from "../src/core/tools.ts";
 import { accountOf } from "../src/core/words.ts";
 import { readable } from "../src/readable.ts";
-import type { Kept } from "../src/store.ts";
+import { inMemory } from "../src/shelf.ts";
+import { storeOn } from "../src/store.ts";
 
 export interface Places {
   /** A node that gives out old lists. With it the pool is read from BNB Chain itself, without it from the pool's public index. */
@@ -46,7 +47,6 @@ const NOBODY = "http://127.0.0.1:9";
 
 /** A keeper that forgets everything with the program, looks only when it is told to, and never asks who was paid. */
 function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"]) {
-  let kept: Kept | null = null;
   /** While a payment in private is made. It is the only time that the relayer is asked, and that the chain is asked about a payment. */
   let paying = false;
   // Who was paid and who paid in is nobody's business, so nobody is asked about it.
@@ -57,7 +57,7 @@ function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"
     nodes: own ? [...nodes, own] : nodes.slice(1),
     services,
     circuits,
-    store: { kept: () => kept, keep: (next) => void (kept = next), forget: () => void (kept = null), withLock: (_, work) => work() },
+    store: { ...storeOn(inMemory()), withLock: (_, work) => work() },
     pause: async () => {},
     receivers: never,
   });
@@ -116,7 +116,7 @@ async function askWords(k: Keeper, { ask, say }: Talk) {
     const words: string[] = [];
     while (words.length < 12) words.push(...((await ask(`${words.length} of 12: `, true)).normalize("NFKD").toLowerCase().match(/[a-z]+/g) ?? []));
     const wrong = words.flatMap((w, i) => (english.includes(w) ? [] : [i + 1]));
-    if (wrong.length === 0 && k.keep(words.join(" "))) return;
+    if (wrong.length === 0 && (await k.keep(words.join(" ")))) return;
     say(wrong.length ? `Not a word that wallets use: number ${wrong.join(" and ")}. Check the spelling.\n` : `${k.view().trouble}\n`);
   }
 }
@@ -160,7 +160,7 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
 
   async function showKey() {
     say("\n0xbow's app calls it an account key. With it that app opens this account, shows its payments and pays out in private. So whoever has the key can take what is in the pool. We have not tried it there with real money yet.");
-    if (await yes()) say(`\n${accountKeyOf(accountOf(k.words()!))}`);
+    if (await yes()) say(`\n${accountKeyOf(accountOf((await k.words())!))}`);
   }
 
   async function takeOut(notes: Hex[]) {

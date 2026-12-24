@@ -38,7 +38,7 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   const big = await w.rich("5000");
   const k = w.browser();
   const words = k.make();
-  expect(k.keep(words)).toBe(true);
+  expect(await k.keep(words)).toBe(true);
   const D = k.view().address!;
   await k.look();
   expect(k.view()).toMatchObject({ loose: { usdt: 0n, bnb: 0n }, pool: { ready: [], waiting: [] }, trouble: null });
@@ -63,7 +63,7 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   const small = w.someone();
   const S = small.address;
   expect(await k.check(S)).toEqual({ link: "new", needsGas: true });
-  expect(k.use(S)).toBe(true);
+  expect(await k.use(S)).toBe(true);
   await must(k, k.refill(20));
   at("first refill");
   // The round amount, plus the interest of the seconds in between, and BNB for the first fees.
@@ -108,7 +108,7 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   // Another device with the same words finds everything, and has no small wallet of its own. For some
   // seconds the last payment is too new for the public list. It does not ask anybody about it then.
   const other = w.browser();
-  expect(other.keep(words)).toBe(true);
+  expect(await other.keep(words)).toBe(true);
   await other.look();
   expect(other.view()).toMatchObject({ pool: null, payments: null, counts: null, trouble: expect.stringContaining("not on the pool's public list yet") });
   await fork.settle();
@@ -143,7 +143,7 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   // The rest in public, while the index and the relayer are both down: the words and the chain are enough.
   fork.down = "both";
   const last = w.browser();
-  last.keep(words);
+  await last.keep(words);
   await last.look();
   expect(last.view()).toMatchObject({ pool: null, trouble: expect.stringContaining("did not answer") });
   await must(last, last.exit("all"));
@@ -173,7 +173,7 @@ it("keeps two wallets apart that already had a payment with each other", async (
   expect(await k.check(old)).toMatchObject({ link: "apart" });
   for (const at of [tied, gas]) {
     expect(await k.check(at)).toMatchObject({ link: "linked", by: big.address });
-    k.use(at);
+    await k.use(at);
     expect(await k.refill(10)).toBe(false);
     expect(k.view().trouble).toContain("everyone can see that they belong together");
   }
@@ -198,7 +198,7 @@ it("takes a deposit home that was never used while the relayer is down, and puts
   k.stop();
   w.fork.down = "relayer";
   const again = w.browser();
-  again.keep(words);
+  await again.keep(words);
   await again.look();
   expect(again.view()).toMatchObject({ pool: { ready, waiting }, trouble: null });
   expect(await again.home(big.address, 20)).toBe(false);

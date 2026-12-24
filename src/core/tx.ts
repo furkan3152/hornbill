@@ -6,8 +6,8 @@ export interface TxRequest {
   data?: string;
   value?: string | bigint;
 }
-/** Hears the hash, and how many transactions the wallet had made before, right before a transaction goes out. */
-export type OnSent = (hash: Hex, count: number) => void;
+/** Hears the hash, and how many transactions the wallet had made before. The transaction goes out once this is done. */
+export type OnSent = (hash: Hex, count: number) => void | Promise<void>;
 /** Sends one transaction from the refill wallet. Resolves to its hash once it has succeeded. */
 export type Send = (tx: TxRequest, onSent?: OnSent) => Promise<Hex>;
 

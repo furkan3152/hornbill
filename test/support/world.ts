@@ -6,7 +6,8 @@ import { type Keeper, createKeeper } from "../../src/core/keeper.ts";
 import { payees } from "../../src/core/payout.ts";
 import type { Services } from "../../src/core/record.ts";
 import { connect } from "../../src/core/tools.ts";
-import type { Kept } from "../../src/store.ts";
+import { inMemory } from "../../src/shelf.ts";
+import { storeOn } from "../../src/store.ts";
 import { mined, startAnvil } from "./anvil.ts";
 import { ForkServices, localCircuits } from "./fork-pool.ts";
 import { upstream } from "./upstream.ts";
@@ -38,16 +39,15 @@ export async function world(port: number) {
     return who;
   }
 
-  /** One browser. What it keeps goes through text, as in real storage. */
+  /** One browser. */
   function browser({ ours = fork.ours, services = fork.services, pause = async () => {} }: { ours?: string; services?: Services; pause?: () => Promise<void> } = {}) {
-    let text: string | null = null;
     const k = createKeeper(
       connect({
         ours,
         nodes: [fork.node],
         services,
         circuits: localCircuits,
-        store: { kept: () => (text ? (JSON.parse(text) as Kept) : null), keep: (n) => void (text = JSON.stringify(n)), forget: () => void (text = null), withLock: (_, work) => work() },
+        store: { ...storeOn(inMemory()), withLock: (_, work) => work() },
         pause,
         partners: async (of) => (await fetch(`${fork.ours}/links`, { method: "POST", body: JSON.stringify({ of }) })).json(),
         receivers: (hashes) => payees(hashes, `${fork.ours}/payouts`),
@@ -61,7 +61,7 @@ export async function world(port: number) {
   async function approved(k: Keeper, amount: string) {
     const big = await rich("5000");
     const words = k.make();
-    if (!k.keep(words)) throw new Error("not kept");
+    if (!(await k.keep(words))) throw new Error("not kept");
     const { address } = k.view();
     await pay(big, address!, amount);
     await payBnb(big, address!, "0.001");

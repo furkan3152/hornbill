@@ -83,15 +83,15 @@ One small pool, one month: one standard error is up to 18 points in the first tw
 
 ## If more people like you came
 
-We made up more people who use the app like ours in the month before, and attacked the same 60 again: 20 USDT out of 500, after about a week. In the third column somebody knows our limits and how long everybody waits. **This is a simulation. These people do not exist yet**, and real ones would come and pay less evenly.
+We made up more people who use the app like ours in the month before, and attacked the same 60 again: 20 USDT out of 500, after about a week. In the third column somebody knows our limits and how long everybody waits. In the fourth somebody can open every account except [the sealed ones](seal.md), perhaps with a large quantum computer one day, and crosses all those out. **This is a simulation. These people do not exist yet**, and real ones would come and pay less evenly.
 
-| More people in a month | By the amount | Knows our limits and how long we wait | The app says go | Others who fit |
-| --- | --- | --- | --- | --- |
-| none | 2% / 65% | 75% / 100% | 37% | 4.5 |
-| 5 | 0% / 0% | 47% / 97% | 87% | 9.1 |
-| 10 | 0% / 0% | 23% / 93% | 97% | 13.7 |
-| 25 | 0% / 0% | 13% / 72% | 98% | 27.3 |
-| 50 | 0% / 0% | 2% / 15% | 100% | 50.0 |
+| More people in a month | By the amount | Knows our limits and how long we wait | Has opened all other accounts | The app says go | Others who fit |
+| --- | --- | --- | --- | --- | --- |
+| none | 2% / 65% | 75% / 100% | 100% / 100% | 37% | 4.5 |
+| 5 | 0% / 0% | 47% / 97% | 12% / 68% | 87% | 9.1 |
+| 10 | 0% / 0% | 23% / 93% | 0% / 22% | 97% | 13.7 |
+| 25 | 0% / 0% | 13% / 72% | 0% / 0% | 98% | 27.3 |
+| 50 | 0% / 0% | 2% / 15% | 0% / 0% | 100% | 50.0 |
 
 Everybody who puts in a small sum hides the others who did.
 

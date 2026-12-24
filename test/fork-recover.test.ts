@@ -80,7 +80,7 @@ async function refilled() {
   const k = w.browser();
   const { big, words, address } = await w.approved(k, "50");
   const small = w.someone().address;
-  k.use(small);
+  await k.use(small);
   await must(k, k.refill(20));
   k.stop();
   await w.client.mine({ blocks: 3 });

@@ -114,19 +114,19 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
       return () => void watchers.delete(fn);
     },
     make: () => WORDS,
-    words: () => WORDS,
+    words: async () => WORDS,
     quiz: () => [],
-    keep() {
+    async keep() {
       patch({ ...EMPTY, address: PLAY.refill, loose: { usdt: 0n, bnb: 0n, shares: 0n }, pool: NONE, payments: [] });
       return true;
     },
-    forget() {
+    async forget() {
       life++;
       patch(EMPTY);
       return true;
     },
     check: async (at) => (same(at, PLAY.old) ? { link: "linked", by: PLAY.big, needsGas: false } : { link: "new", needsGas: true }),
-    use(at) {
+    async use(at) {
       patch({ small: [...view.small.filter((s) => s.at !== at), { at: at as Address, since: seconds() }], holds: { usdt: 0n, bnb: 0n } });
       void recount();
       return true;

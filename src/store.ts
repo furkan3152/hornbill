@@ -4,9 +4,11 @@
  * be read throws: taken for empty, it could cost the words or pay twice.
  */
 import { type Address, type Hex, isAddress } from "viem";
-import { STORAGE_KEY as KEY } from "./core/config.ts";
 import type { Attempt } from "./core/spend.ts";
 import { readWords } from "./core/words.ts";
+import { NAME } from "./name.ts";
+import type { Shelf } from "./shelf.ts";
+import type { Far } from "./threads/wire.ts";
 
 export interface SmallWallet {
   at: Address;
@@ -45,14 +47,6 @@ export class Damaged extends Error {
   }
 }
 
-function read(): string | null {
-  try {
-    return localStorage.getItem(KEY);
-  } catch {
-    throw new Error("This browser does not let Hornbill read its storage. Allow site data for this page, then try again.");
-  }
-}
-
 const address = (v: unknown): boolean => typeof v === "string" && isAddress(v, { strict: false });
 const hash = (v: unknown): boolean => typeof v === "string" && /^0x[0-9a-fA-F]{64}$/.test(v);
 const amount = (v: unknown): boolean => typeof v === "string" && /^\d{1,78}$/.test(v);
@@ -79,48 +73,60 @@ function parse(text: string): Kept {
   throw new Damaged();
 }
 
-/** Null when nothing is kept. */
-export function kept(): Kept | null {
-  const text = read();
-  return text === null ? null : parse(text);
-}
-
-/** Written and read back: what comes next relies on it. */
-export function keep(next: Kept): void {
-  const old = kept();
-  if (old && old.words !== next.words) throw new Error("This browser already keeps another refill wallet. Forget that one first, if you have its 12 words.");
-  if (old?.attempt && next.attempt && next.attempt.input !== old.attempt.input) throw new Error("The last payment is still open. Nothing else leaves until it is settled.");
+function written(next: Kept): string {
   const text = JSON.stringify({ version: VERSION, ...next });
   try {
     parse(text);
   } catch {
-    throw new Error("This could not be saved, so Hornbill stopped here. Nothing was sent.");
+    throw new Error(`This could not be saved, so ${NAME} stopped here. Nothing was sent.`);
   }
+  return text;
+}
+const readable = (text: string): Kept | null => {
   try {
-    localStorage.setItem(KEY, text);
+    return parse(text);
   } catch {
-    // Reported below.
+    return null;
   }
-  if (read() !== text) throw new Error("This browser could not save, so Hornbill stopped here. Free some space or leave private browsing, then try again.");
+};
+
+export interface Store {
+  /** Null when nothing is kept. */
+  kept(): Promise<Kept | null>;
+  /**
+   * Puts what `to` makes of the entry in its place, in one go: when another tab was
+   * faster, `to` runs again on what that one has left there. Gives back what is kept
+   * then. `broken`: an entry that can no longer be read counts as none.
+   */
+  change(to: (old: Kept | null) => Kept | null, o?: { broken?: boolean }): Promise<Kept | null>;
+  /** Runs `work` unless somebody else is in the middle of something of this name. */
+  withLock<T>(name: string, work: () => Promise<T>): Promise<T>;
 }
 
-/** Only the 12 words open the refill wallet after this. */
-export const forget = (): void => localStorage.removeItem(KEY);
+export const storeOn = (shelf: Shelf | Far<Shelf>): Store => ({
+  async kept() {
+    const text = await shelf.read();
+    return text === null ? null : parse(text);
+  },
+  async change(to, { broken = false } = {}) {
+    for (;;) {
+      const text = await shelf.read();
+      const old = text === null ? null : broken ? readable(text) : parse(text);
+      const next = to(old);
+      if (next === old && (old || text === null)) return old;
+      if (old && next && old.words !== next.words) throw new Error("This browser already keeps another refill wallet. Forget that one first, if you have its 12 words.");
+      if (old?.attempt && next?.attempt && next.attempt.input !== old.attempt.input) throw new Error("The last payment is still open. Nothing else leaves until it is settled.");
+      if (await shelf.swap(text, next && written(next))) return next;
+    }
+  },
+  withLock,
+});
 
-/** Runs `fn` unless another tab is in the middle of something. Read what is stored inside `fn`, not before. */
-export async function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
-  if (!globalThis.navigator?.locks) throw new Error("This browser is too old to use Hornbill safely in more than one tab. Please update it.");
-  return navigator.locks.request(`hornbill:${name}`, { ifAvailable: true }, (lock) => {
-    if (!lock) throw new Error("Hornbill is busy with another step, perhaps in another tab. Try again in a moment.");
-    return fn();
+/** Also among the tabs of this browser. */
+export async function withLock<T>(name: string, work: () => Promise<T>): Promise<T> {
+  if (!globalThis.navigator?.locks) throw new Error(`This browser is too old to use ${NAME} safely in more than one tab. Please update it.`);
+  return navigator.locks.request(`overcoat:${name}`, { ifAvailable: true }, (lock) => {
+    if (!lock) throw new Error(`${NAME} is busy with another step, perhaps in another tab. Try again in a moment.`);
+    return work();
   }) as Promise<T>;
-}
-
-/** Asks the browser not to clear this page's storage by itself. False when it will not promise. */
-export async function keepStorage(): Promise<boolean> {
-  try {
-    return (await navigator.storage.persisted()) || (await navigator.storage.persist());
-  } catch {
-    return false;
-  }
 }

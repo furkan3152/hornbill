@@ -160,9 +160,17 @@ const madeBy = (p: { proof: { publicSignals: readonly string[] }; inputNullifier
  * down is tried again here in the same way: of two that spend one note, at most
  * one can go through, whatever became of the first.
  */
-export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
+export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void | Promise<void>; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
   const { session, client, relayer, to, usdt, gas, home, save, onStage } = o;
   let { repeats } = o;
+  /** What was written before the payment was handed over is enough to find it again, so a full disk stops nothing after that. */
+  const note = async (a: Attempt | null) => {
+    try {
+      await save(a);
+    } catch {
+      // The next look tries again.
+    }
+  };
   assertReceiver(to);
   if (repeats && (!same(repeats.to, to) || BigInt(repeats.usdt) !== usdt)) throw new Error("Your last payment is still open, and this is not the same one. Nothing was sent.");
   await assertClock(client);
@@ -183,7 +191,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       // The first try may still land, and that would be this one landing too.
       ...(repeats?.outputs && { outputs: repeats.outputs }),
     };
-    save(attempt);
+    await save(attempt);
     onStage?.("prove");
     const started = Date.now();
     let handed = false;
@@ -193,7 +201,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       if (!same(relayParams.processorAddress ?? "", PP_USDT_ROUTER) || quotedUnderlyingOut < usdt - (usdt * SHORT_PPM) / 1_000_000n) throw new Error(`The pool would pay out less USDT than agreed, so nothing was sent. ${STAYS}`);
       if (Date.now() >= expires) throw new FeeCommitmentExpired("The terms ran out during the proof.");
       attempt = { ...attempt, outputs: [...(attempt.outputs ?? []), ...madeBy(relayParams as unknown as Parameters<typeof madeBy>[0])] };
-      save(attempt);
+      await save(attempt);
       handed = true;
       onStage?.("send");
       // The proof fixes the receiver, the fee, the amount and the contract that turns shares into USDT at the
@@ -204,7 +212,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       // The SDK looks at the time once more before it sends, and raises this one only then.
       const late = e instanceof FeeCommitmentExpired;
       if (!handed || late) {
-        save(repeats ?? null);
+        await note(repeats ?? null);
         if (!late) throw e instanceof Error && e.constructor === Error ? e : new Error(`The proof could not be made, so nothing was sent. ${STAYS}`, { cause: e });
         if (round < ROUNDS) continue;
         throw new Error(expires - started >= PROOF_MS ? `This device needs longer for the proof than the relayer waits, so nothing was sent. ${STAYS} Try again, or use a faster device.` : `The relayer's offer ran out before the proof was ready, so nothing was sent. ${STAYS} Check that your device's clock is right, then try again.`, { cause: e });
@@ -215,13 +223,13 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       }
     }
     if (txHash && /^0x[0-9a-fA-F]{64}$/.test(txHash)) attempt = { ...attempt, txHash: txHash as Hex };
-    save(attempt);
+    await note(attempt);
     onStage?.("wait");
     for (let i = 0; i < LOOKS; i++) {
       if (i > 0) await new Promise((r) => setTimeout(r, LOOK_EVERY));
       const found = await look(session, client, attempt).catch(() => null);
       if (found?.state === "done") {
-        save(null);
+        await note(null);
         return found;
       }
       if (round < ROUNDS && found?.state === "unspent" && attempt.txHash && (await client.getTransactionReceipt({ hash: attempt.txHash }).catch(() => null))?.status === "reverted") {

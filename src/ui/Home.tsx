@@ -34,7 +34,7 @@ export function Home({ keeper, v, play, size, setSize, onDays, onSee, onOut, onA
   const show = !!play && paid && !looked && !busy;
   const refill = async (anyway?: boolean) => {
     setAsking(null);
-    if (!(await keeper.refill(size, anyway)) && keeper.view().trouble === UNREAD) setAsking("unread");
+    if (!(await keeper.refill(size, anyway, v.open)) && keeper.view().trouble === UNREAD) setAsking("unread");
   };
   const skip = async () => {
     setSkipping(true);

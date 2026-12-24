@@ -59,7 +59,7 @@ It shows that these keys do not open the link. It cannot show that nothing else 
 
 ## What it does not do
 
-- **It leaves you among the sealed ones.** Somebody who can open every other account crosses those out. If yours is the only one left, the refill is yours. In [our simulation](attack.md#if-more-people-like-you-came) with SEALED_5 others like you the first suspect is then right in SEALED_5F of the cases, with 50 in SEALED_50F. Every account that is sealed like this hides the others.
+- **It leaves you among the sealed ones.** Somebody who can open every other account crosses those out. If yours is the only one left, the refill is yours. In [our simulation](attack.md#if-more-people-like-you-came) the first suspect is then right every time as long as nobody else uses the app, in 12% of the cases with 5 others in a month, and in 0%, rounded, with 10. One of the first three is still right in 68% and in 22%. Every account that is sealed like this hides the others.
 - **It protects the link, not the money.** Whoever breaks the curve under the pool's proofs could take what is in the pool. [0xbow says](https://0xbow.io/blog/pqai-update-for-privacy-pools) that this is "a risk to funds, not to your history", and it is right. The seal is about two other locks, which do touch your history.
 - **It does not change what time and amount give away** today. For that there is [the wait](attack.md).
 - **A public exit after a refill names the refill for everybody,** today and without any key. If somebody paid the refill wallet in private, a public exit of that money shows whose deposit it was.

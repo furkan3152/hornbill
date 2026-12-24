@@ -48,7 +48,7 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
   const n = Number(sum);
   const screens: Record<Way, ReactNode> = {
     private: most < 1 ? <p>{unread ? "What you have in the pool could not be read, so it cannot pay anything right now." : waiting.length ? "0xbow is still checking your money. After that it can go home in private." : "There is not enough in the pool for a payment in private."}</p> : (
-      <form className="stack" onSubmit={go(() => keeper.home(to, n, sure), onClose)}>
+      <form className="stack" onSubmit={go(() => keeper.home(to, n, sure, v.open), onClose)}>
         <p>The pool pays it out like a refill, so the chain does not say whose money it was. A new address is best: if your big wallet gets back 70 of its 100 USDT, everyone can guess what became of the other 30.</p>
         {address("To which address")}
         <label>How much, in whole USDT
