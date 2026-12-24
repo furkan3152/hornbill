@@ -251,7 +251,10 @@ try {
   await page.reload();
   await press("My refill wallet");
   await page.getByRole("radio", { name: "10", exact: true }).check({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Refill 10 USDT" }).click({ timeout: 60_000 });
+  // Nobody has come in since, so this small wallet hides no better than before.
+  await title("Time for a new pocket", 60_000);
+  await shot("new-pocket");
+  await press("Refill this one anyway");
   await press("Refill anyway");
   await page.locator(".places", { hasText: "In your pocket30.00 USDT" }).waitFor({ timeout: 120_000 });
   await press("What do they see?");

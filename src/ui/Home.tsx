@@ -98,9 +98,10 @@ export function Home({ keeper, v, play, size, setSize, onDays, onSee, onOut, onA
         </dl>
         <hr />
         <nav className="ways" aria-label="Your wallet">
+          {/* Two buttons, so that a press that began on one never ends on the other when a new count comes in. */}
           {!empty && (spent
-            ? <button className={patch(!show)} disabled={busy} onClick={() => onAgain("small")}><Icon name="pocket" /><span>Take a new pocket</span></button>
-            : <button className={patch(!high && !show)} disabled={busy || !c || size > reach} onClick={() => (high ? setAsking("high") : void refill())}><Icon name="pocket" /><span>Refill {size} USDT</span></button>)}
+            ? <button key="new" className={patch(!show)} disabled={busy} onClick={() => onAgain("small")}><Icon name="pocket" /><span>Take a new pocket</span></button>
+            : <button key="refill" className={patch(!high && !show)} disabled={busy || !c || size > reach} onClick={() => (high ? setAsking("high") : void refill())}><Icon name="pocket" /><span>Refill {size} USDT</span></button>)}
           {play && <button className={patch(high && !paid)} disabled={busy || !ready.length} onClick={() => void skip()}><Icon name="days" /><span>Skip a week</span></button>}
           <button className={patch(show)} onClick={() => { setLooked(true); onSee(); }}><Icon name="prints" /><span>What do they see?</span></button>
           <button className="patch" disabled={skipping} onClick={onOut}><Icon name="house" /><span>Take it home</span></button>
