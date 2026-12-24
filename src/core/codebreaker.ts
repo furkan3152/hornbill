@@ -9,7 +9,8 @@ import { poolAbi } from "./abi.ts";
 import { ASP_PUBLIC_KEY } from "./config.ts";
 import { derivationPayload, deriveKeys } from "./pool.ts";
 
-const sealedAbi = parseAbi(["event Note(bytes32 indexed hint, bytes data)", "event LabelRegistered(bytes data)"]);
+/** The two sealed messages: to the owner of what a payment leaves over, and to the pool's screening. */
+export const messageAbi = parseAbi(["event Note(bytes32 indexed hint, bytes data)", "event LabelRegistered(bytes data)"]);
 
 interface KeyPair {
   publicKey: Hex;
@@ -34,7 +35,7 @@ export interface Trace {
 export async function breakOpen(logs: Log[], { wallets, viewing, throwaway }: Loot): Promise<{ opened: Hex[]; traces: Trace[] }> {
   const crypto = new CryptoService();
   const notes = new NoteComputationService({ hashService: await PoseidonHashService.create(), cryptoService: crypto });
-  const events = parseEventLogs({ abi: [...poolAbi, ...sealedAbi], logs });
+  const events = parseEventLogs({ abi: [...poolAbi, ...messageAbi], logs });
   const payments = events.filter((e) => e.eventName === "Transacted");
   const traces: Trace[] = [];
 
