@@ -1,7 +1,7 @@
 /**
  * The seal, on a fork of BNB Chain with real contracts, proofs and notes. Two
  * refill wallets do the same: one uses the pool's SDK as its docs say, the other
- * is Hornbill's. Then somebody gets the private key behind every public key that
+ * is ours. Then somebody gets the private key behind every public key that
  * the two have left on the chain, as from a large quantum computer. After that the
  * two show what else can happen to a sealed wallet and to one that is not.
  */
@@ -63,7 +63,7 @@ async function usual() {
   return { wallets: [me, big] as LocalAccount[], keys: pool.keys, words, pool };
 }
 
-/** A refill wallet of Hornbill's, made and used with its own commands. */
+/** A refill wallet of ours, made and used with the app's own commands. */
 async function sealed() {
   const k = w.browser();
   const { big, words } = await w.approved(k, "50");
@@ -78,7 +78,7 @@ let ours: { wallets: LocalAccount[]; words: string; k: Keeper };
 const must = async (k: Keeper, done: Promise<boolean>) => expect(await done, k.view().trouble ?? "").toBe(true);
 const inPool = (k: Keeper) => k.view().pool!.ready.map((n) => Number(formatEther(n.shares)).toFixed(1)).sort();
 
-it("every key behind every public key on the chain opens the usual way, and not Hornbill's", async () => {
+it("every key behind every public key on the chain opens the usual way, and not ours", async () => {
   const from = await w.client.getBlockNumber();
   const [a, b] = [await usual(), await sealed()];
   [theirs, ours] = [a, b];
@@ -104,6 +104,10 @@ it("every key behind every public key on the chain opens the usual way, and not 
     { owner, by: "throwaway key", deposit, payment },
   ]);
   expect((await w.client.getTransactionReceipt({ hash: deposit })).from).toBe(owner.toLowerCase());
+  if (process.env.npm_lifecycle_event !== "quantum") return;
+  const [usually, here] = [owner, ours.wallets[0]!.address].map((who) => (by: string) => (traces.some((t) => t.owner === who && t.by === by) ? "the refill lies open" : "no refill"));
+  const rows = [["Private key of", "usual account", "sealed account"], ["the wallet", "signature"], ["the viewing key in the pool's list", "viewing key"], ["the note's one-time key", "throwaway key"]].map(([a, by, c]) => [a!, c ? by! : usually!(by!), c ?? here!(by!)]);
+  console.log(`Both paid in and refilled a small wallet, with real contracts and proofs, on a copy of BNB Chain at block ${from}.\n\n${rows.map(([a, b, c]) => `${a!.padEnd(36)}${b!.padEnd(24)}${c}`).join("\n")}\n`);
 }, 200_000);
 
 it("finds what somebody else has paid to the refill wallet in private, and pays with it", async () => {
