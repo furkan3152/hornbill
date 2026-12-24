@@ -1,19 +1,17 @@
-import { Component, type ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PP_USDT, STORAGE_KEY, isOpen } from "../core/config.ts";
-import type { Keeper } from "../core/keeper.ts";
-import type { Practice } from "../core/practice.ts";
-import { type PublicRecord, fetchPublicRecord } from "../core/record.ts";
+import { Component, type ReactNode, useEffect, useMemo, useState } from "react";
+import { STORAGE_KEY, isOpen } from "../core/config.ts";
 import type { SceneName } from "../film/clips.ts";
+import { newPractice, openKeeper, player } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
 import { Front, TALES, type Tale, type Way } from "./Front.tsx";
 import { Guide } from "./Guide.tsx";
+import type { Journey, Trip } from "./Journey.tsx";
 import { See } from "./See.tsx";
 import { type Shown, Stage } from "./Stage.tsx";
 import { PAGES, Story } from "./Story.tsx";
-import { Panel, useAction } from "./bits.tsx";
+import { useAction } from "./bits.tsx";
 
-const loadJourney = () => import("./Journey.tsx");
-const Journey = lazy(() => loadJourney().then((m) => ({ default: m.Journey })));
+const loadJourney = () => import("./Journey.tsx").then((m) => m.Journey);
 
 /** Whoever has money in a refill wallet gets to it, also while nobody else may start. */
 const keepsOne = () => {
@@ -32,14 +30,12 @@ export function App() {
   /** The front page tells its three stories one after the other, until somebody picks one. */
   const [tale, setTale] = useState<Tale>("usual");
   const [picked, setPicked] = useState(false);
-  const [going, setGoing] = useState<{ keeper: Keeper; play?: Practice } | null>(null);
+  const [going, setGoing] = useState<(Trip & { On: typeof Journey }) | null>(null);
   const [own, setOwn] = useState<Shown>(IDLE);
-  const [record, setRecord] = useState<PublicRecord | null>(null);
+  const [people, setPeople] = useState<number | null>(null);
   const { busy, failed, run, status } = useAction();
-  const reading = useRef<Promise<PublicRecord> | null>(null);
-  const read = useCallback(() => (reading.current ??= fetchPublicRecord().then((r) => (setRecord(r), r), (e) => { reading.current = null; throw e; })), []);
-  useEffect(() => void read().catch(() => {}), [read]);
-  const people = useMemo(() => record && new Set(record.deposits.filter((d) => d.asset.toLowerCase() === PP_USDT.toLowerCase()).map((d) => d.from.toLowerCase())).size, [record]);
+  const count = () => void player().then((p) => p.people()).then(setPeople).catch(() => {});
+  useEffect(count, []);
 
   const scene = useMemo<Shown>(() => {
     if (open === "guide") return { name: leaf, loop: true };
@@ -51,22 +47,21 @@ export function App() {
   /** What played once is over. */
   const ended = () => (going ? setOwn(IDLE) : setTale(after));
 
-  const real = useRef<Keeper | null>(null);
   const start = () =>
     void run("Opening", async () => {
-      real.current ??= (await import("../live.ts")).openKeeper();
-      setGoing({ keeper: real.current });
+      const [On, keeper] = await Promise.all([loadJourney(), openKeeper()]);
+      setGoing({ On, keeper, fresh: await keeper.make() });
     });
   const practise = () => {
     setOpen(null);
     void run("Reading who is in the pool", async () => {
-      const [{ createPractice }, record] = await Promise.all([import("../core/practice.ts"), read(), loadJourney()]);
-      const play = createPractice({ record });
-      setGoing({ keeper: play, play });
+      const [On, play] = await Promise.all([loadJourney(), newPractice()]);
+      if (people === null) count();
+      setGoing({ On, keeper: play, play, fresh: await play.make() });
     });
   };
   const leave = () => {
-    going?.play?.stop();
+    void going?.play?.stop();
     setGoing(null);
     setOwn(IDLE);
   };
@@ -97,9 +92,7 @@ export function App() {
         ) : open === "guide" ? (
           <Guide onScene={setLeaf} onClose={close("guide")} />
         ) : going ? (
-          <Suspense fallback={<Panel title="Loading">{null}</Panel>}>
-            <Journey {...going} onScene={setOwn} onBreak={() => setOpen("break")} onClose={leave} />
-          </Suspense>
+          <going.On {...going} onScene={setOwn} onBreak={() => setOpen("break")} onClose={leave} />
         ) : null}
         {front && (
           <Front

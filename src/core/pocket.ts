@@ -43,9 +43,6 @@ export async function assertPersonal(client: Pick<PublicClient, "getCode">, at: 
   if (!personal) throw new Error("There is a contract at this address, and perhaps nobody could take the money out again. Nothing was sent. Choose an ordinary wallet.");
 }
 
-/** Why a refill stopped at a small wallet whose link is "unknown". The person may go on all the same. */
-export const UNREAD = "Hornbill could not read the whole history of this small wallet, so it cannot tell whether it is tied to your other wallets. Nothing was sent.";
-
 /** What the relayer adds, enough for about eleven USDT payments. */
 const ENOUGH_BNB = 3n * 10n ** 13n;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

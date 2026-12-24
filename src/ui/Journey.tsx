@@ -1,28 +1,30 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Refill } from "../core/config.ts";
-import type { Keeper, View } from "../core/keeper.ts";
+import type { View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
 import { NAME } from "../name.ts";
+import type { FarKeeper } from "../threads/wire.ts";
 import { IDLE } from "./App.tsx";
 import { Home } from "./Home.tsx";
 import { Out } from "./Out.tsx";
 import { SeeMine } from "./See.tsx";
 import type { Shown } from "./Stage.tsx";
-import { Panel, same } from "./bits.tsx";
+import { Panel, current, inside, same } from "./bits.tsx";
 import { Fill, Small, Words, Working } from "./steps.tsx";
 
-export interface Place {
-  keeper: Keeper;
-  v: View;
+export interface Trip {
+  keeper: FarKeeper;
   /** The same keeper when it plays with play money. */
-  play?: Practice;
+  play?: FarKeeper<Practice>;
+  /** Twelve new words, in case there is no refill wallet yet. */
+  fresh: string;
 }
-export const inside = (v: View) => (v.pool ? [...v.pool.ready, ...v.pool.waiting, ...v.pool.refused] : []);
-/** The small wallet in use. */
-export const current = (v: View) => v.small.at(-1)?.at;
+export interface Place extends Trip {
+  v: View;
+}
 
 /** Everything that happens with one refill wallet: the steps to fill it, then the refills. */
-export function Journey({ keeper, play, onScene, onBreak, onClose }: { keeper: Keeper; play?: Practice; onScene: (s: Shown) => void; onBreak: () => void; onClose: () => void }) {
+export function Journey({ keeper, play, fresh, onScene, onBreak, onClose }: Trip & { onScene: (s: Shown) => void; onBreak: () => void; onClose: () => void }) {
   const v = useSyncExternalStore(keeper.watch, keeper.view);
   const [size, setSize] = useState<Refill>(20);
   const [open, setOpen] = useState<"see" | "out" | null>(null);
@@ -42,7 +44,7 @@ export function Journey({ keeper, play, onScene, onBreak, onClose }: { keeper: K
     if (old.address === v.address && old.payments && (v.payments?.length ?? 0) > old.payments.length) onScene({ name: "covered", loop: false });
   }, [v, onScene]);
 
-  const place = { keeper, v, play };
+  const place = { keeper, v, play, fresh };
   const back = again && (() => setAgain(null));
   const step = () => {
     if (!v.address) return <Words {...place} onClose={onClose} />;

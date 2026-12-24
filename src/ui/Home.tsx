@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { LEAST_IN, REFILLS, type Refill, mostHome } from "../core/config.ts";
-import { FAR } from "../core/guess.ts";
-import { UNREAD } from "../core/pocket.ts";
+import { FAR, LEAST_IN, REFILLS, type Refill, UNREAD, mostHome } from "../core/config.ts";
 import { NAME } from "../name.ts";
 import { remind } from "../remind.ts";
-import { type Place, current, inside } from "./Journey.tsx";
-import { CENT, Choices, Panel, SAYS, Sheet, cents, outside, same, when } from "./bits.tsx";
+import type { Place } from "./Journey.tsx";
+import { CENT, Choices, Panel, SAYS, Sheet, cents, current, inside, outside, same, when } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
 
 const ONE = 10n ** 18n;
@@ -49,7 +47,7 @@ export function Home({ keeper, v, play, size, setSize, onDays, onSee, onOut, onA
 
   const notes: { text: string; button?: string; go?: () => void }[] = [];
   if (v.job) notes.push({ text: `${SAYS[v.job.step]}…` });
-  else if (v.trouble) notes.push({ text: v.trouble, button: "Close", go: keeper.hush });
+  else if (v.trouble) notes.push({ text: v.trouble, button: "Close", go: () => void keeper.hush() });
   else if (v.open) notes.push({ text: `Your last payment is still on its way. ${NAME} keeps looking for it, so do not pay again.` });
   else if (v.sent) notes.push({ text: "Your deposit is on its way. BNB Chain has not confirmed it yet." });
   else if (outside(v) - v.loose!.usdt > CENT) notes.push({ text: `${cents(outside(v) - v.loose!.usdt)} USDT are out of the pool, but not turned back into USDT yet.`, button: "Finish it", go: onOut });

@@ -3,10 +3,10 @@ import { validateMnemonic } from "@scure/bip39";
 import { formatEther, parseEther } from "viem";
 import { english } from "viem/accounts";
 import { beforeEach, expect, it, vi } from "vitest";
-import { PP_USDT } from "../src/core/config.ts";
+import { FAR, PLAY, PP_USDT } from "../src/core/config.ts";
 import { deal } from "../src/core/crowd.ts";
-import { FAR, counts } from "../src/core/guess.ts";
-import { PLAY, type Practice, createPractice } from "../src/core/practice.ts";
+import { counts } from "../src/core/guess.ts";
+import { type Practice, createPractice } from "../src/core/practice.ts";
 import { parsePublicRecord } from "../src/core/record.ts";
 import snapshot from "./fixtures/record.json";
 

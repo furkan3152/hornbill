@@ -1,5 +1,5 @@
 import { parseEther } from "viem";
-import { FEE_SHARES, REFILLS, type Refill } from "./config.ts";
+import { FAR, FEE_SHARES, REFILLS, type Refill } from "./config.ts";
 import { type Crowd, type Deal, type Paid, crowd, suspects } from "./crowd.ts";
 import type { PublicDeposit } from "./record.ts";
 
@@ -69,8 +69,6 @@ export function stand(others: readonly Trace[], me: Trace, by: Lists, later = 0)
   return places.reduce((a, b) => (b.place < a.place ? b : a));
 }
 
-/** The first few on such a list are looked at first. From this place on a refill hides, as far as we can tell. */
-export const FAR = 4;
 /** Steps in which the app looks ahead. */
 const STEP = DAY / 2;
 

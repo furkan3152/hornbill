@@ -1,7 +1,8 @@
 /** Where our own user stands on the list of somebody who has read the pool's whole public record and wants a name. */
 import { describe, expect, it } from "vitest";
 import { type Paid, deal } from "../src/core/crowd.ts";
-import { FAR, counts } from "../src/core/guess.ts";
+import { FAR } from "../src/core/config.ts";
+import { counts } from "../src/core/guess.ts";
 import type { PublicDeposit, Spend } from "../src/core/record.ts";
 
 const A = "0xpool";

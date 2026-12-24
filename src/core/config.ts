@@ -56,6 +56,11 @@ export const mostOut = (ready: readonly { shares: bigint }[]): bigint => ready.r
 export const FEE_SHARES = 47n * 10n ** 15n;
 /** The most that one payment home can bring, in whole USDT. Its fee is paid out of the same note. */
 export const mostHome = (ready: readonly { shares: bigint }[], rate: bigint): number => Math.max(0, Number(((mostOut(ready) - FEE_SHARES) * rate) / 10n ** 36n));
+/** A watcher makes a list of suspects for a refill and looks at the first few first. From this place on the refill hides, as far as we can tell. */
+export const FAR = 4;
+/** Why a refill stopped at a small wallet whose link is "unknown". The person may go on all the same. */
+export const UNREAD = "Hornbill could not read the whole history of this small wallet, so it cannot tell whether it is tied to your other wallets. Nothing was sent.";
+
 /** Where the browser keeps the refill wallet. */
 export const STORAGE_KEY = "hornbill:refill-wallet";
 
@@ -72,3 +77,11 @@ const OPEN = false;
 export const isOpen = (): boolean => OPEN || !!env?.VITE_PUBLIC_NODES || globalThis.location?.hash === "#test";
 /** Only the fork test sets these. */
 export const SERVICE_URLS = { asp: env?.VITE_ASP_URL ?? ASP_URL, relayer: env?.VITE_RELAYER_URL ?? RELAYER_URL };
+
+/** The wallets of the practice run. Nobody has their keys. The page calls them by their names and never offers them to be copied. */
+export const PLAY = {
+  refill: "0x1111111111111111111111111111111111111111",
+  small: "0x2222222222222222222222222222222222222222",
+  old: "0x3333333333333333333333333333333333333333",
+  big: "0x4444444444444444444444444444444444444444",
+} as const satisfies Record<string, Address>;

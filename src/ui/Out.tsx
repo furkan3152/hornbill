@@ -1,8 +1,7 @@
 import { type FormEvent, type ReactNode, useState } from "react";
-import { mostHome } from "../core/config.ts";
-import { PLAY } from "../core/practice.ts";
-import { type Place, inside } from "./Journey.tsx";
-import { CENT, SAYS, Sheet, Tabs, amount, cents, outside, same } from "./bits.tsx";
+import { PLAY, mostHome } from "../core/config.ts";
+import type { Place } from "./Journey.tsx";
+import { CENT, SAYS, Sheet, Tabs, amount, cents, inside, outside, same } from "./bits.tsx";
 
 const ONE = 10n ** 18n;
 const NONE = { ready: [], waiting: [], refused: [] };
@@ -24,7 +23,7 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
   const [sum, setSum] = useState(String(most));
   const [read, setRead] = useState(false);
   const [sure, setSure] = useState(false);
-  const [words, setWords] = useState(false);
+  const [words, setWords] = useState<string | null>(null);
   const busy = !!v.job;
   const paid = (v.payments ?? []).length > 0;
   /** This browser may not know all small wallets: another device can have filled one. */
@@ -81,16 +80,16 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
       <div className="stack">
         <p>They open the refill wallet in this page on another device. In any other wallet app they show what lies in the wallet itself, but not what is in the pool.</p>
         <p className="notice">{unread ? "What is still in the pool could not be read." : none && lies < CENT ? "Nothing is inside now." : `Still inside: ${cents(pooled + lies)} USDT.`} {!(none && lies < CENT) && "Only these words bring it back."}</p>
-        {words ? <ol className="twelve">{keeper.words()?.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol> : <button className="plain" onClick={() => setWords(true)}>Show my 12 words</button>}
+        {words ? <ol className="twelve">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol> : <button className="plain" onClick={() => void keeper.words().then(setWords)}>Show my 12 words</button>}
         <label className="agree"><input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} disabled={busy} /><span>I have the 12 words on paper.</span></label>
         {state}
-        <button className="plain" disabled={busy || !read} onClick={() => keeper.forget() && onForgot()}>Forget them in this browser</button>
+        <button className="plain" disabled={busy || !read} onClick={() => void keeper.forget().then((done) => done && onForgot())}>Forget them in this browser</button>
       </div>
     ),
   };
   return (
     <Sheet title="Take it home" step={way} onClose={onClose} busy={busy}>
-      <Tabs options={[["private", "In private"], ["public", "In public"], ["back", "Send back"], ["words", "12 words"]]} value={way} onChange={(w) => { keeper.hush(); setRead(false); setWay(w); }} disabled={busy} />
+      <Tabs options={[["private", "In private"], ["public", "In public"], ["back", "Send back"], ["words", "12 words"]]} value={way} onChange={(w) => { void keeper.hush(); setRead(false); setWay(w); }} disabled={busy} />
       {screens[way]}
     </Sheet>
   );

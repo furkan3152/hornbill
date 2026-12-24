@@ -5,7 +5,7 @@
  * in as many days ago as were skipped here.
  */
 import { type Address, parseEther } from "viem";
-import { FEE_SHARES, LEFT_IN, PP_USDT } from "./config.ts";
+import { FEE_SHARES, LEFT_IN, PLAY, PP_USDT } from "./config.ts";
 import { deal } from "./crowd.ts";
 import type { PoolNote, PoolNotes } from "./flows.ts";
 import { counts } from "./guess.ts";
@@ -19,13 +19,6 @@ export interface Practice extends Keeper {
   skip(days: number): Promise<void>;
 }
 
-/** Nobody has the keys of these. The page calls them by their names and never offers them to be copied. */
-export const PLAY = {
-  refill: "0x1111111111111111111111111111111111111111",
-  small: "0x2222222222222222222222222222222222222222",
-  old: "0x3333333333333333333333333333333333333333",
-  big: "0x4444444444444444444444444444444444444444",
-} as const satisfies Record<string, Address>;
 /** Twelve words that wallets use, in an order that no wallet takes. */
 const WORDS = "this game will never hold any real coin you only practice first";
 
@@ -122,6 +115,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
     },
     make: () => WORDS,
     words: () => WORDS,
+    quiz: () => [],
     keep() {
       patch({ ...EMPTY, address: PLAY.refill, loose: { usdt: 0n, bnb: 0n, shares: 0n }, pool: NONE, payments: [] });
       return true;

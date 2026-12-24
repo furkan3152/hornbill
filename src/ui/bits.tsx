@@ -1,9 +1,6 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { encode } from "uqr";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Address, type Hex, formatEther } from "viem";
 import type { Job, View } from "../core/keeper.ts";
-import { Unconfirmed } from "../core/tx.ts";
-import { readable } from "../readable.ts";
 import { Eyelet } from "./icons.tsx";
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -12,6 +9,9 @@ export const amount = (wei: bigint, digits = 2) => Number(formatEther(wei)).toLo
 export const cents = (wei: bigint) => amount((wei / 10n ** 16n) * 10n ** 16n);
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export const CENT = 10n ** 16n;
+export const inside = (v: View) => (v.pool ? [...v.pool.ready, ...v.pool.waiting, ...v.pool.refused] : []);
+/** The small wallet in use. */
+export const current = (v: View) => v.small.at(-1)?.at;
 /** What lies in the refill wallet itself, in USDT. Shares of the pool are left there when somebody's way out was interrupted. */
 export const outside = (v: View) => (v.loose ? v.loose.usdt + (v.loose.shares * (v.rate ?? 0n)) / 10n ** 18n : 0n);
 /** What the refill wallet is doing right now. */
@@ -140,13 +140,6 @@ export function TxLink({ hash, children }: { hash: Hex; children: ReactNode }) {
 /** A whole address, wrapped, for when every character counts. */
 export const Whole = ({ address }: { address: Address }) => <span className="whole">{address.match(/.{1,6}/g)!.map((g, i) => <span key={i}>{g}</span>)}</span>;
 
-/** An address for the camera of a phone, where the wallet app often is. */
-export function Code({ address }: { address: Address }) {
-  const { size, data } = useMemo(() => encode(address, { ecc: "M", border: 0 }), [address]);
-  const dots = data.map((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : "")).join("")).join("");
-  return <svg className="code" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="The address as a code for your phone’s camera"><path d={dots} /></svg>;
-}
-
 /** A row of choices that look like buttons. */
 export function Choices<T extends string | number>({ legend, name, options, value, onChange, disabled }: { legend: string; name: string; options: readonly { value: T; label: string; note?: string }[]; value: T; onChange: (v: T) => void; disabled?: boolean }) {
   return (
@@ -176,7 +169,7 @@ export function Tabs<T extends string>({ options, value, onChange, disabled }: {
 /** Runs one action at a time and shows its progress or its error next to the button that started it. */
 export function useAction() {
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<ReactNode>(null);
+  const [error, setError] = useState<string | null>(null);
   const at = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (busy || error) at.current?.scrollIntoView({ block: "nearest" });
@@ -188,7 +181,8 @@ export function useAction() {
       await f(setBusy);
     } catch (e) {
       console.error(e);
-      setError(e instanceof Unconfirmed ? <>{e.message} <TxLink hash={e.hash}>Open the transaction</TxLink></> : readable(e));
+      // What comes from a worker is a sentence already. The page itself only loads its own parts.
+      setError(e instanceof TypeError ? "A part of this page did not load. Check your connection and try again in a minute." : (e as Error).message);
     } finally {
       setBusy(null);
     }

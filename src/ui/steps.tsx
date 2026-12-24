@@ -1,36 +1,39 @@
 /** The steps on the way to the first refill. */
-import { type FormEvent, useState } from "react";
-import { LEAST_IN, MOST_IN } from "../core/config.ts";
+import { type FormEvent, useMemo, useState } from "react";
+import { encode } from "uqr";
+import type { Address } from "viem";
+import { LEAST_IN, MOST_IN, PLAY } from "../core/config.ts";
 import type { Job } from "../core/keeper.ts";
 import type { Pocket } from "../core/pocket.ts";
-import { PLAY } from "../core/practice.ts";
-import { type Question, quiz } from "../core/words.ts";
+import type { Question } from "../core/words.ts";
 import { NAME } from "../name.ts";
-import { type Place, inside } from "./Journey.tsx";
-import { CENT, Code, Copy, Panel, SAYS, Whole, amount, cents, outside, same, short, useAction } from "./bits.tsx";
+import type { Place } from "./Journey.tsx";
+import { CENT, Copy, Panel, SAYS, Whole, amount, cents, inside, outside, same, short, useAction } from "./bits.tsx";
 
 const Trouble = ({ v }: Pick<Place, "v">) => v.trouble && <p className="error" role="alert">{v.trouble}</p>;
 
-export function Words({ keeper, v, play, onClose }: Place & { onClose: () => void }) {
+export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onClose: () => void }) {
   const [mode, setMode] = useState<"new" | "quiz" | "old">(v.damaged ? "old" : "new");
-  const [words] = useState(keeper.make);
   const [asked, setAsked] = useState<Question[]>([]);
   const [wrong, setWrong] = useState(false);
   const [typed, setTyped] = useState("");
+  /** Making the wallet out of the words takes a phone a moment. */
+  const [busy, setBusy] = useState(false);
+  const keep = async (words: string) => (setBusy(true), await keeper.keep(words), setBusy(false));
   const q = asked[0];
   if (mode === "old")
     return (
       <Panel title="Open it with your 12 words" step={mode} onClose={onClose}>
         {v.damaged && <p>What this browser kept of your refill wallet can no longer be read. Your money is safe, and the 12 words bring it back.</p>}
-        <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); keeper.keep(typed); }}>
+        <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void keep(typed); }}>
           <label>The 12 words of your refill wallet, in their order
             <textarea rows={3} value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoComplete="off" autoCapitalize="none" />
           </label>
           <p className="hint">Only the words that {NAME} made. Never type those of another wallet here, or on any page.</p>
           <Trouble v={v} />
           <div className="row">
-            {!v.damaged && <button type="button" className="plain" onClick={() => { keeper.hush(); setMode("new"); }}>Back</button>}
-            <button className="go">Open</button>
+            {!v.damaged && <button type="button" className="plain" onClick={() => { void keeper.hush(); setMode("new"); }}>Back</button>}
+            <button className="go" disabled={busy}>Open</button>
           </div>
         </form>
       </Panel>
@@ -41,11 +44,11 @@ export function Words({ keeper, v, play, onClose }: Place & { onClose: () => voi
         <p>Look at your paper. {asked.length === 1 ? "This is the last one." : `${asked.length} to go.`}</p>
         <div className="answers">
           {q.choices.map((w) => (
-            <button key={w} className="plain" onClick={() => {
+            <button key={w} className="plain" disabled={busy} onClick={() => {
               if (w !== q.word) return setWrong(true);
               setWrong(false);
               if (asked.length > 1) setAsked(asked.slice(1));
-              else keeper.keep(words);
+              else void keep(words);
             }}>{w}</button>
           ))}
         </div>
@@ -61,9 +64,9 @@ export function Words({ keeper, v, play, onClose }: Place & { onClose: () => voi
       <p>{play ? "In real life you write them down: whoever has them has the money, and nobody can bring them back." : `Write them on paper, and “${NAME}” beside them. Whoever has them has the money, and nobody can bring them back. This browser keeps them too, so whoever can open it can use the refill wallet.`}</p>
       <Trouble v={v} />
       <div className="row">
-        {play ? <button className="go" onClick={() => keeper.keep(words)}>Go on</button> : <>
+        {play ? <button className="go" disabled={busy} onClick={() => void keep(words)}>Go on</button> : <>
           <button className="plain" onClick={() => setMode("old")}>I have 12 words</button>
-          <button className="go" onClick={() => { setAsked(quiz(words)); setMode("quiz"); }}>I wrote them down</button>
+          <button className="go" onClick={() => void keeper.quiz(words).then((q) => { setAsked(q); setMode("quiz"); })}>I wrote them down</button>
         </>}
       </div>
     </Panel>
@@ -81,7 +84,7 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onClose }: Place
       reset();
       if (play) await new Promise((r) => setTimeout(r, 700));
       const p = await keeper.check(at, big);
-      if (p.link === "new" || (p.link === "apart" && big.trim())) return void (keeper.use(at, big) && onDone());
+      if (p.link === "new" || (p.link === "apart" && big.trim())) return void ((await keeper.use(at, big)) && onDone());
       setFound(p);
       onTied(p.link === "linked");
     });
@@ -130,6 +133,13 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onClose }: Place
   );
 }
 
+/** An address for the camera of a phone, where the wallet app often is. */
+function Code({ address }: { address: Address }) {
+  const { size, data } = useMemo(() => encode(address, { ecc: "M", border: 0 }), [address]);
+  const dots = data.map((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : "")).join("")).join("");
+  return <svg className="code" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="The address as a code for your phone’s camera"><path d={dots} /></svg>;
+}
+
 export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDone: () => void; onOut: () => void; onClose: () => void }) {
   const [agreed, setAgreed] = useState(false);
   const { usdt, bnb } = v.loose!;
@@ -161,7 +171,7 @@ export function Fill({ keeper, v, play, onDone, onOut, onClose }: Place & { onDo
           </ul>
           <p className="hint">More hides better: 250 USDT are good for refills of 10, 500 for 20, 1,000 for 100. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
-          {play && !some && <div className="row left"><button className="go" onClick={() => play.give()}>Send 500 play USDT</button></div>}
+          {play && !some && <div className="row left"><button className="go" onClick={() => void play.give()}>Send 500 play USDT</button></div>}
           {some && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} autoFocus={!!play} />

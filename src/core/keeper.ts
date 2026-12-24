@@ -7,17 +7,17 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData, erc20Abi, getAbiItem, getAddress, parseAbi, parseEther } from "viem";
 import { readable } from "../readable.ts";
 import type { Kept, SentDeposit, SmallWallet } from "../store.ts";
-import { LEAST_IN, MOST_IN, POOL, PP_USDT, type Refill, USDT } from "./config.ts";
+import { LEAST_IN, MOST_IN, POOL, PP_USDT, type Refill, UNREAD, USDT } from "./config.ts";
 import { type Deal, deal } from "./crowd.ts";
 import { type PoolNotes, type Step, poolNotes, screened, sharesToUsdt, shield, takeOutInPublic } from "./flows.ts";
 import { type Count, counts } from "./guess.ts";
 import type { Ways } from "./nodes.ts";
-import { COMPANY, type Partners, type Pocket, UNREAD, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
+import { COMPANY, type Partners, type Pocket, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
 import type { Payee } from "./payout.ts";
 import { type Pool, assertSealed, readRegistration, registerKeystore } from "./pool.ts";
 import { type Attempt, type Payment, type SpendStage, assertReceiver, payOut, payments, settleAttempt } from "./spend.ts";
 import type { Send } from "./tx.ts";
-import { type RefillWallet, accountOf, makeWords, readWords } from "./words.ts";
+import { type Question, type RefillWallet, accountOf, makeWords, quiz, readWords } from "./words.ts";
 
 export interface Tools {
   /** Reads through `ways`. */
@@ -86,6 +86,8 @@ export interface Keeper {
   watch(fn: () => void): () => void;
   /** Twelve new words. They are kept nowhere until `keep` gets them. */
   make(): string;
+  /** Three of them to be found on the paper they were written on. */
+  quiz(words: string): Question[];
   keep(words: string): boolean;
   /** The words again, for somebody who wants them on paper. */
   words(): string | null;
@@ -478,6 +480,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       return () => void watchers.delete(fn);
     },
     make: makeWords,
+    quiz,
     keep: (typed) =>
       plainly(() => {
         const words = readWords(typed);

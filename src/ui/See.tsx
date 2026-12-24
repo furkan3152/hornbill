@@ -1,10 +1,10 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
-import type { Address } from "viem";
-import { readAddress } from "../core/pocket.ts";
 import { NAME, doc } from "../name.ts";
-import { type Filled, oneStepBack } from "../see.ts";
-import { type Place, current } from "./Journey.tsx";
-import { Sheet, TxLink, amount, cents, same, short, useAction, when } from "./bits.tsx";
+import type { Filled } from "../see.ts";
+import { player } from "../threads/desk.ts";
+import type { Play } from "../threads/play.ts";
+import type { Place } from "./Journey.tsx";
+import { Sheet, TxLink, amount, cents, current, same, short, useAction, when } from "./bits.tsx";
 
 interface Card {
   who: string;
@@ -39,7 +39,9 @@ function behind(f: Filled): Card {
   if (f.kind === "contract") return { who: `${short(f.from)}, a contract`, lines: [got, "A swap or a lending market, for example"] };
   return { who: short(f.from), kind: "open", lines: [got, holds, `${f.made.toLocaleString("en-US")} ${f.made === 1 ? "transaction" : "transactions"}, all there to read`] };
 }
-const Found = ({ of, who, found }: { of: Address; who?: string; found: Awaited<ReturnType<typeof oneStepBack>> }) =>
+type Back = Awaited<ReturnType<Play["behind"]>>;
+const look = async (typed: string): Promise<Back> => (await player()).behind(typed);
+const Found = ({ found: { of, ...found }, who }: { who?: string; found: Back }) =>
   found.filled[0] ? (
     <>
       <Trail from={who ? { who, lines: [short(of)] } : { who: short(of), lines: ["The wallet you asked about"] }} back={behind(found.filled[0])} />
@@ -52,18 +54,17 @@ const seen = "Pay somebody, and they can open your wallet in any block explorer.
 /** Any wallet, looked up as anybody can. */
 export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void }) {
   const [text, setText] = useState("");
-  const [got, setGot] = useState<{ of: Address; found: Awaited<ReturnType<typeof oneStepBack>> } | null>(null);
+  const [got, setGot] = useState<Back | null>(null);
   const { busy, run, status } = useAction();
   return (
     <Sheet title="What do they see?" onClose={onClose}>
       <p>{seen}</p>
-      {got ? <Found {...got} /> : <Trail title="For example" from={{ who: "The wallet you pay from", lines: ["40 USDT"] }} back={{ who: "The wallet that filled it", kind: "open", lines: [RICHER] }} />}
+      {got ? <Found found={got} /> : <Trail title="For example" from={{ who: "The wallet you pay from", lines: ["40 USDT"] }} back={{ who: "The wallet that filled it", kind: "open", lines: [RICHER] }} />}
       <form className="stack" onSubmit={(e: FormEvent) => {
         e.preventDefault();
         void run("Looking one step back", async () => {
           setGot(null);
-          const of = readAddress(text);
-          setGot({ of, found: await oneStepBack(of) });
+          setGot(await look(text));
         });
       }}>
         <label>Look behind any wallet on BNB Chain
@@ -84,12 +85,12 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
 /** The person's own small wallet: as it was, and as it is now. */
 export function SeeMine({ v, play, onBreak, onClose }: Place & { onBreak: () => void; onClose: () => void }) {
   const at = current(v);
-  const [found, setFound] = useState<Awaited<ReturnType<typeof oneStepBack>> | null>(null);
+  const [found, setFound] = useState<Back | null>(null);
   const { run, status } = useAction();
   const paid = (v.payments ?? []).filter((p) => at && p.to && same(p.to, at));
   const last = paid.at(-1);
   useEffect(() => {
-    if (!play && at && last) void run("Looking one step back", async () => setFound(await oneStepBack(at)));
+    if (!play && at && last) void run("Looking one step back", async () => setFound(await look(at)));
   }, []);
   const small = { who: "Your small wallet", lines: [last ? `Got ${cents(last.usdt)} USDT ${when(last.time)}` : "Got 20 USDT"] };
   return (
@@ -98,7 +99,7 @@ export function SeeMine({ v, play, onBreak, onClose }: Place & { onBreak: () => 
       <Trail title="Refilled from your big wallet" from={small} back={{ who: "Your big wallet", kind: "open", lines: [`For example ${RICHER}`] }} />
       {!last && <p className="notice">After your first refill, what they find then stands here too.</p>}
       {last && play && <Trail title={`Refilled by ${NAME}`} from={small} back={pool("The chain does not say whose money it was")} />}
-      {last && !play && found && at && <><h3>Looked up just now, as anybody can</h3><Found of={at} who="Your small wallet" found={found} /></>}
+      {last && !play && found && <><h3>Looked up just now, as anybody can</h3><Found who="Your small wallet" found={found} /></>}
       {status}
       {last && <p className="hint">Still open to everyone: when your small wallet was refilled, with how much, and whom it pays.</p>}
       {last && <p className="line">And a quantum computer, one day?<button className="link" onClick={onBreak}>Try to break it</button></p>}

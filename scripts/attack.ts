@@ -15,9 +15,9 @@ import { availableParallelism } from "node:os";
 import { Worker, parentPort, workerData } from "node:worker_threads";
 import { type Address, createPublicClient, http, parseEther } from "viem";
 import { bsc } from "viem/chains";
-import { FEE_SHARES, LEAST_IN, LEFT_IN, MOST_IN, PP_USDT, REFILLS, type Refill } from "../src/core/config.ts";
+import { FAR, FEE_SHARES, LEAST_IN, LEFT_IN, MOST_IN, PP_USDT, REFILLS, type Refill } from "../src/core/config.ts";
 import { type Crowd, type Deal, type Match, type Paid, crowd, deal, dice, matches } from "../src/core/crowd.ts";
-import { FAR, type Rule, type Trace, byClock, bySize, lists, stand, traces } from "../src/core/guess.ts";
+import { type Rule, type Trace, byClock, bySize, lists, stand, traces } from "../src/core/guess.ts";
 import { type PublicDeposit, type PublicRecord, type PublicSpend, fetchPublicRecord, parsePublicRecord } from "../src/core/record.ts";
 
 const [HOUR, DAY] = [3_600, 86_400];
