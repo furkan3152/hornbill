@@ -7,14 +7,15 @@ import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { type Address, type Hex, type LocalAccount, type PublicClient, keccak256 } from "viem";
 import { HDKey, english, generateMnemonic, hdKeyToAccount } from "viem/accounts";
 import { CHAIN_ID } from "./config.ts";
-import { type Seal, sealOf } from "./seal.ts";
+import { sealOf } from "./seal.ts";
 import { NoFee, type OnSent, type Send, type TxRequest, Unconfirmed, isNoFee, withGasMargin } from "./tx.ts";
 
 const COUNT = 12;
 
 export const makeWords = (): string => generateMnemonic(english);
-export type RefillWallet = LocalAccount & { seal: Seal };
-/** The first account, which is the one every wallet app shows first, and the seal on what it does in the pool. */
+/** An account that signs on this device, and the seal on what it does in the pool. */
+export type RefillWallet = LocalAccount & { seal: Hex };
+/** The first account of these words, which is the one that every wallet app shows first. */
 export function accountOf(words: string): RefillWallet {
   const seed = mnemonicToSeedSync(words);
   return { ...hdKeyToAccount(HDKey.fromMasterSeed(seed)), seal: sealOf(seed) };

@@ -30,7 +30,7 @@ const plain = (m: Mark) => (typeof m === "string" && /^0x[0-9a-f]{40}$/i.test(m)
 
 /** Asks when a note was made: names one of this person's own notes. */
 const NOTE = toFunctionSelector("commitments(uint256)");
-/** Asks whether a note is spent: belongs to a payment, unless the note was taken out in public. */
+/** Asks whether a note is spent, by a number that only its owner knows before it is. To ask would tie the two for good, so it is asked of nobody. */
 const SPENT = toFunctionSelector("spentNullifiers(uint256)");
 /** Money taken out in public. */
 const [EXIT] = encodeEventTopics({ abi: poolAbi, eventName: "Ragequit" });
@@ -77,10 +77,11 @@ export function ways(ours: string, nodes: readonly string[]): Ways {
     const text = JSON.stringify(params ?? []).toLowerCase();
     const { data, fromBlock, toBlock } = (params as { data?: string; fromBlock?: string; toBlock?: string }[] | undefined)?.[0] ?? {};
     const asks = String(data ?? "").slice(0, 10);
+    if (asks === SPENT) throw new Error("Hornbill was about to give away one of its own numbers, so it stopped. Nothing was sent.");
     // The SDK confirms this person's own public exit by asking for its block, and the block tells whose it is.
     const ownExit = method === "eth_getLogs" && fromBlock !== undefined && fromBlock === toBlock && text.includes(EXIT);
     const near = method === "eth_sendRawTransaction" || ownExit || names(homes, text);
-    const far = (asks === SPENT && !near) || names(aways, text);
+    const far = names(aways, text);
     if (near && far && !open) throw new WouldLink();
     if (near) return anyone;
     if (far) return server;

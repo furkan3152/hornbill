@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "../src/core/config.ts";
 import { poolNotes, screened, sharesFor, sharesToUsdt } from "../src/core/flows.ts";
 import { NotYet } from "../src/core/nodes.ts";
-import { assertKnownContracts, chainReader, corrected, expectCall, fetchRelayerDetails, readRegistration } from "../src/core/pool.ts";
-import { LIVE, fetchPublicRecord } from "../src/core/record.ts";
+import { assertKnownContracts, chainReader, corrected, expectCall, fetchRelayerDetails, indexOf, readRegistration } from "../src/core/pool.ts";
+import { LIVE, fetchPublicRecord, lookAtIndex } from "../src/core/record.ts";
 import type { TxRequest } from "../src/core/tx.ts";
 
 const THIEF: Address = "0x00000000000000000000000000000000000000bd";
@@ -104,78 +104,111 @@ it("knows when the money behind a note came in, however many payments have been 
   expect([ready[0], waiting[0]]).toMatchObject([{ time: 9, since: 4 }, { time: 8, since: 8 }]);
 });
 
-it("asks about a waiting deposit only once the pool is late, and believes nothing it cannot read", async () => {
-  const time = Math.floor(Date.now() / 1000);
-  const note = (label: Hex, days: number) => ({ commitment: `0xc${label.slice(2)}` as Hex, label, shares: 25n, time: time - days * 86_400, since: 1 });
-  const notes = { ready: [note("0x1", 30)], waiting: [note("0x2", 6), note("0x3", 8), note("0x4", 9), note("0x5", 9), note("0x6", 9), note("0x7", 9), note("0x8", 9)], refused: [] };
+it("finds a refused deposit on the pool's whole list, on this device and without a question", async () => {
+  const note = (label: Hex) => ({ commitment: `0xc${label.slice(2)}` as Hex, label, shares: 25n, time: 1, since: 1 });
+  const [ready, waits, refused, asks] = (["0x1", "0x2", "0x3", "0x4"] as Hex[]).map(note);
   const hash = await PoseidonHashService.create();
-  const id = (l: Hex) => String(BigInt(hash.hash([l])));
-  const answers: Record<string, () => Response> = {
-    [id("0x3")]: () => Response.json({ status: "rejected" }),
-    [id("0x4")]: () => Response.json({ status: "poi_required" }),
-    [id("0x5")]: () => Response.json({ status: "approved" }),
-    [id("0x6")]: () => new Response("rejected", { status: 500 }),
-    [id("0x7")]: () => new Response("null"),
-  };
-  const asked: string[] = [];
-  vi.stubGlobal("fetch", async (u: string, i: RequestInit) => {
-    expect(i).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
-    if (u.includes("/association-set/leaves?")) return Response.json({ leaves: [id("0x8")] });
-    asked.push(u);
-    return answers[u.split("/").at(-2)!]!();
-  });
-  const services = { asp: "http://index", relayer: "" };
-  expect(await screened(notes, services)).toEqual({ ready: notes.ready, waiting: [notes.waiting[0], { ...notes.waiting[2], asks: true }, ...notes.waiting.slice(3)], refused: [notes.waiting[1]] });
-  // Neither the deposit within the promised time nor the one on the public list was mentioned to anyone.
-  expect(asked.sort()).toEqual((["0x3", "0x4", "0x5", "0x6", "0x7"] as Hex[]).map((l) => `http://index/labels/${id(l)}/status`).sort());
-  // Clear answers are kept for an hour; only the unread ones are asked for again.
-  asked.length = 0;
-  await screened(notes, services);
-  expect(asked).toEqual([`http://index/labels/${id("0x6")}/status`]);
-  const tried: string[] = [];
-  vi.stubGlobal("fetch", async (u: string) => { tried.push(u); throw new TypeError("Failed to fetch"); });
-  expect(await screened(notes, services)).toEqual(notes);
-  expect(tried.filter((u) => u.includes("/labels/"))).toEqual([]);
+  const id = (l: Hex) => BigInt(hash.hash([l]));
+  vi.stubGlobal("fetch", () => { throw new Error("nobody is asked"); });
+  const notes = { ready: [ready!], waiting: [waits!, refused!, asks!], refused: [] };
+  const lists = { refused: new Set([5n, id("0x3")]), asks: new Set([id("0x4"), id("0x1")]) };
+  expect(await screened(notes, lists)).toEqual({ ready: [ready], waiting: [waits, { ...asks, asks: true }], refused: [refused] });
+  // Nobody knows anything as long as the lists could not be read.
+  expect(await screened(notes, null)).toEqual(notes);
 });
 
-it("asks nobody when a note was made, as long as the pool's public record has it", async () => {
+it("asks nobody when a note was made or spent, as long as the pool's public record has it", async () => {
   const asked: unknown[] = [];
   const chain = { readContract: async (c: { args: unknown[] }) => (asked.push(c.args[0]), 9n) };
-  const rpc = chainReader(chain as never, (note) => (note === 5n ? 1234 : undefined));
+  const rpc = chainReader(chain as never, { made: (note) => (note === 5n ? 1234 : undefined), spent: (n) => (n === 7n ? 4321 : 0) });
   const abi = parseAbi(["function commitments(uint256) view returns (uint256)", "function spentNullifiers(uint256) view returns (uint256)"]);
   const made = (address: Address, functionName: string, n: bigint) => rpc.readContract({ address, abi, functionName, args: [n] } as never);
   expect(await made(POOL.poolVault, "commitments", 5n)).toBe(1234n);
   expect(asked).toEqual([]);
-  // One that is newer than the record, another question and another contract still go to the chain.
+  // The number that shows a note as spent is known to nobody else before it is. To ask about it would tie the two for good.
+  expect([await made(POOL.poolVault, "spentNullifiers", 7n), await made(POOL.poolVault, "spentNullifiers", 8n)]).toEqual([4321n, 0n]);
+  expect(asked).toEqual([]);
+  // A note that is newer than the record and another contract still go to the chain.
   expect(await made(POOL.poolVault, "commitments", 6n)).toBe(9n);
-  expect(await made(POOL.poolVault, "spentNullifiers", 5n)).toBe(9n);
   expect(await made(THIEF, "commitments", 5n)).toBe(9n);
-  expect(asked).toEqual([6n, 5n, 5n]);
+  expect(asked).toEqual([6n, 5n]);
+});
+
+describe("the pool's index, as the SDK reads it", () => {
+  const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}`;
+  const when = { blockTimestamp: "2026-12-24T06:00:00.000Z", logIndex: "3" };
+  const row = (n: number, more: object) => ({ txHash: word(n), blockNumber: String(n), ...when, ...more });
+  const leaf = { leaf: "5", leafIndex: "0", root: "5", eventType: "inserted" };
+  /** A deposit, a payment made with it, and a public exit, all in the last quarter of an hour but the first. */
+  const payload = () => ({
+    chainId: "56", snapshotBlockNumber: "9000", generatedAt: when.blockTimestamp, hasMore: false,
+    deposits: [row(100, { depositAddress: THIEF, outputCommitment: "11", depositedValue: "25", fee: "0", asset: PP_USDT })],
+    transacts: [row(8_000, { outputCommitments: ["12"], nullifierHashes: ["111"], caller: THIEF, withdrawnValue: "5", relayFee: null, encryptedPayload: null, asset: PP_USDT })],
+    ragequits: [row(8_500, { ragequitter: THIEF, withdrawnValue: "20", commitment: "12", nullifierHash: "112", label: "7", asset: PP_USDT })],
+    leaves: [row(100, leaf)], keystoreLeaves: [row(90, { ...leaf, eventType: "leaf_inserted" })],
+    notes: [row(100, { hint: word(1), ephemeralPubKey: word(2), encryptedPayload: "0xab" }), row(8_000, { hint: word(3), ephemeralPubKey: word(4), encryptedPayload: "0xcd" })],
+  });
+  async function open() {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (u: string) => (asked.push(new URL(u).pathname.split("/").at(-1)!), Response.json(u.includes("/payload") ? payload() : { labels: [] })));
+    const [scans, homes, paid]: [unknown[], unknown[], unknown[]] = [[], [], []];
+    const ways = { home: (...m: unknown[]) => homes.push(...m), paid: (...p: unknown[]) => paid.push(p) };
+    const index = indexOf(LIVE, { getLogsPaginated: async (q: object) => (scans.push(q), []) } as never, ways as never, await lookAtIndex(LIVE));
+    asked.length = 0;
+    return { index, asked, scans, homes, paid };
+  }
+
+  it("is read once for each look, and the SDK's own parser gets all it wants out of that", async () => {
+    const { index, asked, scans, homes, paid } = await open();
+    const { events, lastSyncedBlock } = await index.provider.getNoteEvents("0x0");
+    const snapshot = await index.provider.getEventSnapshot();
+    // The look that opened the account serves the first round too.
+    expect(asked).toEqual([]);
+    expect(events.map((e) => [Number(e.blockNumber), e.encryptedPayload])).toEqual([[100, "0xab"], [8_000, "0xcd"]]);
+    expect([Number(lastSyncedBlock), Number(snapshot.snapshotBlockNumber)]).toEqual([7_000, 7_000]);
+    expect(snapshot.drops).toBeUndefined();
+    expect([snapshot.deposits, snapshot.transacts, snapshot.ragequits].map((l) => l.length)).toEqual([1, 1, 1]);
+    // What the index may not know yet is read from the chain, and before that it is known what belongs to which side.
+    expect(scans).toMatchObject([{ address: POOL.poolVault, fromBlock: 7_001n }]);
+    expect([homes, paid]).toEqual([[11n], [[word(8_000), [12n]]]]);
+    // Later only what is new.
+    expect((await index.provider.getNoteEvents("0x65")).events.map((e) => Number(e.blockNumber))).toEqual([8_000]);
+    await index.provider.getEventSnapshot();
+    expect(asked.sort()).toEqual(["payload", "poi-required", "rejected"]);
+  });
+  it("knows when every note was made and spent", async () => {
+    const { index } = await open();
+    await index.provider.getNoteEvents("0x0");
+    const time = Date.parse(when.blockTimestamp) / 1000;
+    expect([11n, 12n, 13n].map(index.made)).toEqual([time, time, undefined]);
+    expect([111n, 112n, 113n].map(index.spent)).toEqual([time, time, 0]);
+  });
+  it("keeps the last good answer, and says that it is the last one", async () => {
+    const { index } = await open();
+    await index.provider.getNoteEvents("0x0");
+    expect(index.missed()).toBeNull();
+    vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
+    await expect(index.provider.getNoteEvents("0x0")).rejects.toThrow();
+    expect(index.latest().record.toBlock).toBe(7_000n);
+    expect(index.missed()).toMatchObject({ message: expect.stringContaining("did not answer") });
+  });
 });
 
 describe("the notes that the SDK lists", () => {
   const note = (commitment: string, status = "ACTIVE") => ({ commitment, status });
   /** An account whose notes nobody has settled yet, and the numbers that show them as spent: ten times as large. */
-  function holder({ notes = [note("0x1"), note("0x2")], takenOut = [] as string[], spent = [] as bigint[], unread = new Map<bigint, unknown>() } = {}) {
-    const asked: bigint[] = [];
+  function holder({ notes = [note("0x1"), note("0x2")], takenOut = [] as [commitment: string, nullifier: string][], unread = new Map<bigint, unknown>() } = {}) {
     const session = { exportAccount: async () => ({ version: 1, notes }) };
-    corrected(session as never, { unread, takenOut: () => takenOut, nullifierOf: (c) => BigInt(c) * 10n, spentAt: async (n) => (asked.push(n), spent.includes(n) ? 1234n : 0n) });
-    return { asked, unread, list: async () => (await session.exportAccount()).notes.map((n) => `${n.commitment} ${n.status}`) };
+    corrected(session as never, { unread, takenOut: () => takenOut.map(([commitment, nullifier]) => ({ commitment, nullifier })), nullifierOf: (c) => BigInt(c) * 10n });
+    return { unread, list: async () => (await session.exportAccount()).notes.map((n) => `${n.commitment} ${n.status}`) };
   }
 
-  it("calls a note taken out when the public list does, once the pool itself says so too", async () => {
+  it("calls a note taken out only when the public list shows the number that this account's key alone gives", async () => {
     // The SDK cannot confirm an old public exit: free nodes have forgotten its block. It would count the money as still there.
     // The note stays on the list all the same: without it the payment that left it over could not be read any more.
-    const a = holder({ takenOut: ["1", "2", "3"], spent: [10n] });
-    expect(await a.list()).toEqual(["0x1 EXITED", "0x2 ACTIVE"]);
-    expect(await a.list()).toEqual(["0x1 EXITED", "0x2 ACTIVE"]);
-    // The pool is not asked again about the one it has confirmed, nor about anybody else's.
-    expect(a.asked).toEqual([10n, 20n, 20n]);
-  });
-  it("asks the pool nothing about a note that is spent anyway", async () => {
-    const a = holder({ notes: [note("0x1", "SPENT"), note("0x2", "EXITED")], takenOut: ["1", "2"] });
-    expect(await a.list()).toEqual(["0x1 SPENT", "0x2 EXITED"]);
-    expect(a.asked).toEqual([]);
+    // A list that is wrong, or lies, cannot know the number. Then the money still counts as there.
+    expect(await holder({ takenOut: [["1", "10"], ["2", "21"], ["3", "30"]] }).list()).toEqual(["0x1 EXITED", "0x2 ACTIVE"]);
+    expect(await holder({ notes: [note("0x1", "SPENT"), note("0x2", "EXITED")], takenOut: [["1", "10"], ["2", "20"]] }).list()).toEqual(["0x1 SPENT", "0x2 EXITED"]);
   });
   it("is no list at all while one of them could not be read, and says why", async () => {
     // The SDK leaves such a note out and tells nobody, so all the money would seem to be gone.
@@ -190,7 +223,7 @@ describe("the notes that the SDK lists", () => {
   it("counts a note as unread from the first question until somebody says when it was made", async () => {
     const [unread, known] = [new Map<bigint, unknown>(), new Map<bigint, number>()];
     let answer: () => bigint = () => { throw new Error("down"); };
-    const rpc = chainReader({ readContract: async () => answer() } as never, (n) => known.get(n), unread);
+    const rpc = chainReader({ readContract: async () => answer() } as never, { made: (n) => known.get(n), spent: () => 0 }, unread);
     const abi = parseAbi(["function commitments(uint256) view returns (uint256)"]);
     const ask = (n: bigint) => rpc.readContract({ address: POOL.poolVault, abi, functionName: "commitments", args: [n] } as never).catch(() => null);
     await ask(5n);

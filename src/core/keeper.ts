@@ -13,8 +13,7 @@ import { type PoolNotes, type Step, poolNotes, screened, sharesToUsdt, shield, t
 import type { Ways } from "./nodes.ts";
 import { COMPANY, type Partners, type Pocket, UNREAD, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
 import type { Payee } from "./payout.ts";
-import { type Pool, readRegistration, registerKeystore } from "./pool.ts";
-import type { Services } from "./record.ts";
+import { type Pool, assertSealed, readRegistration, registerKeystore } from "./pool.ts";
 import { type Attempt, type Payment, type SpendStage, assertReceiver, payOut, payments, settleAttempt } from "./spend.ts";
 import type { Send } from "./tx.ts";
 import { type RefillWallet, accountOf, makeWords, readWords } from "./words.ts";
@@ -33,8 +32,6 @@ export interface Tools {
   send(account: RefillWallet): Send;
   /** Between two transactions. */
   pause(): Promise<void>;
-  /** Where the pool's index and its relayer live. 0xbow's own when it is left out. */
-  services?: Services;
   /** Whom a small wallet had payments with. Asks our own server when it is left out. */
   partners?(of: Address): Promise<Partners>;
   /** Who got each payment out of the pool, everybody's. Asks our own server when it is left out. */
@@ -63,6 +60,8 @@ export interface View {
   loose: { usdt: bigint; bnb: bigint; shares: bigint } | null;
   /** Null until it has been read. */
   pool: PoolNotes | null;
+  /** False when what stands on the chain can lead to this account's payments one day, because another app has made it. Null until it has been read. */
+  sealed: boolean | null;
   /** Everything that left the pool, oldest first. Null when it could not be read in full. */
   payments: Payment[] | null;
   /** For the next refill. Null as long as anything it depends on is unknown. */
@@ -111,7 +110,7 @@ export interface Keeper {
 
 const ONE = 10n ** 18n;
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
-const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, payments: null, counts: null, rate: null, sent: null, open: null, job: null, trouble: null, by: null };
+const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, sealed: null, payments: null, counts: null, rate: null, sent: null, open: null, job: null, trouble: null, by: null };
 
 /** Registering, allowing and depositing took 1.4 million gas in December 2026. Each transaction asks for a third more than it needs. */
 const GAS_TO_START = 3_500_000n;
@@ -133,7 +132,7 @@ const isSmall = (k: Kept, a: Address) => k.small.some((s) => same(s.at, a));
 const big = (k: Kept) => unique([...k.payers, ...k.small.flatMap((s) => (s.big ? [s.big] : [])), ...(k.homes ?? [])]).filter((a) => !isSmall(k, a));
 const isBig = (k: Kept, a: Address) => big(k).some((b) => same(a, b));
 
-export function createKeeper({ client, ways, store, open, send, pause, services, partners, receivers }: Tools): Keeper {
+export function createKeeper({ client, ways, store, open, send, pause, partners, receivers }: Tools): Keeper {
   let view = EMPTY;
   const watchers = new Set<() => void>();
   const patch = (p: Partial<View>) => {
@@ -351,14 +350,14 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
     const [holds, rate] = await Promise.all([at ? Promise.all([balance(USDT, at), client.getBalance({ address: at })]).then(([usdt, bnb]) => ({ usdt, bnb })) : null, readRate()]);
     if (gone()) return;
     patch({ holds, rate });
-    if (!registered) return patch({ pool: NONE, payments: [] });
+    if (!registered) return patch({ pool: NONE, sealed: true, payments: [] });
 
     const fresh = !opened;
     const pool = await session(me);
     if (!fresh) await pool.session.discoverNotes();
-    const notes = await screened(await notesOf(pool), services);
+    const notes = await screened(await notesOf(pool), pool.screening());
     if (gone()) return;
-    patch({ pool: notes });
+    patch({ pool: notes, sealed: pool.sealed });
     await settlePayment(pool);
     const missed = pool.missed();
     if (missed) throw missed;
@@ -528,12 +527,13 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
         if (has.usdt < parseEther(String(LEAST_IN))) throw new Error(`The refill wallet needs at least ${LEAST_IN} USDT to start. Send a little more to it from your big wallet.`);
         if (has.bnb < price * GAS_TO_START) throw new Error("The refill wallet has too little BNB for the network fees. Send 0.001 BNB to it from your big wallet, never from a small one. Then try again.");
         const pool = await relayed(me);
+        await assertSealed(pool);
         const inside = registered ? (total(await notesOf(pool)) * rate) / ONE : 0n;
         const room = parseEther(String(MOST_IN)) - inside;
         if (room < parseEther(String(LEAST_IN))) throw new Error(`Hornbill puts at most ${MOST_IN} USDT into the pool for you while it is this young. What is above that can go back to your big wallet.`);
         await ways.atHome(async () => {
           step("register");
-          await registerKeystore(pool);
+          await registerKeystore(pool, pause);
           if (!registered) await pause();
           await shield(pool, has.usdt < room ? has.usdt : room, {
             onStep: step,
@@ -591,8 +591,9 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
         if (rest > 0n) await out({ to, value: rest });
       }),
 
-    exit: (which) =>
-      run("exit", async (k, step) => {
+    exit: (which) => {
+      const shown = view.pool?.refused.map((n) => n.commitment) ?? [];
+      return run("exit", async (k, step) => {
         const me = account(k.words);
         const read = async (pool: Pool) => ({ pool, found: await notesOf(pool) });
         const { pool, found } = await session(me).then(read).catch(async () => {
@@ -601,7 +602,11 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
           step("read");
           return read((rescue ??= await open(me, { exitOnly: true })));
         });
-        const notes = which === "all" ? [...found.ready, ...found.waiting, ...found.refused] : (await screened(found, services)).refused;
+        const all = [...found.ready, ...found.waiting, ...found.refused];
+        const lists = pool.screening();
+        // Without the pool's own lists the screen is the last to know what was refused.
+        const refused = async () => (lists ? (await screened(found, lists)).refused : all.filter((n) => shown.includes(n.commitment)));
+        const notes = which === "all" ? all : await refused();
         const loose = (await balances(me.address)).shares;
         if (notes.length === 0 && loose === 0n) throw new Error("There is nothing in the pool to take out.");
         // Money that a payment left over names that payment.
@@ -614,7 +619,8 @@ export function createKeeper({ client, ways, store, open, send, pause, services,
             left.add(n.commitment);
           }
         });
-      }),
+      });
+    },
 
     look,
     hush: () => quiet("command"),

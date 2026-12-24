@@ -56,11 +56,10 @@ export async function rehearse(usual: number, sealed: number): Promise<{ logs: L
     const mine = i >= usual;
     const wallet = mine ? accountOf(makeWords()) : privateKeyToAccount(generatePrivateKey());
     const { address } = wallet;
-    const opened = "seal" in wallet ? await openKeys(wallet, null) : null;
-    const keys = opened?.keys ?? deriveKeys(address, await wallet.signTypedData(derivationPayload(address)));
-    const spare = "seal" in wallet ? deriveKeys(address, wallet.seal.spare) : keys;
+    const signed = deriveKeys(address, await wallet.signTypedData(derivationPayload(address)));
+    const { keys, second } = "seal" in wallet ? await openKeys(wallet, null) : { keys: signed, second: signed };
     loot.wallets.push(wallet);
-    loot.viewing.push({ owner: address, publicKey: spare.viewingPublicKey, privateKey: spare.viewingPrivateKey });
+    loot.viewing.push({ owner: address, publicKey: second.viewingPublicKey, privateKey: second.viewingPrivateKey });
 
     /** A note of this person's over so much money. */
     const note = (value: bigint) => {
@@ -80,7 +79,7 @@ export async function rehearse(usual: number, sealed: number): Promise<{ logs: L
     const left = notes.computeFullCommitment({ ...rest, label });
     write(2 * i + 2, "Note", notes.generateNoteData({ noteSecret: rest.noteSecret, value: rest.value, tokenId, label }, keys.viewingPublicKey) as never);
     const payment = write(2 * i + 2, "Transacted", { outputCommitments: [BigInt(left)], nullifierHashes: [BigInt(notes.computeNullifier(keys.privateNullifyingKey, commitment))], asset: PP_USDT, withdrawnValue: OUT, caller: PP_USDT });
-    people.push({ address, sealed: mine, keys, shown: spare.viewingPublicKey, deposit, payment });
+    people.push({ address, sealed: mine, keys, shown: second.viewingPublicKey, deposit, payment });
   }
   return { logs, loot, people };
 }

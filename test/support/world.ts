@@ -39,7 +39,7 @@ export async function world(port: number) {
   }
 
   /** One browser. What it keeps goes through text, as in real storage. */
-  function browser({ ours = fork.ours, services = fork.services }: { ours?: string; services?: Services } = {}) {
+  function browser({ ours = fork.ours, services = fork.services, pause = async () => {} }: { ours?: string; services?: Services; pause?: () => Promise<void> } = {}) {
     let text: string | null = null;
     const k = createKeeper(
       connect({
@@ -48,7 +48,7 @@ export async function world(port: number) {
         services,
         circuits: localCircuits,
         store: { kept: () => (text ? (JSON.parse(text) as Kept) : null), keep: (n) => void (text = JSON.stringify(n)), forget: () => void (text = null), withLock: (_, work) => work() },
-        pause: async () => {},
+        pause,
         partners: async (of) => (await fetch(`${fork.ours}/links`, { method: "POST", body: JSON.stringify({ of }) })).json(),
         receivers: (hashes) => payees(hashes, `${fork.ours}/payouts`),
       }),

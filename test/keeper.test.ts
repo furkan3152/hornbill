@@ -1,4 +1,5 @@
 /** The refill wallet's keeper: what it does by itself, what it refuses, and what it never does twice. The pool and the chain are played here. */
+import { PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, decodeFunctionData, erc20Abi, getAddress, parseEther, toHex } from "viem";
 import { beforeEach, expect, it, vi } from "vitest";
 import { POOL, USDT } from "../src/core/config.ts";
@@ -7,7 +8,7 @@ import { type Keeper, type Tools, createKeeper } from "../src/core/keeper.ts";
 import { type Mark, NotYet, ways } from "../src/core/nodes.ts";
 import type { Partners } from "../src/core/pocket.ts";
 import * as pools from "../src/core/pool.ts";
-import type { PublicRecord } from "../src/core/record.ts";
+import type { PublicRecord, Screening } from "../src/core/record.ts";
 import * as spend from "../src/core/spend.ts";
 import { accountOf } from "../src/core/words.ts";
 import type { Kept } from "../src/store.ts";
@@ -25,7 +26,6 @@ const ROUTER = getAddress("0x00000000000000000000000000000000000c0de1");
 const HASH = toHex(77, { size: 32 });
 const NOTE = toHex(7, { size: 32 });
 const e = (n: number) => parseEther(String(n));
-const SERVICES = { asp: "http://index", relayer: "http://relayer" };
 const SILENT = new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
 
 let kept: Kept | null;
@@ -36,12 +36,16 @@ let registered: boolean;
 let notes: { commitment: Hex; label: Hex; tokenId: string; value: string; status: string; createdAtBlock: Hex; txHash: Hex }[];
 let partners: Record<string, Partners>;
 let record: PublicRecord;
+/** The deposits that the pool has refused. Null when nobody could say. */
+let lists: Screening | null;
 let sent: { to: string; data?: string; value?: string | bigint }[];
 let receipts: Record<Hex, "success" | "reverted">;
 let nonce: number;
 let opened: { exitOnly?: boolean }[];
 /** Who does not answer. */
 let down: "relayer" | "index" | null;
+/** What stands on the chain does not lead to this account's payments. */
+let sealed: boolean;
 /** The last look got no new list from the index. */
 let missed: Error | null;
 let marks: { home: Mark[]; away: Mark[]; open: boolean };
@@ -97,11 +101,10 @@ function tools(): Tools {
     open: async (_, o = {}) => {
       opened.push(o);
       if (down === "index" && !o.exitOnly) throw SILENT;
-      return { session, relayer: down || o.exitOnly ? null : {}, address: D, latest: () => record, missed: () => missed } as never;
+      return { session, relayer: down || o.exitOnly ? null : {}, address: D, chain: client, keys: { viewingPublicKey: "0x99" }, sealed, latest: () => record, screening: () => (o.exitOnly ? null : lists), missed: () => missed } as never;
     },
     send: () => async (tx, onSent) => (sent.push(tx), onSent?.(HASH, nonce), HASH),
     pause: async () => {},
-    services: SERVICES,
     partners: async (of) => (looked.push(of), partners[of] ?? { with: [], complete: true }),
     receivers: async () => [],
   };
@@ -115,7 +118,7 @@ beforeEach(() => {
   [usdt, bnb, shares, registered, nonce, down, missed] = [0n, 0n, 0n, false, 3, null, null];
   [notes, sent, opened, incoming, asked] = [[], [], [], [], []];
   [partners, receipts, marks] = [{}, {}, { home: [], away: [], open: false }];
-  [near, looked, mute, counting] = [0, [], false, null];
+  [near, looked, mute, counting, lists, sealed] = [0, [], false, null, null, true];
   record = { toBlock: 1n, stateLeaves: {} as never, keystoreLeaves: {} as never, deposits: [], ragequits: [], spends: [] };
   vi.clearAllMocks();
   vi.mocked(pools.registerKeystore).mockImplementation(async () => void (registered = true));
@@ -147,10 +150,33 @@ it("keeps nothing and asks nobody anything until there is a refill wallet", asyn
   expect(opened).toEqual([]);
 });
 
-it("asks about a deposit that has waited too long where it asks about everything else", async () => {
-  [registered, notes] = [true, [note(e(20), "PENDING")]];
+it("knows a refused deposit by the pool's own list, and lets it out in public also when nobody can read that list any more", async () => {
+  const out = vi.mocked(flows.takeOutInPublic).mockResolvedValue(HASH);
+  const [refused, other] = [{ ...note(e(20), "PENDING", toHex(8, { size: 32 })), label: "0x8" as Hex }, note(e(50))];
+  [registered, bnb, notes] = [true, e(0.001), [refused, other]];
+  lists = { refused: new Set([BigInt((await PoseidonHashService.create()).hash(["0x8"]))]), asks: new Set() };
   await start();
-  expect(vi.mocked(flows.screened).mock.calls[0]![1]).toEqual(SERVICES);
+  expect(k.view().pool).toMatchObject({ ready: [{ commitment: NOTE }], waiting: [], refused: [{ commitment: refused.commitment }] });
+  // The page shows it as refused. Then the index goes down, and the way out reads the chain alone.
+  vi.spyOn(session, "exportAccount").mockRejectedValueOnce(SILENT);
+  expect(await k.exit("refused"), k.view().trouble ?? "").toBe(true);
+  expect(opened).toContainEqual({ exitOnly: true });
+  expect(out.mock.calls.map((c) => c[1])).toEqual([refused.commitment]);
+});
+
+it("opens an account that another app has made, and lets its money out, but puts no more in: it is not sealed", async () => {
+  [registered, bnb, usdt, notes, sealed] = [true, e(0.01), e(50), [note(e(50))], false];
+  await start({ small: [{ at: SMALL, since: 1 }] });
+  expect(k.view()).toMatchObject({ sealed: false, trouble: null, pool: { ready: [{ commitment: NOTE }] } });
+  expect(await k.start()).toBe(false);
+  expect(k.view().trouble).toContain("not sealed");
+  expect([sent, vi.mocked(pools.registerKeystore).mock.calls, vi.mocked(flows.shield).mock.calls]).toEqual([[], [], []]);
+  expect(await k.refill(20), k.view().trouble ?? "").toBe(true);
+  // One of Hornbill's own.
+  sealed = true;
+  await start();
+  expect(k.view().sealed).toBe(true);
+  expect(await k.start(), k.view().trouble ?? "").toBe(true);
 });
 
 it("shows its words again, for somebody who wants them on paper after all", async () => {

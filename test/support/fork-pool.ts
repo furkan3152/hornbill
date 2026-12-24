@@ -49,6 +49,8 @@ export class ForkServices {
   down: "relayer" | "both" | null = null;
   /** What happens to a payment that is handed to the relayer: it is sent, sent without an answer, or put aside. */
   relays: "well" | "without a word" | "not at all" = "well";
+  /** The pool gets a new list of approved deposits once, right before the relayer tries the next payment out, or right before it sends it. */
+  newList: "before it looks" | "before it sends" | null = null;
   /** Payments put aside. */
   readonly aside: any[] = [];
   /** Changes what the relayer says. */
@@ -110,6 +112,10 @@ export class ForkServices {
       if (url.endsWith("/withdrawal")) {
         const p = JSON.parse(body);
         if (this.relays === "not at all") return this.aside.push(p), null;
+        const { newList } = this;
+        this.newList = null;
+        if (newList) await this.approve(numberToHex(BigInt(p.proof.publicSignals[0]) >> 8n));
+        if (newList === "before it looks") await this.client.simulateContract(await this.relayed(p));
         const txHash = await this.relay(p);
         return this.relays === "well" ? { txHash } : null;
       }
@@ -124,7 +130,6 @@ export class ForkServices {
     // The live index runs ahead of the fork, so it is cut at the fork block. What happened on the fork itself follows.
     const old = (rows: { blockNumber: string }[]) => rows.filter((r) => BigInt(r.blockNumber) <= this.forkBlock);
     if (path.includes("/event-snapshot/")) return this.snapshot(Object.fromEntries(Object.entries(live).map(([k, v]) => [k, Array.isArray(v) ? old(v) : v])));
-    if (path.includes("/note-events")) return { ...live, events: old(live.events), lastSyncedBlock: numberToHex(this.forkBlock) };
     return live;
   }
 
@@ -137,7 +142,7 @@ export class ForkServices {
     const all = await this.client.getLogs({ address: POOL.poolVault, fromBlock: from, toBlock: to });
     const logs = parseEventLogs({ abi: poolAbi, logs: all });
     const accounts = await this.client.getLogs({ address: POOL.keystore, event: parseAbi(["event LeafInserted(uint256 leaf, uint256 root, uint256 leafIndex)"])[0], fromBlock: from, toBlock: to });
-    const next = { ...old, deposits: [...old.deposits], transacts: [...old.transacts], ragequits: [...old.ragequits], leaves: [...old.leaves], keystoreLeaves: [...old.keystoreLeaves] };
+    const next = { ...old, deposits: [...old.deposits], transacts: [...old.transacts], ragequits: [...old.ragequits], leaves: [...old.leaves], keystoreLeaves: [...old.keystoreLeaves], notes: [...old.notes] };
     const at = async (l: { blockNumber: bigint; transactionHash: Hex; logIndex: number }) => ({ txHash: l.transactionHash, logIndex: l.logIndex, blockNumber: String(l.blockNumber), blockTimestamp: new Date(Number((await this.client.getBlock({ blockNumber: l.blockNumber })).timestamp) * 1000).toISOString() });
     for (const l of logs) {
       const row = { ...(await at(l)), asset: l.args.asset.toLowerCase() };
@@ -153,6 +158,9 @@ export class ForkServices {
     for (const l of parseEventLogs({ abi: parseAbi(["event LeavesInserted(uint256[] newLeaves, uint256 root, uint256 startIndex)"]), logs: all })) {
       const row = { ...(await at(l)), root: String(l.args.root), eventType: "inserted" };
       l.args.newLeaves.forEach((leaf, i) => next.leaves.push({ ...row, leaf: String(leaf), leafIndex: String(Number(l.args.startIndex) + i) }));
+    }
+    for (const l of parseEventLogs({ abi: parseAbi(["event Note(bytes32 indexed hint, bytes data)"]), logs: all })) {
+      next.notes.push({ ...(await at(l)), hint: l.args.hint, ephemeralPubKey: l.args.data.slice(0, 66), encryptedPayload: `0x${l.args.data.slice(66)}` });
     }
     for (const l of accounts) next.keystoreLeaves.push({ ...(await at(l)), leaf: String(l.args.leaf), leafIndex: String(l.args.leafIndex), root: String(l.args.root), eventType: "leaf_inserted" });
     return { ...next, snapshotBlockNumber: String(to) };
@@ -259,8 +267,11 @@ export class ForkServices {
 
   /** A withdrawal of yield shares: the router redeems them and pays the recipient in USDT. */
   async relay(p: any): Promise<Hex> {
+    return this.client.writeContract(await this.relayed(p));
+  }
+  private async relayed(p: any) {
     if (p.processorAddress.toLowerCase() !== PP_USDT_ROUTER.toLowerCase()) throw new Error(`no such processor: ${p.processorAddress}`);
-    return this.client.writeContract({
+    return {
       account: await this.relayer(),
       address: PP_USDT_ROUTER,
       abi: parseAbi(["function withdrawToUnderlying((uint256[2],uint256[2][2],uint256[2],uint256[][]),(address,bytes),(bytes32,bytes)[],uint256) payable returns (uint256,uint256)"]),
@@ -268,7 +279,7 @@ export class ForkServices {
       args: [proofArgs(p), [PP_USDT_ROUTER, p.signedFeeCommitment.data], p.noteData.map((x: any) => [x.hint, x.data]), BigInt(p.minUnderlyingOut)],
       value: (decodeAbiParameters(PAYOUT_ROUTING_ABI, p.signedFeeCommitment.data)[0] as { nativeGas: bigint }).nativeGas,
       gas: 8_000_000n,
-    } as never);
+    } as never;
   }
 }
 

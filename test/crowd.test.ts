@@ -117,7 +117,7 @@ describe("how many of those put in as little as you", () => {
 });
 
 // What is taken back names the payment that left it over, and so who made that payment.
-const back = (from: string, n: number, time: number, commitment: string): Ragequit => ({ from, asset: A, shares: units(n), time, commitment });
+const back = (from: string, n: number, time: number, commitment: string): Ragequit => ({ from, asset: A, shares: units(n), time, commitment, nullifier: `5${commitment}` });
 describe("money that somebody took back in public after paying in private", () => {
   it("fixes who made that payment, also for somebody who only crosses out what is plain", async () => {
     const d = [put("me", 100, 1), put("a", 100, 1), put("b", 100, 1)];

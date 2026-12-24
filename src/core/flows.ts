@@ -1,9 +1,9 @@
 import { type EvmPoolSession, PP_ROUTER_DEPOSIT_ABI, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
 import { type Abi, type Address, type Hex, encodeFunctionData, erc20Abi, parseAbi, parseEventLogs } from "viem";
 import { poolAbi } from "./abi.ts";
-import { CHAIN_ID, POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./config.ts";
-import { type Chain, type Pool, assertMyKeystore, expectCall } from "./pool.ts";
-import { LIVE, type Services } from "./record.ts";
+import { POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./config.ts";
+import { type Chain, type Pool, assertMyKeystore, assertSealed, expectCall } from "./pool.ts";
+import type { Screening } from "./record.ts";
 import { NoFee, type OnSent, type TxRequest, Unconfirmed, isNoFee } from "./tx.ts";
 
 /** The most that a deposit may cost above what its shares are worth (0.01%). The SDK's own way of sizing leaves about a hundredth of that. */
@@ -49,7 +49,7 @@ export async function sharesFor({ session, chain }: Pick<Pool, "session" | "chai
 export async function shield(pool: Pool, usdt: bigint, { onStep, onSent, pause }: { onStep?: (s: Step) => void; onSent?: (hash: Hex, count: number, commitment: Hex) => void; pause?: () => Promise<void> } = {}): Promise<Hex> {
   if (!pool.relayer) throw new Error("This session can only take money out. Open your account again to put money in.");
   const { session, chain, send, address } = pool;
-  await assertMyKeystore(pool);
+  await Promise.all([assertMyKeystore(pool), assertSealed(pool)]);
   if ((await chain.readContract({ address: USDT, abi: erc20Abi, functionName: "balanceOf", args: [address] })) < usdt) throw new Error("The refill wallet has too little USDT for this amount. Nothing was sent.");
   const value = await sharesFor(pool, usdt);
 
@@ -70,7 +70,7 @@ export async function shield(pool: Pool, usdt: bigint, { onStep, onSent, pause }
     await pause?.();
   }
   // The proof and the approval take a while, and nothing can be taken out under other keys.
-  await assertMyKeystore(pool);
+  await Promise.all([assertMyKeystore(pool), assertSealed(pool)]);
   onStep?.("deposit");
   const txHash = await send(depositTx as TxRequest, onSent && ((hash, count) => onSent(hash, count, pendingNote.commitment as Hex)));
 
@@ -110,44 +110,15 @@ export async function poolNotes(session: EvmPoolSession): Promise<PoolNotes> {
   return { ready: pick("ACTIVE"), waiting: pick("PENDING"), refused: pick("REJECTED") };
 }
 
-/** The pool promises an answer within 7 days. */
-const ASK_AFTER = 7 * 86_400;
-/** Answers so far. The same question is not repeated within the hour. */
-const asked = new Map<Hex, { at: number; status: unknown }>();
-const ASK_AGAIN = 3_600_000;
-/**
- * Finds out which waiting deposits the pool has refused, or wants to know more about.
- * The index has to be asked about each by its label, and that ties this device's IP
- * address to the deposit. The same company runs the relayer, which sees the IP
- * address again next to a small wallet. So nothing is asked while the pool is within
- * its promised time, nor about a deposit on the public list of cleared ones, which
- * is read whole. Without that list nothing is asked at all.
- */
-export async function screened(notes: PoolNotes, services: Services = LIVE): Promise<PoolNotes> {
-  const late = notes.waiting.filter((n) => Date.now() / 1000 - n.time > ASK_AFTER);
-  if (late.length === 0) return notes;
+/** Finds the waiting deposits that the pool has refused, or whose owner it wants to know more from, on its own whole lists. `lists` is null when nobody could read them. */
+export async function screened(notes: PoolNotes, lists: Screening | null): Promise<PoolNotes> {
+  if (!lists || !notes.waiting.length) return notes;
   const poseidon = await PoseidonHashService.create();
-  const get = async (path: string): Promise<any> => {
-    const res = await fetch(`${services.asp}/${path}`, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) throw new Error("The pool's public index did not answer.");
-    return res.json();
-  };
-  const cleared = await get(`association-set/leaves?chainId=${CHAIN_ID}&entrypoint=${POOL.entrypoint}`).then((r) => new Set((r.leaves as string[]).map(BigInt)), () => null);
-  if (!cleared) return notes;
-  const said = new Map<Hex, unknown>();
-  await Promise.all(
-    late.map(async ({ commitment, label }) => {
-      const id = BigInt(poseidon.hash([label]));
-      if (cleared.has(id)) return;
-      const known = asked.get(label);
-      if (!known || Date.now() - known.at > ASK_AGAIN) asked.set(label, { at: Date.now(), status: (await get(`labels/${id}/status`))?.status });
-      said.set(commitment, asked.get(label)!.status);
-    }).map((p) => p.catch(() => {})),
-  );
-  const refused = (n: PoolNote) => said.get(n.commitment) === "rejected";
+  const on = (list: ReadonlySet<bigint>) => (n: PoolNote) => list.has(BigInt(poseidon.hash([n.label])));
+  const [refused, asks] = [on(lists.refused), on(lists.asks)];
   return {
     ready: notes.ready,
-    waiting: notes.waiting.filter((n) => !refused(n)).map((n) => (said.get(n.commitment) === "poi_required" ? { ...n, asks: true } : n)),
+    waiting: notes.waiting.filter((n) => !refused(n)).map((n) => (asks(n) ? { ...n, asks: true } : n)),
     refused: [...notes.refused, ...notes.waiting.filter(refused)],
   };
 }

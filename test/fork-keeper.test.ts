@@ -9,7 +9,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { PP_ROUTER_DEPOSIT_ABI, PP_ROUTER_WITHDRAW_ABI } from "@0xbow/privacy-pools-v2-sdk";
-import { decodeFunctionData, formatEther, formatGwei, getAbiItem, numberToHex, parseAbi, parseEther, parseEventLogs } from "viem";
+import { decodeFunctionData, formatEther, formatGwei, getAbiItem, numberToHex, parseAbi, parseEther, parseEventLogs, toFunctionSelector } from "viem";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { poolAbi } from "../src/core/abi.ts";
 import { KEYSTORE_START_BLOCK, POOL, PP_USDT, PP_USDT_ROUTER } from "../src/core/config.ts";
@@ -21,6 +21,7 @@ import { world } from "./support/world.ts";
 /** What it cost and how long it took, past the test runner that hides it. */
 const say = (line: string) => appendFileSync(process.env.SAY ?? "/dev/null", `${line}\n`);
 const LIST = "/ours/payouts ";
+const SPENT = toFunctionSelector("spentNullifiers(uint256)").slice(2);
 /** Which of these numbers and addresses somebody has heard. */
 const told = (who: keyof typeof w.fork.heard, what: string[], from = 0) => what.filter((x) => w.fork.heard[who].slice(from).some((q) => !q.startsWith(LIST) && q.includes(x)));
 const bare = (x: string | bigint) => (typeof x === "bigint" ? [x.toString(16), x.toString()] : [x.replace(/^0x0*/, "").toLowerCase()]);
@@ -133,6 +134,9 @@ it("one plain payment in, refills out, and nobody but this browser is told that 
   expect(lists.length).toBeGreaterThan(0);
   for (const l of lists) expect(l).toEqual(everybody.slice(0, l.length));
   expect(everybody.length).toBeGreaterThan(130);
+  // The index gave out whole lists, the same ones to everybody. And nobody was asked whether a note is spent.
+  expect([...new Set(fork.heard.asp.map((q) => q.split("?")[0]))].sort()).toEqual(["/asp/56/public/event-snapshot/payload", "/asp/association-set/leaves", "/asp/labels/poi-required", "/asp/labels/rejected"]);
+  expect([told("ours", [SPENT]), told("node", [SPENT])]).toEqual([[], []]);
   say(`asked: ${Object.entries(fork.heard).map(([who, l]) => `${who} ${l.length}`).join(", ")}; lists of ${lists.map((l) => l.length).join(", ")}`);
 
   // The rest in public, while the index and the relayer are both down: the words and the chain are enough.

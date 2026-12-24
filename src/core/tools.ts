@@ -33,7 +33,6 @@ export function connect({ ours, nodes, services, circuits, store, pause, partner
     ways: sides,
     store,
     pause,
-    services,
     partners,
     receivers,
     send,

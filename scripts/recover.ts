@@ -9,10 +9,10 @@
 import { access, readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { type Address, type Hex, type Log, type PublicClient, formatEther, getAddress, isAddress, parseAbi, parseEventLogs } from "viem";
+import { type Address, type Hex, type Log, type PublicClient, formatEther, getAddress, isAddress, parseEventLogs } from "viem";
 import { english } from "viem/accounts";
 import { poolAbi } from "../src/core/abi.ts";
-import { ASP_URL, POOL, PUBLIC_NODES, RELAYER_URL, mostHome } from "../src/core/config.ts";
+import { ASP_URL, PUBLIC_NODES, RELAYER_URL, mostHome } from "../src/core/config.ts";
 import { readHistory } from "../src/core/history.ts";
 import { type Keeper, createKeeper } from "../src/core/keeper.ts";
 import { corrected, insides, openPool } from "../src/core/pool.ts";
@@ -43,7 +43,6 @@ const circuits = { getWasm: (n: string) => bytes(n, "wasm"), getProvingKey: (n: 
 
 /** Nobody answers here, and nothing leaves this computer. Taking money out in public needs no relayer. */
 const NOBODY = "http://127.0.0.1:9";
-const spentAbi = parseAbi(["function spentNullifiers(uint256) view returns (uint256)"]);
 
 /** A keeper that forgets everything with the program, looks only when it is told to, and never asks who was paid. */
 function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"]) {
@@ -63,11 +62,11 @@ function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"
     receivers: never,
   });
   const { ways } = tools;
-  const takenOut = new Set<string>();
+  const takenOut: { commitment: string; nullifier: string }[] = [];
   /** Every list that passes tells which notes were taken out, and which a payment left over. */
   const heed = (logs: Log[]) => {
     for (const l of parseEventLogs({ abi: poolAbi, logs })) {
-      if (l.eventName === "Ragequit") takenOut.add(String(l.args.commitment));
+      if (l.eventName === "Ragequit") takenOut.push({ commitment: String(l.args.commitment), nullifier: String(l.args.nullifierHash) });
       // These name a payment, so they are asked about where nobody hears the refill wallet's address.
       if (l.eventName === "Transacted") ways.away(...l.args.outputCommitments.filter((n) => !ways.isHome(n)));
     }
@@ -94,13 +93,8 @@ function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"
       };
       const pool = await openPool({ account, client: { ...client, getLogs } as unknown as PublicClient, ways, send: tools.send(account), circuits, services, exitOnly: !!read && !paying });
       // An exit of a moment ago is not in the index yet, and the SDK waits until the chain can no longer take it back.
-      // So the lists that passed here count too, and again the pool itself confirms it.
-      corrected(pool.session, {
-        unread: new Map(),
-        takenOut: () => [...takenOut],
-        nullifierOf: insides.get(pool.session)!.nullifierOf,
-        spentAt: (n) => (ways.home(n), client.readContract({ address: POOL.poolVault, abi: spentAbi, functionName: "spentNullifiers", args: [n] })),
-      });
+      // So the lists that passed here count too.
+      corrected(pool.session, { unread: new Map(), takenOut: () => takenOut, nullifierOf: insides.get(pool.session)!.nullifierOf });
       return pool;
     },
   });

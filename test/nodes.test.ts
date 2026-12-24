@@ -161,16 +161,16 @@ describe("what gives a wallet away without its address", () => {
       await chain.getGasPrice();
       // These say nothing about anyone, and public nodes refuse long ones.
       await chain.getLogs({ address: POOL.keystore, fromBlock: 1n, toBlock: 9000n });
-      // This one belongs to a payment.
-      await ask(POOL.poolVault, read("spentNullifiers", 9n));
     });
     await ask(PP_USDT, size);
-    expect(who()).toEqual([OURS, NODES[0], NODES[0], OURS, OURS, OURS]);
-    // And this one to a note that the refill wallet took out in public.
-    heard = [];
+    expect(who()).toEqual([OURS, NODES[0], NODES[0], OURS, OURS]);
+  });
+  it("the number that shows a note as spent is asked for nowhere: before it is spent only its owner knows it", async () => {
+    const { w, ask } = open();
     w.home(10n);
-    await ask(POOL.poolVault, read("spentNullifiers", 10n));
-    expect(who()).toEqual([NODES[0]]);
+    w.inPublic();
+    for (const n of [9n, 10n]) await expect(ask(POOL.poolVault, read("spentNullifiers", n))).rejects.toThrow();
+    expect(heard).toEqual([]);
   });
   it("goes back to our server also when the work at the refill wallet failed", async () => {
     const { w, chain } = open();

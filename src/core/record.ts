@@ -25,6 +25,8 @@ export interface Ragequit {
   shares: bigint;
   time: number;
   commitment: string;
+  /** The number that shows the note as spent. Before that only its owner can work it out. */
+  nullifier: string;
 }
 /** Money that left the pool in private, relay fee included. The record does not say whose. */
 export interface Spend {
@@ -40,7 +42,7 @@ export interface PublicSpend extends Spend {
   nullifiers: string[];
 }
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 class Odd extends Error {
   constructor() {
@@ -74,23 +76,34 @@ const list = (v: unknown): Row[] => {
   return v as Row[];
 };
 
+const newer = (r: Row) => String(r.eventType).endsWith("updated");
+/** A tree's leaves in their order. An account that changes its keys gets a second row, which replaces its first one. */
 function seed(rows: Row[], toBlock: bigint) {
+  const first = rows.filter((r) => !newer(r));
+  const later = rows.filter(newer).sort((a, b) => Number(whole(a.blockNumber) - whole(b.blockNumber)));
   const leaves: Hex[] = [];
-  for (const r of rows) {
+  for (const r of [...first, ...later]) {
     const i = Number(whole(r.leafIndex));
-    if (i >= rows.length || leaves[i] !== undefined) throw new Error("The pool's public index is incomplete. Try again in a minute.");
+    if (i >= first.length || (leaves[i] !== undefined) !== newer(r)) throw new Error("The pool's public index is incomplete. Try again in a minute.");
     // All 64 digits, as the SDK writes its own: it looks for an account or a note by comparing texts.
     leaves[i] = `0x${whole(r.leaf).toString(16).padStart(64, "0")}`;
   }
   return { toBlock, leaves };
 }
 
+/**
+ * The index can be behind the block that it names: by six minutes on 27 August
+ * 2026. So its last quarter of an hour does not count as complete, and the chain
+ * is read for it as well.
+ */
+const OVERLAP = 2_000n;
+
 /** Reads the index's answer. Anything missing or odd throws: a shorter list would make the privacy checks wrong. */
 export function parsePublicRecord(x: unknown) {
   const snap = (typeof x === "object" && x !== null ? x : {}) as Row;
   if (snap.hasMore === true) throw new Error("The pool's public index is incomplete. Try again in a minute.");
-  const toBlock = whole(snap.snapshotBlockNumber);
-  const ragequits = list(snap.ragequits).map((r): Ragequit => ({ from: address(r.ragequitter), asset: address(r.asset), shares: whole(r.withdrawnValue), time: seconds(r.blockTimestamp), commitment: String(whole(r.commitment)) }));
+  const toBlock = whole(snap.snapshotBlockNumber) - OVERLAP;
+  const ragequits = list(snap.ragequits).map((r): Ragequit => ({ from: address(r.ragequitter), asset: address(r.asset), shares: whole(r.withdrawnValue), time: seconds(r.blockTimestamp), commitment: String(whole(r.commitment)), nullifier: String(whole(r.nullifierHash)) }));
   const back = new Set(ragequits.map((r) => r.commitment));
   return {
     toBlock,
@@ -112,8 +125,55 @@ export function parsePublicRecord(x: unknown) {
  * not know and the proof is refused.
  */
 export type PublicRecord = ReturnType<typeof parsePublicRecord>;
-export async function fetchPublicRecord(services = LIVE): Promise<PublicRecord> {
-  const res = await fetch(`${services.asp}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
-  if (!res?.ok) throw new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
-  return parsePublicRecord(await res.json().catch(() => null));
+
+const ask = (url: string) => fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+
+const SECTIONS = ["deposits", "transacts", "ragequits", "leaves", "keystoreLeaves", "notes"];
+/** One page holds 5,000 rows of each kind. */
+const MOST_PAGES = 50;
+/** The index's answer as it came. A long one comes in pages: each starts behind the block that the page before it reached. */
+async function readPages({ asp }: Services): Promise<Row> {
+  const page = async (since?: bigint): Promise<Row> => {
+    const res = await ask(`${asp}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}${since === undefined ? "" : `&sinceBlock=${since}`}`);
+    if (!res?.ok) throw new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
+    return (await res.json().catch(() => null)) as Row;
+  };
+  let all = await page();
+  for (let i = 1; all?.hasMore === true && i < MOST_PAGES; i++) {
+    const since = whole(all.snapshotBlockNumber);
+    const next = await page(since);
+    if (whole(next?.snapshotBlockNumber) <= since) break;
+    all = { ...next, ...Object.fromEntries(SECTIONS.map((s) => [s, [...list(all[s]).filter((r) => whole(r.blockNumber) <= since), ...list(next[s])]])) };
+  }
+  return all;
+}
+export const fetchPublicRecord = async (services = LIVE): Promise<PublicRecord> => parsePublicRecord(await readPages(services));
+
+/** Everybody's deposits that the pool has refused, and those whose owner it wants to know more from: each by the hash of its label. */
+export interface Screening {
+  refused: ReadonlySet<bigint>;
+  asks: ReadonlySet<bigint>;
+}
+/**
+ * Both lists are read whole. The index would also answer about a single deposit,
+ * but that question ties this device's IP address to the deposit, and the same
+ * company runs the relayer, which sees the IP address again next to a small wallet.
+ */
+async function readScreening({ asp }: Services): Promise<Screening> {
+  const labels = async (kind: string) => new Set(numbers(((await (await ask(`${asp}/labels/${kind}?chainId=${CHAIN_ID}&entrypoint=${POOL.entrypoint}`))?.json()) as Row | null)?.labels).map(BigInt));
+  const [refused, asks] = await Promise.all([labels("rejected"), labels("poi-required")]);
+  return { refused, asks };
+}
+
+export interface Look {
+  record: PublicRecord;
+  /** Null when it could not be read. It is asked for every time, so nobody can tell who is waiting for it. */
+  screening: Screening | null;
+  /** The same as `record`, as the SDK reads it. */
+  raw: Row;
+}
+export async function lookAtIndex(services = LIVE): Promise<Look> {
+  const [all, screening] = await Promise.all([readPages(services), readScreening(services).catch(() => null)]);
+  const record = parsePublicRecord(all);
+  return { record, screening, raw: { ...all, snapshotBlockNumber: String(record.toBlock) } };
 }
