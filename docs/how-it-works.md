@@ -48,8 +48,9 @@ Before every refill the page does what a watcher would do, with the same public 
 
 1. **Who could it have been?** Everybody who had enough in the pool for all refills of this small wallet. A payment that empties a deposit exactly counts as its owner's. All others are dealt out at random, up to 200 times, to wallets that had the money ([crowd.ts](../src/core/crowd.ts)).
 2. **Who first?** Three lists: by time, because most people pay soon after their deposit; by amount, because a small payment comes out of little money sooner than out of much; and by both.
-3. **Where do you stand?** The page shows your place on the list where you stand highest: "No. 6 or so on the watchers' list of suspects".
-4. **Is that far enough down?** Among the first three, it asks you to wait, says about how long, or proposes a smaller refill. It takes for granted that as many people come in as in the last month.
+3. **Where do you stand?** The page takes the list where you stand highest and shows how many stand before you: "6 others look more suspicious than you".
+4. **Is that enough?** While fewer than three do, it asks you to wait, says about how long, or proposes a smaller refill. It takes for granted that as many people come in as in the last month.
+5. **How long does a small wallet last?** All its refills count together, and whoever comes in later could not have sent the first one. So after a few refills waiting no longer helps, and the page leads you to a new small wallet.
 
 This is an estimate, and somebody who knows these rules [guesses better](attack.md). We attacked made-up users to test it.
 
