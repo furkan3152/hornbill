@@ -28,7 +28,7 @@ function Trail({ title, from, back }: { title?: string; from: Card; back: Card }
 }
 
 /** Made up. */
-const RICHER = "$8,000 and every payment it ever made, there to read";
+const RICHER = "$8,000 and every payment it ever made";
 const pool = (more: string) => ({ who: "Privacy Pools", kind: "shut" as const, lines: [more] });
 
 function behind(f: Filled): Card {
@@ -49,7 +49,7 @@ const Found = ({ found: { of, ...found }, who }: { who?: string; found: Back }) 
     </>
   ) : <p className="notice">{found.complete ? "Nobody has sent this wallet USDT, USDC or BNB worth speaking of." : "Its history is too long to read here."}</p>;
 
-const seen = "Pay somebody, and they can open your wallet in any block explorer. One step back stands whoever filled it.";
+const seen = "Whoever you pay can look up your wallet, and one step back the one that filled it.";
 
 /** Any wallet, looked up as anybody can. */
 export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void }) {
@@ -77,7 +77,7 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
         </div>
       </form>
       {status}
-      <p className="hint">We drew 9,500 payments of $5 to $500 here and looked behind the wallets that paid. Behind 1 in 13 stood one with over $1,000 and at least ten times as much. Most look like a business, about 1 in 50 like savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></p>
+      <p className="hint">We looked behind 9,500 payments. Behind about 1 in 50 it looks like somebody’s savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></p>
     </Sheet>
   );
 }
