@@ -1,4 +1,4 @@
-/** Counts what each visitor or nest uses, and says who one visitor is. */
+/** Counts what each visitor uses, and says who one visitor is. */
 import { isIP } from "node:net";
 
 /** At most `max` per key in each window. It remembers a fixed number of keys, so strangers cannot fill the memory. */

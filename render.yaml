@@ -12,5 +12,3 @@ services:
         value: "22"
       - key: BSC_RPC_URL
         sync: false
-      - key: COURIER_KEY
-        sync: false

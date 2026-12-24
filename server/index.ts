@@ -1,5 +1,5 @@
 /**
- * The production server: the built page, the proof files and the two endpoints
+ * The production server: the built page, the proof files and the endpoints
  * under /api. No framework, nothing stored, no request logged by this code.
  * `npm run build && npm start`
  */
@@ -12,15 +12,17 @@ import { extname, join, relative } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import * as courier from "./courier.ts";
 import { Limiter, visitor } from "./limit.ts";
+import * as links from "./links.ts";
+import * as payouts from "./payouts.ts";
 import * as rpc from "./rpc.ts";
 import { HEADERS } from "./headers.ts";
 
 type Run = (r: Request) => Promise<Response>;
 const API = new Map<string, Record<string, Run>>([
   ["/api/rpc", { POST: rpc.POST }],
-  ["/api/courier", { GET: courier.GET, POST: courier.POST }],
+  ["/api/links", { POST: links.POST }],
+  ["/api/payouts", { POST: payouts.POST }],
 ]);
 const MAX_BODY = 200_000;
 const TYPES: Record<string, string> = {
@@ -31,7 +33,7 @@ const TYPES: Record<string, string> = {
 const PACKED = new Set([".woff2", ".png", ".mp4"]);
 
 const requests = new Limiter(1200, 60_000);
-/** The proof files are 113 MB, and traffic is paid for. */
+/** The proof files are 118 MB, and traffic is paid for. */
 const DAY = 24 * 3_600_000;
 const proofBytes = new Limiter(1_000_000_000, DAY);
 const allProofBytes = new Limiter(10_000_000_000, DAY);
@@ -78,7 +80,7 @@ function whois(req: IncomingMessage): string {
   return visitor(typeof ip === "string" ? ip : (req.socket.remoteAddress ?? ""));
 }
 
-/** The node and the courier serve this app's own pages. This stops other sites, and only slows a script down. */
+/** The node serves this app's own pages. This stops other sites, and only slows a script down. */
 function fromOurPage(req: IncomingMessage): boolean {
   const site = req.headers["sec-fetch-site"];
   if (site !== undefined) return site === "same-origin";
@@ -121,8 +123,9 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   const f = files.get(path === "/" ? "/index.html" : path);
   if (!f) return void res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("There is no page here. Hornbill lives at the front page: /");
   const packed = /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(String(req.headers["accept-encoding"] ?? "")) ? f.gzip : undefined;
-  // Names under /assets carry a hash of the content. The rest is checked each time, which costs no download when it is unchanged.
-  const keep = path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache";
+  // Names under /assets carry a hash of the content, and the page asks for a proof file with its own. The rest is checked each time, which costs no download when it is unchanged.
+  const named = path.startsWith("/assets/") || req.url!.split("?v=")[1]?.startsWith(f.etag);
+  const keep = named ? "public, max-age=31536000, immutable" : "no-cache";
   const head = { etag: `"${f.etag}${packed ? "-gz" : ""}"`, "cache-control": keep, "content-type": f.type, vary: "accept-encoding" };
   // The edge may turn our tag into a weak one or unpack the file, so the content's own hash decides.
   if (req.headers["if-none-match"]?.includes(f.etag)) return void res.writeHead(304, head).end();
@@ -192,9 +195,5 @@ export async function app(root: string) {
 if (process.argv[1] === import.meta.filename) {
   const { server, compressed } = await app(join(import.meta.dirname, "../dist"));
   compressed.catch((e: Error) => console.error(`No compressed copies: ${e.name}`));
-  server.listen(Number(process.env.PORT ?? 3000), "0.0.0.0", () => {
-    console.log("Hornbill is up");
-    const purse = courier.purseAddress();
-    if (purse) console.log(`Courier's purse: ${purse}`);
-  });
+  server.listen(Number(process.env.PORT ?? 3000), "0.0.0.0", () => console.log("Hornbill is up"));
 }

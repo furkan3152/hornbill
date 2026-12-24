@@ -1,0 +1,66 @@
+/**
+ * Who got each payment out of the pool, and how much. A browser hands over the
+ * pool's whole public list and picks its own payments out of the answer, so the
+ * question does not say which of them are its own.
+ */
+import { type Hex, type Log, parseEventLogs } from "viem";
+import { poolAbi } from "../src/core/abi.ts";
+import { POOL, PP_USDT } from "../src/core/config.ts";
+import { payee } from "../src/core/payout.ts";
+import { capped } from "./capped.ts";
+import { Limiter } from "./limit.ts";
+
+const MINUTE = 60_000;
+const perVisitor = new Limiter(30, MINUTE);
+/** Each payment is looked up once and then known, so more than this is somebody sending numbers of their own. */
+const lookups = new Limiter(2000, MINUTE);
+const MOST = 2000;
+const BATCH = 50;
+/** One receipt has about 10,000 characters. */
+const MAX_ANSWER = 5_000_000;
+const TIMEOUT_MS = 20_000;
+/** Without a key of our own. */
+const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
+const HASH = /^0x[0-9a-f]{64}$/;
+
+/** What the page gets for one payment: the receiver, if it had one, and the amount. */
+type Got = [to: string | null, usdt: string];
+/** Never changes once it is on the chain, so it is kept as long as the server runs. */
+const known = new Map<Hex, Got>();
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** Only what the pool itself calls a payment out of this kind of money. */
+function read(receipt: { status?: unknown; logs?: unknown } | null | undefined): Got | null {
+  if (receipt?.status !== "0x1" || !Array.isArray(receipt.logs)) return null;
+  const logs = receipt.logs as Log[];
+  if (!parseEventLogs({ abi: poolAbi, eventName: "Transacted", logs }).some((l) => same(l.address, POOL.poolVault) && same(l.args.asset, PP_USDT))) return null;
+  const { to, usdt } = payee(logs);
+  return [to, String(usdt)];
+}
+
+async function lookUp(node: string, hashes: Hex[], left: AbortSignal) {
+  const calls = hashes.map((hash, id) => ({ jsonrpc: "2.0", id, method: "eth_getTransactionReceipt", params: [hash] }));
+  const res = await fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal: AbortSignal.any([left, AbortSignal.timeout(TIMEOUT_MS)]), redirect: "error" });
+  if (!res.ok) return;
+  for (const a of JSON.parse(await capped(res, MAX_ANSWER)) as { id: number; result?: object }[]) {
+    const got = read(a.result);
+    if (got && hashes[a.id]) known.set(hashes[a.id]!, got);
+  }
+}
+
+const fail = (status: number, error: string, headers?: HeadersInit) => Response.json({ error }, { status, headers });
+
+export async function POST(req: Request): Promise<Response> {
+  const { hashes } = ((await req.json().catch(() => null)) ?? {}) as { hashes?: unknown };
+  if (!Array.isArray(hashes) || hashes.length === 0 || hashes.length > MOST || !hashes.every((h) => typeof h === "string" && HASH.test(h))) return fail(400, "Send a list of transactions.");
+  if (!perVisitor.take(req.headers.get("x-client-ip") || "unknown")) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(perVisitor.wait) });
+  const fresh = [...new Set(hashes as Hex[])].filter((h) => !known.has(h));
+  const parts: Hex[][] = [];
+  for (let i = 0; i < fresh.length; i += BATCH) {
+    const part = fresh.slice(i, i + BATCH);
+    if (lookups.take("all", part.length)) parts.push(part);
+  }
+  // What the node does not answer stays unknown. Its own words can name its address, which holds the key.
+  await Promise.all(parts.map((p) => lookUp(process.env.BSC_RPC_URL || PUBLIC_RPC, p, req.signal).catch(() => {})));
+  return Response.json({ got: (hashes as Hex[]).map((h) => known.get(h) ?? null) });
+}

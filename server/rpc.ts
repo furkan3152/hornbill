@@ -1,33 +1,25 @@
 /**
  * Passes read calls to BNB Chain so the node key stays on the server. It sees
- * which public data a browser asks for, never keys, notes or proofs. The node
- * is paid for, so only what the app needs passes, and every call is counted.
+ * which public data a browser asks for, never keys, notes or proofs, and never
+ * the refill wallet: the browser asks public nodes about that one. The node is
+ * paid for, so only what the app needs passes, and every call is counted.
  */
-import { type Hex, encodeEventTopics } from "viem";
-import { POOL, PP_USDT } from "../src/core/config.ts";
-import { nestAbi } from "../src/core/nest.ts";
+import { POOL, PP_USDT, PUBLIC_NODES } from "../src/core/config.ts";
 import { Limiter } from "./limit.ts";
 
 const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
-/** Without a key of our own: the endpoint above refuses log queries, and this one answers only some. */
-const PUBLIC_LOGS_RPC = "https://bsc.drpc.org";
+/** Without a key of our own: the endpoint above refuses log queries, and this one knows the last hour. */
+const PUBLIC_LOGS_RPC = PUBLIC_NODES[0]!;
 const MAX_BODY = 100_000;
 const MAX_BATCH = 10;
 const MAX_ANSWER = 5_000_000;
 const TIMEOUT_MS = 25_000;
-/** The SDK reads logs in steps of this many blocks, so a session can still open from the chain alone. */
-const MAX_BLOCKS = 10_000n;
+/** So the pool's whole past fits into a few lists for somebody who has to read it from the chain. See src/core/history.ts. */
+const MAX_BLOCKS = 5_000_000n;
 const MINUTE = 60_000;
 /** A plain call counts 1. */
 const perVisitor = new Limiter(1000, MINUTE);
 const everybody = new Limiter(6000, MINUTE);
-/**
- * More log queries on the pool than this in a minute is somebody reading its whole
- * history. All of those share a limit of their own, so they slow each other down
- * and not the people who only want to see their money.
- */
-const usualLogs = new Limiter(100, MINUTE);
-const scans = new Limiter(1000, MINUTE);
 const MAX_OPEN = 48;
 const MAX_OPEN_EACH = 16;
 const open = new Map<string, number>();
@@ -46,6 +38,7 @@ const none = (p: Params) => (p.length === 0 ? [] : null);
 const hashOnly = (p: Params) => (p.length === 1 && isHash(p[0]) ? [p[0]] : null);
 const atBlock = (p: Params) => (p.length === 2 && isAddr(p[0]) && isBlock(p[1]) ? [p[0], p[1]] : null);
 const blockOf = (p: Params) => (p.length === 2 && isBlock(p[0]) && typeof p[1] === "boolean" ? [p[0], p[1]] : null);
+/** A call may bring no state of its own. */
 function tx(p: Params) {
   const [t, block = "latest"] = p;
   if (p.length < 1 || p.length > 2 || !t || typeof t !== "object" || !isBlock(block)) return null;
@@ -53,48 +46,25 @@ function tx(p: Params) {
   if (!isAddr((t as { to?: unknown }).to) || !all.every(([k, v]) => TX_FIELDS.includes(k) && isData(v))) return null;
   return [Object.fromEntries(all), block];
 }
-/** The code of a nest: a fixed proxy, the contract it points to, and the key. */
-const NEST_CODE = /^0x363d3d373d3d3d363d73[0-9a-f]{40}5af43d82803e903d91602b57fd5bf3[0-9a-f]{32}0{32}[0-9a-f]{64}$/;
-/**
- * A call may bring no state of its own, with one exception: a nest that calls
- * itself may bring its own code, so an order can be tried before it is signed and
- * before the nest is built. That reaches nothing that a call without it could not.
- */
-function call(p: Params) {
-  if (p.length !== 3) return tx(p);
-  const [asked, own] = [tx(p.slice(0, 2)), p[2]];
-  if (!asked || !own || typeof own !== "object") return null;
-  const { from, to } = asked[0] as { from?: string; to: string };
-  const [[address, state] = [], ...more] = Object.entries(own);
-  if (more.length || address?.toLowerCase() !== to.toLowerCase() || from?.toLowerCase() !== to.toLowerCase() || !state || typeof state !== "object") return null;
-  const { code, ...rest } = state as { code?: unknown };
-  if (typeof code !== "string" || !NEST_CODE.test(code) || Object.keys(rest).length) return null;
-  return [...asked, { [to]: { code } }];
-}
-
 const POOL_LOGS = new Set([...Object.values(POOL), PP_USDT].map((a) => a.toLowerCase()));
-const NEST_LOGS = new Set<string>((["Executed", "Failed"] as const).map((eventName) => encodeEventTopics({ abi: nestAbi, eventName })[0] as Hex));
-/** Logs of the pool's own contracts, or a nest's own two events. */
+/** Logs of the pool's own contracts. */
 function logs(p: Params) {
   const f = p[0] as { address?: unknown; topics?: unknown; fromBlock?: unknown; toBlock?: unknown } | undefined;
   if (p.length !== 1 || !f || typeof f !== "object" || !isAddr(f.address) || !isNumber(f.fromBlock) || !isNumber(f.toBlock)) return null;
   const topics = f.topics ?? [];
   if (!Array.isArray(topics) || topics.length > 4 || !topics.every((t) => t === null || isHash(t) || (Array.isArray(t) && t.length <= 10 && t.every(isHash)))) return null;
-  const first = [topics[0]].flat();
-  const ofNest = first.length > 0 && first.every((t) => NEST_LOGS.has(String(t).toLowerCase()));
-  if (!POOL_LOGS.has(f.address.toLowerCase()) && !ofNest) return null;
+  if (!POOL_LOGS.has(f.address.toLowerCase())) return null;
   const blocks = BigInt(f.toBlock) - BigInt(f.fromBlock) + 1n;
   if (blocks < 1n || blocks > MAX_BLOCKS) return null;
   return [{ address: f.address, topics, fromBlock: f.fromBlock, toBlock: f.toBlock }];
 }
 
-/** `each`: what it counts for one visitor. Reading the pool's whole history to get money home takes thousands of log queries, so there it counts less. */
-const READS = new Map<string, { weight: number; each?: number; check: (p: Params) => Params | null }>([
+const READS = new Map<string, { weight: number; check: (p: Params) => Params | null }>([
   ["eth_chainId", { weight: 1, check: none }],
   ["eth_blockNumber", { weight: 1, check: none }],
   ["eth_gasPrice", { weight: 1, check: none }],
   ["eth_maxPriorityFeePerGas", { weight: 1, check: none }],
-  ["eth_call", { weight: 1, check: call }],
+  ["eth_call", { weight: 1, check: tx }],
   ["eth_estimateGas", { weight: 3, check: tx }],
   ["eth_getBalance", { weight: 1, check: atBlock }],
   ["eth_getCode", { weight: 1, check: atBlock }],
@@ -102,7 +72,7 @@ const READS = new Map<string, { weight: number; each?: number; check: (p: Params
   ["eth_getTransactionByHash", { weight: 1, check: hashOnly }],
   ["eth_getTransactionReceipt", { weight: 1, check: hashOnly }],
   ["eth_getBlockByNumber", { weight: 3, check: blockOf }],
-  ["eth_getLogs", { weight: 3, each: 1, check: logs }],
+  ["eth_getLogs", { weight: 3, check: logs }],
 ]);
 
 const fail = (status: number, message: string, headers?: HeadersInit) => Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message } }, { status, headers });
@@ -130,7 +100,6 @@ export async function POST(req: Request): Promise<Response> {
   if (asked.length === 0 || asked.length > MAX_BATCH) return fail(403, `Send 1 to ${MAX_BATCH} calls at once`);
   const calls: { jsonrpc: string; id: string | number | null; method: string; params: Params | null }[] = [];
   let weight = 0;
-  let each = 0;
   let wrong = false;
   for (const c of asked) {
     const method = c?.method;
@@ -139,7 +108,6 @@ export async function POST(req: Request): Promise<Response> {
     const params = Array.isArray(c.params ?? []) ? read.check((c.params ?? []) as Params) : null;
     wrong ||= params === null;
     weight += read.weight;
-    each += read.each ?? read.weight;
     // Built from the checked fields only: some nodes read a second "Method" key as the method.
     calls.push({ jsonrpc: "2.0", id: typeof c.id === "number" || (typeof c.id === "string" && c.id.length < 65) ? c.id : null, method, params });
   }
@@ -149,9 +117,7 @@ export async function POST(req: Request): Promise<Response> {
   };
 
   const who = req.headers.get("x-client-ip") || "unknown";
-  const poolLogs = calls.filter((c) => c.method === "eth_getLogs" && POOL_LOGS.has((c.params?.[0] as { address: string } | undefined)?.address.toLowerCase() ?? "")).length;
-  if (poolLogs && !usualLogs.take(who, poolLogs) && !scans.take("all", poolLogs)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(scans.wait) });
-  for (const [limit, key, n] of [[perVisitor, who, each], [everybody, "all", weight]] as const) if (!limit.take(key, n)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(limit.wait) });
+  for (const [limit, key] of [[perVisitor, who], [everybody, "all"]] as const) if (!limit.take(key, weight)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(limit.wait) });
   if (wrong) return answer({ code: -32602, message: "These parameters do not pass here" });
 
   const mine = open.get(who) ?? 0;
