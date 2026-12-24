@@ -49,6 +49,8 @@ export const LEFT_IN = 10n ** 18n;
 export const mostOut = (ready: readonly { shares: bigint }[]): bigint => ready.reduce((most, n) => (n.shares - LEFT_IN > most ? n.shares - LEFT_IN : most), 0n);
 /** What the relayer takes for a refill with BNB, in pool shares, as of December 2026. It moves by a few hundredths of a cent. */
 export const FEE_SHARES = 47n * 10n ** 15n;
+/** The most that one payment home can bring, in whole USDT. Its fee is paid out of the same note. */
+export const mostHome = (ready: readonly { shares: bigint }[], rate: bigint): number => Math.max(0, Number(((mostOut(ready) - FEE_SHARES) * rate) / 10n ** 36n));
 /** Where the browser keeps the refill wallet. */
 export const STORAGE_KEY = "hornbill:refill-wallet";
 

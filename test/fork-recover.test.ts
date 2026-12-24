@@ -13,6 +13,8 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Places, recover } from "../scripts/recover.ts";
 import { USDC } from "../src/core/config.ts";
 import type { Keeper } from "../src/core/keeper.ts";
+import { accountKeyOf } from "../src/core/seal.ts";
+import { accountOf } from "../src/core/words.ts";
 import { world } from "./support/world.ts";
 
 /** What the person saw, past the test runner that hides it. */
@@ -60,9 +62,10 @@ async function sit(places: Places, answers: string[]) {
   const shown = screen.join("\n");
   note(`${shown}\n(${((Date.now() - t0) / 1000).toFixed(0)} seconds)\n`);
   expect(left, shown).toEqual([]);
-  // The words show nowhere, and the page's server and the relayer hear nothing.
+  // The words show nowhere, and the page's server hears nothing. The relayer is asked only by whoever wants it.
   expect(shown).not.toContain(answers[0]!.split(" ").slice(0, 2).join(" "));
-  expect([w.fork.heard.ours, w.fork.heard.relayer]).toEqual([[], []]);
+  expect(w.fork.heard.ours).toEqual([]);
+  if (!places.relayer) expect(w.fork.heard.relayer).toEqual([]);
   return shown;
 }
 
@@ -102,9 +105,10 @@ it("gets everything out with free nodes while the relayer and the page are gone"
   const before = await usdt(big.address);
 
   const free = { nodes: [lists.url, others.url], index: fork.services.asp };
-  const shown = await sit(free, [words, "2", "1", "no", "1", "yes", "2", "0x1234", "2", USDC, "yes", "2", big.address, "", "2", big.address.toLowerCase(), "yes"]);
-  // The deposit that waits for approval is there, the old one is not, and nothing happens without a yes.
-  expect(shown.match(/In the pool: .*/g)).toEqual([...Array(3).fill("In the pool: 49.99 USDT"), ...Array(5).fill("In the pool: 0 USDT")]);
+  const shown = await sit(free, [words, "3", "1", "2", "no", "2", "yes", "3", "0x1234", "3", USDC, "yes", "3", big.address, "", "3", big.address.toLowerCase(), "yes"]);
+  // The deposit that waits for approval is there, the old one is not. Nothing happens without a yes, or by a number that is not on the list.
+  expect(shown.match(/In the pool: .*/g)).toEqual([...Array(4).fill("In the pool: 49.99 USDT"), ...Array(5).fill("In the pool: 0 USDT")]);
+  expect(shown).toContain("0xbow is still checking some of it");
   expect(shown).toContain("No refill was paid from this money");
   expect(shown).toContain("This is not an address");
   expect(shown.match(/There is a contract at this address.*\n\n.*\nIn the wallet: .* USDT/)?.[0]).toContain(": 50 USDT");
@@ -121,13 +125,13 @@ it("says what a public exit shows after a refill, goes on where it was interrupt
   const free = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.services.asp };
   // Enough BNB to leave the pool, too little for the last step.
   await w.client.setBalance({ address, value: parseEther("0.00004") });
-  const first = await sit(free, [words, "1", "yes", ""]);
+  const first = await sit(free, [words, "2", "yes", ""]);
   expect(first).toContain("In the pool: 29.9");
   expect(first).toContain("follow it from your small wallet back to your big wallet");
   expect(first).toContain("One step is left: turn it into USDT. The refill wallet has too little BNB for the network fee. Send a little more to it from your big wallet, never from a small one.");
   await w.client.setBalance({ address, value: parseEther("0.001") });
   const heard = Object.values(w.fork.heard).flat();
-  const then = await sit(free, [words, "1", "2", big.address, "yes"]);
+  const then = await sit(free, [words, "2", "3", big.address, "yes"]);
   expect(then).toMatch(/In the wallet: 0 USDT, 0.001 BNB, 29\.\d+ ppUSDT .*\nIn the pool: 0 USDT/);
   expect(await home()).toBeCloseTo(29.95, 1);
   await empty(address);
@@ -136,13 +140,28 @@ it("says what a public exit shows after a refill, goes on where it was interrupt
   expect(told(address)).toBeGreaterThan(0);
 }, 280_000);
 
+it("pays out in private when only the page is gone, and shows the key for 0xbow's own app", async () => {
+  const { words, address, small } = await refilled();
+  const to = w.someone().address;
+  const places = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.services.asp, relayer: w.fork.services.relayer };
+  const shown = await sit(places, [words, "4", "no", "4", "yes", "1", to, "99", "1", to, "15", "no", "1", to, "15", "yes", ""]);
+  expect(shown.split(accountKeyOf(accountOf(words)))).toHaveLength(2);
+  expect(shown).toContain("At most 28");
+  expect(Number(formatEther(await w.usdt(to)))).toBeCloseTo(15, 2);
+  expect(shown.match(/In the pool: .*/g)!.at(-1)).toMatch(/ 14\.[89]\d USDT$/);
+  // It hears who gets the money, and never whose it was.
+  const told = (a: Address) => w.fork.heard.relayer.filter((q) => q.includes(bare(a))).length;
+  expect([told(address), told(small)]).toEqual([0, 0]);
+  expect(told(to)).toBeGreaterThan(0);
+}, 280_000);
+
 it("needs nothing but the chain when the index is down too", async () => {
   const { words, address, big, small, home } = await refilled();
   const free = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.services.asp };
   w.fork.down = "both";
   try {
     await w.pay(big, address, "5");
-    const unread = await sit(free, [words, "2", big.address, "yes"]);
+    const unread = await sit(free, [words, "3", big.address, "yes"]);
     expect(unread).toContain("In the pool: could not be read. The pool's public index did not answer.");
     // What lies loose can go. The BNB stays, because getting money out of the pool may need it.
     expect(unread).toContain(`The USDT in the refill wallet goes to\n${big.address}\n`);
@@ -158,7 +177,7 @@ it("needs nothing but the chain when the index is down too", async () => {
       if (now !== second) [second, asked] = [now, 0];
       return BigInt(q.toBlock) - BigInt(q.fromBlock) >= 50_000n || ++asked > 40 ? [200, -32005] : null;
     });
-    const shown = await sit({ ...free, own: own.url }, [words, "1", "yes", "2", big.address, "yes"]);
+    const shown = await sit({ ...free, own: own.url }, [words, "2", "yes", "3", big.address, "yes"]);
     expect(hiccups).toBeLessThan(0);
     expect(shown).toContain("100% read.");
     expect(shown.match(/In the pool: .*/g)).toEqual([expect.stringMatching(/ 29\.9\d USDT$/), "In the pool: 0 USDT", "In the pool: 0 USDT"]);

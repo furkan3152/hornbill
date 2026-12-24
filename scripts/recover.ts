@@ -1,21 +1,24 @@
 /**
  * The way to the money for the day when Hornbill's page is gone: npm run recover.
- * It asks for the 12 words on the terminal, keeps them nowhere, and does two
- * things: it takes everything out of the pool in public, and it sends away what
- * the refill wallet holds. Hornbill's server and the pool's relayer are never
- * asked, and nobody hears the address of a small wallet. See docs/recovery.md.
+ * It asks for the 12 words on the terminal, keeps them nowhere, and offers four
+ * things: money out of the pool in private, everything out of it in public, away
+ * with what the refill wallet holds, and the key that opens the account in 0xbow's
+ * own app. Hornbill's server is never asked, the pool's relayer only for a payment
+ * in private, and nobody hears the address of a small wallet. See docs/recovery.md.
  */
 import { access, readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { type Hex, type Log, type PublicClient, formatEther, getAddress, isAddress, parseAbi, parseEventLogs } from "viem";
+import { type Address, type Hex, type Log, type PublicClient, formatEther, getAddress, isAddress, parseAbi, parseEventLogs } from "viem";
 import { english } from "viem/accounts";
 import { poolAbi } from "../src/core/abi.ts";
-import { ASP_URL, POOL, PUBLIC_NODES } from "../src/core/config.ts";
+import { ASP_URL, POOL, PUBLIC_NODES, RELAYER_URL, mostHome } from "../src/core/config.ts";
 import { readHistory } from "../src/core/history.ts";
 import { type Keeper, createKeeper } from "../src/core/keeper.ts";
 import { corrected, insides, openPool } from "../src/core/pool.ts";
+import { accountKeyOf } from "../src/core/seal.ts";
 import { connect } from "../src/core/tools.ts";
+import { accountOf } from "../src/core/words.ts";
 import { readable } from "../src/readable.ts";
 import type { Kept } from "../src/store.ts";
 
@@ -25,6 +28,8 @@ export interface Places {
   /** Without `own` the first one is asked for lists, and only the others about the refill wallet. */
   nodes: readonly string[];
   index: string;
+  /** Hands over payments in private. Without it there are none. */
+  relayer?: string;
 }
 export interface Talk {
   /** `hidden`: what is typed must not show. */
@@ -36,16 +41,18 @@ const circuit = (name: string, file: string) => new URL(`../public/circuits/${na
 const bytes = async (name: string, file: string) => new Uint8Array(await readFile(circuit(name, file)));
 const circuits = { getWasm: (n: string) => bytes(n, "wasm"), getProvingKey: (n: string) => bytes(n, "zkey"), getVerificationKey: (n: string) => bytes(n, "vkey.json") };
 
-/** Nobody answers here, and nothing leaves this computer. Taking money out needs no relayer. */
+/** Nobody answers here, and nothing leaves this computer. Taking money out in public needs no relayer. */
 const NOBODY = "http://127.0.0.1:9";
 const spentAbi = parseAbi(["function spentNullifiers(uint256) view returns (uint256)"]);
 
 /** A keeper that forgets everything with the program, looks only when it is told to, and never asks who was paid. */
-function keeper({ own, nodes, index }: Places, say: Talk["say"]) {
+function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"]) {
   let kept: Kept | null = null;
+  /** While a payment in private is made. It is the only time that the relayer is asked, and that the chain is asked about a payment. */
+  let paying = false;
   // Who was paid and who paid in is nobody's business, so nobody is asked about it.
   const never = async () => Promise.reject(new Error("Nobody is asked about payments here."));
-  const services = { asp: index, relayer: NOBODY };
+  const services = { asp: index, get relayer() { return paying ? relayer : NOBODY; } };
   const tools = connect({
     ours: own ?? nodes[0]!,
     nodes: own ? [...nodes, own] : nodes.slice(1),
@@ -71,7 +78,7 @@ function keeper({ own, nodes, index }: Places, say: Talk["say"]) {
   let history: Promise<PublicClient | void> | null = null;
   const k = createKeeper({
     ...tools,
-    client: { ...tools.client, getLogs: never, getTransactionReceipt: never } as PublicClient,
+    client: { ...tools.client, getLogs: never, getTransactionReceipt: (q: { hash: Hex }) => (paying ? tools.client.getTransactionReceipt(q) : never()) } as PublicClient,
     async open(account) {
       if (own && !history) {
         say("Reading the pool's whole history from BNB Chain. This can take several minutes.");
@@ -85,7 +92,7 @@ function keeper({ own, nodes, index }: Places, say: Talk["say"]) {
         const fromBlock = q.fromBlock === q.toBlock ? q.fromBlock - 1n : q.fromBlock;
         return (await client.getLogs({ ...q, fromBlock } as never)).filter((l) => l.blockNumber! >= q.fromBlock);
       };
-      const pool = await openPool({ account, client: { ...client, getLogs } as unknown as PublicClient, ways, send: tools.send(account), circuits, services, exitOnly: !!read });
+      const pool = await openPool({ account, client: { ...client, getLogs } as unknown as PublicClient, ways, send: tools.send(account), circuits, services, exitOnly: !!read && !paying });
       // An exit of a moment ago is not in the index yet, and the SDK waits until the chain can no longer take it back.
       // So the lists that passed here count too, and again the pool itself confirms it.
       corrected(pool.session, {
@@ -98,7 +105,14 @@ function keeper({ own, nodes, index }: Places, say: Talk["say"]) {
     },
   });
   k.stop();
-  return { k, ways };
+  return {
+    k,
+    ways,
+    async pay(to: string, usdt: number) {
+      paying = true;
+      return k.home(to, usdt, true).finally(() => (paying = false));
+    },
+  };
 }
 
 /** On one line or on twelve. A wrong word is named by its place, so that the words show nowhere. */
@@ -113,14 +127,15 @@ async function askWords(k: Keeper, { ask, say }: Talk) {
   }
 }
 
-const DOING: Record<string, string> = { proof: "Making the proof on this computer.", leave: "Taking the money out of the pool.", allow: "Allowing the pool's contract to take the shares.", redeem: "Turning the shares into USDT." };
+const PROVING = "Making the proof on this computer.";
+const DOING: Record<string, string> = { proof: PROVING, leave: "Taking the money out of the pool.", allow: "Allowing the pool's contract to take the shares.", redeem: "Turning the shares into USDT.", quote: "Asking the relayer for its terms.", prove: PROVING, send: "Handing the payment to the relayer.", wait: "Waiting for BNB Chain." };
 /** Less than this is what a deposit and the last fee leave behind. */
 const [CENT, DUST] = [10n ** 16n, 2n * 10n ** 13n];
 const cut = (x: bigint, digits: number) => formatEther(x - (x % 10n ** BigInt(18 - digits)));
 
 /** The whole conversation. Ends when the person has nothing more to do here. */
 export async function recover({ ask, say }: Talk, places: Places): Promise<void> {
-  const { k, ways } = keeper(places, say);
+  const { k, ways, pay } = keeper(places, say);
   let last: string | undefined;
   k.watch(() => {
     const step = k.view().job?.step;
@@ -129,6 +144,30 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
   });
   const yes = async () => (await ask('Type "yes" to go on: ')).trim().toLowerCase() === "yes";
   const trouble = () => `${k.view().trouble}${/not confirmed/.test(k.view().trouble!) ? ` It is the newest one on https://bscscan.com/address/${k.view().address}` : ""}`;
+
+  /** Null, and says why, when it is not one. */
+  async function askAddress(): Promise<Address | null> {
+    const to = (await ask("Address: ")).trim();
+    if (isAddress(to)) return getAddress(to);
+    say("This is not an address. Copy it again from your wallet app.");
+    return null;
+  }
+
+  async function payHome(most: number) {
+    say("\nThe pool pays it out like a refill, so the chain does not say whose money it was. 0xbow's relayer hears the address, the amount and your IP address. A new address is best. Not a small wallet: the nodes that this script asks would hear that it belongs to this refill wallet.");
+    const to = await askAddress();
+    if (!to) return;
+    const usdt = Number(await ask("How much, in whole USDT: "));
+    if (!Number.isInteger(usdt) || usdt < 1 || usdt > most) return say(`At most ${most} at once, and at least 1. About 1 USDT stays behind: a payment that empties a deposit shows whose it was.`);
+    say(`\n${usdt} USDT go out of the pool to\n${to}\nNobody can take that back. Compare the address with the one in your wallet app.`);
+    if (!(await yes())) return;
+    say((await pay(to, usdt)) ? "Done." : trouble());
+  }
+
+  async function showKey() {
+    say("\n0xbow's app calls it an account key. With it that app opens this account, shows its payments and pays out in private. So whoever has the key can take what is in the pool. We have not tried it there with real money yet.");
+    if (await yes()) say(`\n${accountKeyOf(accountOf(k.words()!))}`);
+  }
 
   async function takeOut(notes: Hex[]) {
     if (notes.length) {
@@ -143,9 +182,9 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
   /** `empty`: whether the pool is. As long as it may hold money, the BNB stays here to get it out. */
   async function sendAway(had: bigint, empty: boolean) {
     say("\nNot to a small wallet: everyone would see that it belongs to this refill wallet.");
-    const to = (await ask("Address: ")).trim();
-    if (!isAddress(to)) return say("This is not an address. Copy it again from your wallet app.");
-    say(`\n${empty ? "Everything" : "The USDT"} in the refill wallet goes to\n${getAddress(to)}\nEveryone can see that, and nobody can take it back. Compare the address with the one in your wallet app, and be sure that it is no small wallet.`);
+    const to = await askAddress();
+    if (!to) return;
+    say(`\n${empty ? "Everything" : "The USDT"} in the refill wallet goes to\n${to}\nEveryone can see that, and nobody can take it back. Compare the address with the one in your wallet app, and be sure that it is no small wallet.`);
     if (!(await yes())) return;
     // Nobody was asked whom the pool has paid, so only the person can know.
     const all = await k.back(to, true);
@@ -173,12 +212,18 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     const out = pool && inside + loose.shares > 0n;
     const here = loose.usdt + loose.shares > CENT || (empty && loose.bnb > DUST);
     if (!out && !here) return pool ? say("\nThere is nothing more to do here. If money is missing, see docs/recovery.md.") : undefined;
+    const most = pool && places.relayer ? mostHome(pool.ready, rate!) : 0;
+    if (pool?.waiting.length) say("0xbow is still checking some of it. Until then that part can leave the pool only in public.");
     say("");
-    if (out) say(inside ? "1  Take everything out of the pool into the refill wallet, for everyone to see" : "1  Turn the shares into USDT");
-    if (here) say(`2  Send ${empty ? "everything" : "the USDT"} in the refill wallet to another address`);
+    if (most) say("1  Take money out of the pool in private, to an address you type");
+    if (out) say(inside ? "2  Take everything out of the pool into the refill wallet, for everyone to see" : "2  Turn the shares into USDT");
+    if (here) say(`3  Send ${empty ? "everything" : "the USDT"} in the refill wallet to another address, for everyone to see`);
+    if (!empty) say("4  Show the key that opens this account in 0xbow's own app");
     const pick = (await ask("Type the number, or only Enter to stop: ")).trim();
-    if (pick === "1" && out) await takeOut(notes.map((n) => n.commitment));
-    else if (pick === "2" && here) await sendAway(loose.usdt + loose.shares, empty);
+    if (pick === "1" && most) await payHome(most);
+    else if (pick === "2" && out) await takeOut(notes.map((n) => n.commitment));
+    else if (pick === "3" && here) await sendAway(loose.usdt + loose.shares, empty);
+    else if (pick === "4" && !empty) await showKey();
     else if (!pick) return;
     else await k.look();
   }
@@ -220,6 +265,6 @@ if (process.argv[1]?.endsWith("recover.ts")) {
   if (process.argv.length > 2) stop("Type nothing behind the command. Your computer keeps a list of past commands, and the words must not stand there. The script asks for them.");
   if (!process.stdin.isTTY) stop("Start this in a terminal window: it takes the words from the keyboard only.");
   await access(circuit("ragequit", "zkey")).catch(() => stop("The files for the proof are missing. Get them first: npm run circuits"));
-  await recover(terminal(), { own: process.env.BSC_RPC_URL || undefined, nodes: PUBLIC_NODES, index: ASP_URL }).catch((e) => stop(readable(e)));
+  await recover(terminal(), { own: process.env.BSC_RPC_URL || undefined, nodes: PUBLIC_NODES, index: ASP_URL, relayer: RELAYER_URL }).catch((e) => stop(readable(e)));
   process.exit(0);
 }

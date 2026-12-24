@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useState } from "react";
-import { FEE_SHARES, mostOut } from "../core/config.ts";
+import { mostHome } from "../core/config.ts";
 import { PLAY } from "../core/practice.ts";
 import { type Place, inside } from "./Journey.tsx";
 import { CENT, SAYS, Sheet, Tabs, amount, cents, outside, same } from "./bits.tsx";
@@ -19,8 +19,8 @@ export function Out({ keeper, v, play, onClose, onForgot }: Place & { onClose: (
   const refusedOnly = refused.length > 0 && ready.length + waiting.length === 0;
   const [way, setWay] = useState<Way>(refused.length ? "public" : none || lies > ONE ? "back" : unread ? "public" : "private");
   const [to, setTo] = useState(play ? PLAY.big : "");
-  const most = Number((((mostOut(ready) - FEE_SHARES) * (v.rate ?? 0n)) / ONE) / ONE);
-  const [sum, setSum] = useState(String(Math.max(0, most)));
+  const most = mostHome(ready, v.rate ?? 0n);
+  const [sum, setSum] = useState(String(most));
   const [read, setRead] = useState(false);
   const [sure, setSure] = useState(false);
   const [words, setWords] = useState(false);
