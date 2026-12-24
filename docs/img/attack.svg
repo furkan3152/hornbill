@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 444" width="720" height="444" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#666">
+<title id="t">How often is an attacker’s first suspect the right wallet?</title>
+<desc id="d">One refill of 20 USDT. After 1 hour: 97% by the clock, 72% by the size. 1 day: 60% by the clock, 72% by the size. 3 days: 27% by the clock, 72% by the size. 5 days: 10% by the clock, 72% by the size. 7 days: 0% by the clock, 72% by the size. 14 days: 0% by the clock, 68% by the size.</desc>
+<rect width="720" height="444" rx="8" fill="#fff"/>
+<text x="24" y="38" font-size="20" font-weight="600" fill="#191919">How often is an attacker’s first suspect the right wallet?</text>
+<text x="24" y="62">One refill of 20 USDT</text>
+<g stroke="#e7e7e7"><path d="M70 276.5H506"/><path d="M70 219H506"/><path d="M70 161.5H506"/><path d="M70 104H506"/></g>
+<path d="M70 334H506" stroke="#c2c2c2"/>
+<g text-anchor="end"><text x="58" y="339">0%</text><text x="58" y="281.5">25%</text><text x="58" y="224">50%</text><text x="58" y="166.5">75%</text><text x="58" y="109">100%</text></g>
+<g text-anchor="middle"><text x="71.3" y="357">1 h</text><text x="101.1" y="357">1</text><text x="163.4" y="357">3</text><text x="225.7" y="357">5</text><text x="288" y="357">7</text><text x="506" y="357">14</text></g>
+<text x="288" y="379" text-anchor="middle">days between deposit and refill</text>
+<g fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M71.3 168.4 L101.1 168.4 L163.4 168.4 L225.7 168.4 L288 168.4 L506 177.6" stroke="#f47230"/><path d="M71.3 110.9 L101.1 196 L163.4 271.9 L225.7 311 L288 334 L506 334" stroke="#257de0"/></g>
+<circle cx="71.3" cy="168.4" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="101.1" cy="168.4" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="163.4" cy="168.4" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="225.7" cy="168.4" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="288" cy="168.4" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="506" cy="177.6" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="71.3" cy="110.9" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="101.1" cy="196" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="163.4" cy="271.9" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="225.7" cy="311" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="288" cy="334" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="506" cy="334" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<g fill="#191919"><text x="83.3" y="118.9">97%</text><text x="229.7" y="299">10%</text></g>
+<g><text x="522" y="178.6" fill="#191919"><tspan font-weight="600">68%</tspan> by the size</text><text x="522" y="197.6">smallest deposits first</text></g>
+<g><text x="522" y="320" fill="#191919"><tspan font-weight="600">0%</tspan> by the clock</text><text x="522" y="339">newest deposits first</text></g>
+<text x="24" y="406">Simulated: 60 made-up people among the real ones in the pool’s record of 23 December 2026.</text>
+<text x="24" y="426">From amounts and times alone. One standard error is up to 12 points.</text>
+</svg>
