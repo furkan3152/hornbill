@@ -1,8 +1,8 @@
-# Getting your money without Hornbill
+# Getting your money without Overcoat
 
 [Back to the README](../README.md)
 
-Hornbill's page can disappear. Your money is not there. It is in your refill wallet and in Privacy Pools, 0xbow's shared pool on BNB Chain. To get it you need your 12 words, and a little BNB in the refill wallet for fees.
+Overcoat's page can disappear. Your money is not there. It is in your refill wallet and in Privacy Pools, 0xbow's shared pool on BNB Chain. To get it you need your 12 words, and a little BNB in the refill wallet for fees.
 
 Nobody has done this with real money yet. On 24 December 2026 we ran the script from part 3 on a [local copy of BNB Chain](../test/fork-recover.test.ts).
 
@@ -19,15 +19,17 @@ Any wallet app that takes 12 words can open the refill wallet.
 
 ## 2. What is in the pool: 0xbow's own app
 
-[0xbow's app](https://privacypools.com) opens the account with an [account key](https://docs.privacypools.com/using/account-key-sessions). You find yours in Hornbill under "Take it home", "12 words", and the script in part 3 shows it too. Whoever has it can take what is in the pool, so treat it like the 12 words.
+[0xbow's app](https://privacypools.com) opens the account with an [account key](https://docs.privacypools.com/using/account-key-sessions). The script in part 3 shows yours. Whoever has it can take what is in the pool, so treat it like the 12 words.
 
-1. Open the app and choose to sign in with an account key. Do not connect the refill wallet: the app would make other keys from its signature and say that the account is registered with a different unlock. ([Why Hornbill's keys come from the words](seal.md).)
+1. Open the app and choose to sign in with an account key. Do not connect the refill wallet: the app would make other keys from its signature and say that the account is registered with a different unlock. ([Why the keys come from the words](seal.md).)
 2. Choose Withdraw. The pool pays any address you like in USDT, and it does not show whose money that was. It needs a deposit that 0xbow has approved, and 0xbow's relayer, the service that sends the payment.
 3. Leave a little more than 1 USDT behind, because [an amount that empties a deposit](https://docs.privacypools.com/using/withdrawing-everything) shows whose it was.
 
-If the app asks you to finish the setup or to publish a viewing key, leave it. That would break the [seal](seal.md).
+The app will say "Can spend, can't receive privately yet" and ask you to connect the owner wallet to finish the setup. Leave that. The keystore lists a second key on purpose, and publishing the real one would break the [seal](seal.md). Money that somebody else paid you in private does not show there. The script finds it.
 
-We took all this from 0xbow's documents and the app's public code. **Nobody has tried it with a key of Hornbill's yet.**
+A debug log that the app saves can contain your keys. Send it to nobody.
+
+We took all this from 0xbow's documents and the app's public code. **Nobody has tried it with a key of ours yet.**
 
 ## 3. What is in the pool: our script
 
@@ -43,16 +45,16 @@ npm run recover
 
 | | Works without | What everyone sees |
 | --- | --- | --- |
-| **1. Take money out in private**, to an address you type | Hornbill | That the pool paid this address this much. Not whose money it was |
-| **2. Take everything out in public**, into the refill wallet | Hornbill, 0xbow's relayer and its approval | That the refill wallet took this money out. After a refill also that it paid your small wallet |
-| **3. Send what is in the refill wallet** to an address you type | Hornbill, 0xbow | Both addresses, how much and when, as in part 1 |
-| **4. Show the account key** for 0xbow's app | Hornbill | Nothing |
+| **1. Take money out in private**, to an address you type | Overcoat | That the pool paid this address this much. Not whose money it was |
+| **2. Take everything out in public**, into the refill wallet | Overcoat, 0xbow's relayer and its approval | That the refill wallet took this money out. After a refill also that it paid your small wallet |
+| **3. Send what is in the refill wallet** to an address you type | Overcoat, 0xbow | Both addresses, how much and when, as in part 1 |
+| **4. Show the account key** for 0xbow's app | Overcoat | Nothing |
 
 Take the first one while it works. The second one cannot be undone: after a refill it ties your small wallet to your big one for good.
 
 It asks again before money leaves the pool or the wallet. Taking out one deposit in public took less than 0.00005 BNB on our copy (24 December 2026). If BNB is missing, send it from your big wallet, never from a small one.
 
-The script never asks Hornbill's server, and the relayer only for a payment in private. It reads free public nodes, access points to BNB Chain, and 0xbow's public index, a list of what happened in the pool.
+The script never asks Overcoat's server, and the relayer only for a payment in private. It reads free public nodes, access points to BNB Chain, and 0xbow's public index, a list of what happened in the pool.
 
 ### If the script cannot read the pool, or shows less than should be there
 
@@ -68,6 +70,6 @@ NodeReal's [free plan](https://nodereal.io/pricing) should do. Its pages promise
 
 Lost words. Neither we nor 0xbow have them. As long as the page works, the browser that you used shows them under "Take it home", "12 words".
 
-Money that somebody sends to the refill wallet *inside* the pool, with a private transfer in 0xbow's app for example. It is sealed to a key that no app looks with. So give the refill wallet's address to nobody, and fill it only by an ordinary payment from your big wallet.
+Everything else comes back with them. That includes money that somebody sent to the refill wallet *inside* the pool: our page and our script find it with the second key. But whoever pays you there knows whose deposit it was, and if you take that money out in public, everybody does. So give the refill wallet's address to nobody.
 
 Whoever has the 12 words has the money. Nobody who wants to help you needs them.
