@@ -41,7 +41,7 @@ const sum = (l: readonly number[]) => l.reduce((a, b) => a + b, 0);
 const mean = (l: readonly number[]) => sum(l) / l.length;
 const itsMe = (t: Trace) => t.who.includes(ME);
 
-/** Somebody who never put in less or more than Hornbill allows, as far as anybody can tell at that moment. */
+/** Somebody who never put in less or more than the app allows, as far as anybody can tell at that moment. */
 const like = (d: Deal, time: number) => (t: Trace) => d.into[d.people.indexOf(t.who)]!.every((x) => x.time > time || (x.amount > LEAST_IN / RATE - 0.01 && x.amount < MOST_IN / RATE + 0.01));
 /** Whom the app had told by then that it is enough. Anybody can work that out today. */
 function toldToGo(then: Deal, paid: readonly Paid[]) {
@@ -93,7 +93,7 @@ function alikes(n: number, time: number, days: number, roll: () => number): Pick
   return { deposits, spends };
 }
 
-type List = "clock" | "size" | "both" | "rules" | "waited";
+type List = "clock" | "size" | "both" | "rules" | "waited" | "opened";
 /** One refill of a made-up person, and where that person stands on each of the attacker's lists, from 1. */
 export interface Case extends Plan, Record<List, number> {
   /** Which five days of the month it falls into. */
@@ -137,6 +137,8 @@ export async function attack(record: PublicRecord, plan: Plan): Promise<Case[]> 
       rules: at((t) => (ours(t) ? both(t) * (t.who.some((w) => go.has(w)) ? 1 : 1e-6) : 0)),
       // For somebody who knows our limits and that everybody waits about so many days.
       waited: at((t) => (ours(t) ? bySize(t) * (Math.abs(t.wait / DAY / days - 1) < 0.26 ? 1 : 1e-6) : 0)),
+      // For somebody who can open every account but the sealed ones one day, and crosses them out.
+      opened: place(rank(l, (t) => (t.who.every((w) => w.startsWith(ME)) ? both(t) : 0), roller(person, 6)), ME),
       alike: sum(l.filter((t) => ours(t) && !itsMe(t)).map((t) => t.could)),
     }];
   });
@@ -206,7 +208,7 @@ async function report(record: PublicRecord) {
   const within = (s: number) => known.filter((m) => Math.max(...m.spends.map((x) => x.time)) - Math.max(...m.deposits.map((x) => x.time)) <= s).length;
   console.log(`The pool's public record of USDT, up to ${new Date(end * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC
 
-What it gives away, without any Hornbill user
+What it gives away, without any user of ours
   ${record.deposits.length} deposits by ${new Set(record.deposits.map((d) => d.from)).size} wallets in ${Math.round((Math.max(...times) - Math.min(...times)) / DAY)} days, ${record.spends.length} payments out, ${Math.round(Number(until(record, end).held) / 1e18)} shares inside
   ${known.length} times payments emptied deposits exactly, so everyone sees whose they were (${sum(known.map((m) => m.deposits.length))} deposits, ${sum(known.map((m) => m.spends.length))} payments)
   ${within(HOUR)} of them within an hour, ${within(6 * HOUR)} within 6 hours, ${within(DAY)} within a day, ${within(3 * DAY)} within 3 days, ${within(7 * DAY)} within a week`);
@@ -251,9 +253,9 @@ ${PEOPLE} made-up people refill in the last 30 days, each at another moment.`);
   table("20 USDT a week, 30 people with 250 to 1000 USDT in, the first refill about a week after the deposit", ["refills", "by the clock", "by the amount", "by both", "later", "likely", "at most"],
     [1, 2, 3, 4].map((n) => several.filter((r) => r.refills === n)).map((l, i) => [`${i + 1}`, right(l, "clock"), right(l, "size"), right(l, "both"), ...(["after", "likely", "most"] as const).map((k) => mean(l.map((r) => r.others[k])).toFixed(1))]));
   const crowded = [0, ...MORE].map((more) => cases.filter((c) => (c.more ?? 0) === more && c.usdt === 20 && c.putIn === 500 && c.days === 7));
-  table("A simulation: 20 USDT out of 500 USDT after about a week, if more people had used the app like ours in the month before", ["more people", "by the amount", "by both", "knows our limits and how long they wait", `the app shows ${FAR} or more`, "others within our limits"],
-    crowded.map((l, i) => [`${[0, ...MORE][i]}`, right(l, "size"), right(l, "both"), right(l, "waited"), percent(often(l, go)), mean(l.map((c) => c.alike)).toFixed(1)]));
-  console.log(`  one standard error is up to ${chance(crowded, "size")} by the amount, ${chance(crowded, "both")} by both and ${chance(crowded, "waited")} for somebody who knows how long they wait`);
+  table("A simulation: 20 USDT out of 500 USDT after about a week, if more people had used the app like ours in the month before", ["more people", "by the amount", "by both", "knows our limits and how long they wait", "has opened all other accounts", `the app shows ${FAR} or more`, "others within our limits"],
+    crowded.map((l, i) => [`${[0, ...MORE][i]}`, right(l, "size"), right(l, "both"), right(l, "waited"), right(l, "opened"), percent(often(l, go)), mean(l.map((c) => c.alike)).toFixed(1)]));
+  console.log(`  one standard error is up to ${chance(crowded, "size")} by the amount, ${chance(crowded, "both")} by both, ${chance(crowded, "waited")} for somebody who knows how long they wait and ${chance(crowded, "opened")} for somebody who has opened all other accounts`);
   console.log(`\nTaking out everything instead: everyone sees who it was in ${percent(often(all, (c) => c.named))} of the cases, however long they waited.`);
 }
 

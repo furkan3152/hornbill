@@ -61,6 +61,10 @@ it("finds people like ours among the likely ones when more of them use the app",
   expect(places(then, "size")).toBeGreaterThan(places(now, "size"));
   // Whoever knows how long they all wait has fewer of them to choose from.
   expect(places(then, "waited")).toBeLessThan(places(then, "size"));
+  // Whoever can open everybody else's account one day crosses them out. Alone, ours is found at once.
+  expect(now.map((c) => c.opened)).toEqual([1, 1, 1]);
+  then.forEach((c) => expect(c.opened).toBeLessThanOrEqual(26));
+  expect(then.reduce((a, c) => a + c.opened, 0)).toBeGreaterThan(3);
 });
 
 it("gives the same numbers for the same record", async () => {
