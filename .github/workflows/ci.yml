@@ -14,10 +14,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm run test:contracts
       - run: npm test
       - run: npm run build
-  # Live routes and quotes, so it runs on demand: the T-bill token trades around US market hours.
+  # Asks the live index, relayer and free public nodes, so it runs on demand.
   fork:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -27,7 +26,6 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run circuits
-      - run: npm run compile
       - run: npm run test:fork
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser

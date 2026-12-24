@@ -1,18 +1,17 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { type Abi, type Address, type Hex, createTestClient, http, publicActions, walletActions } from "viem";
+import { type Hex, createTestClient, http, publicActions, walletActions } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { bsc } from "viem/chains";
 
 /** Anvil's first default account. A public test key, never funded. */
-export const deployer = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+const anyone = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 
 export async function startAnvil(port: number, extra: string[] = []) {
   const proc: ChildProcess = spawn(process.execPath, ["node_modules/@foundry-rs/anvil/bin.mjs", "--port", String(port), "--chain-id", "56", "--silent", ...extra], { stdio: ["ignore", "ignore", "pipe"] });
   let last = "";
   proc.stderr!.on("data", (d) => (last = (last + d).slice(0, 1500)));
   proc.on("exit", (code, signal) => signal !== "SIGTERM" && console.error(`anvil stopped by itself (${code ?? signal}): ${last}`));
-  const client = createTestClient({ mode: "anvil", chain: bsc, transport: http(`http://127.0.0.1:${port}`, { timeout: 60_000 }), account: deployer })
+  const client = createTestClient({ mode: "anvil", chain: bsc, transport: http(`http://127.0.0.1:${port}`, { timeout: 60_000 }), account: anyone })
     .extend(publicActions)
     .extend(walletActions);
   for (let i = 0; ; i++) {
@@ -41,12 +40,3 @@ export async function mined(client: Client, hash: Hex) {
   }
   throw new Error(`${hash} was not mined in 30 seconds`);
 }
-
-export async function deployTestContract(client: Client, file: string, name: string, args: unknown[] = []): Promise<Address> {
-  const artifact = JSON.parse(readFileSync(`contracts/out/${file}.sol/${name}.json`, "utf8")) as { abi: Abi; bytecode: { object: Hex } };
-  const hash = await client.deployContract({ abi: artifact.abi, bytecode: artifact.bytecode.object, args });
-  const receipt = await mined(client, hash);
-  if (!receipt.contractAddress) throw new Error(`${name} not deployed`);
-  return receipt.contractAddress;
-}
-export const deployFactory = (client: Client) => deployTestContract(client, "NestFactory", "NestFactory");

@@ -1,0 +1,124 @@
+/** The practice run: the same commands with play money, on the pool's real crowd, and not a word to anybody. */
+import { validateMnemonic } from "@scure/bip39";
+import { formatEther, parseEther } from "viem";
+import { english } from "viem/accounts";
+import { beforeEach, expect, it, vi } from "vitest";
+import { PP_USDT } from "../src/core/config.ts";
+import { counts, deal } from "../src/core/crowd.ts";
+import { PLAY, type Practice, createPractice } from "../src/core/practice.ts";
+import { parsePublicRecord } from "../src/core/record.ts";
+import snapshot from "./fixtures/record.json";
+
+const record = parsePublicRecord(snapshot);
+const e = (n: number) => parseEther(String(n));
+const usdt = (wei: bigint) => Math.round(Number(formatEther(wei)) * 100) / 100;
+const NOW = Date.parse("2026-12-23T22:10:00Z") / 1000;
+const DAY = 86_400;
+
+let p: Practice;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW * 1000 });
+  p = createPractice({ record, wait: async () => {} });
+  return () => (p.stop(), vi.useRealTimers());
+});
+/** Up to the money lying in the pool, approved. */
+async function filled() {
+  p.keep(p.make());
+  p.use(PLAY.small);
+  p.give();
+  expect(await p.start()).toBe(true);
+  await vi.waitFor(() => expect(p.view().pool!.ready).toHaveLength(1));
+}
+const inPool = () => usdt((p.view().pool!.ready.reduce((s, n) => s + n.shares, 0n) * p.view().rate!) / e(1));
+
+it("goes the whole way with play money and asks nobody", async () => {
+  const fetched = vi.spyOn(globalThis, "fetch");
+  expect(p.view()).toMatchObject({ address: null, small: [], pool: null, counts: null });
+  p.keep(p.make());
+  expect(p.view()).toMatchObject({ address: PLAY.refill, loose: { usdt: 0n } });
+  expect(await p.check(PLAY.small)).toEqual({ link: "new", needsGas: true });
+  expect(p.use(PLAY.small)).toBe(true);
+  p.give();
+  expect(p.view().loose).toMatchObject({ usdt: e(100), bnb: e(0.001) });
+
+  const steps: string[] = [];
+  p.watch(() => p.view().job && steps.push(p.view().job!.step));
+  expect(await p.start()).toBe(true);
+  expect([...new Set(steps)]).toEqual(["open", "register", "proof", "allow", "deposit"]);
+  await vi.waitFor(() => expect(p.view().pool!.ready).toHaveLength(1));
+  expect(inPool()).toBe(100);
+  expect(p.view().loose!.usdt).toBe(0n);
+
+  steps.length = 0;
+  expect(await p.refill(20)).toBe(true);
+  expect([...new Set(steps)]).toEqual(["open", "check", "quote", "prove", "send", "wait"]);
+  expect(p.view()).toMatchObject({ holds: { usdt: e(20), bnb: 30_000_000_000_000n }, payments: [{ to: PLAY.small, usdt: e(20) }], job: null, trouble: null });
+  expect(inPool()).toBe(79.95);
+  expect(fetched).not.toHaveBeenCalled();
+});
+
+it("shows words that no wallet takes, so nobody can put real money on them", () => {
+  const words = p.make().split(" ");
+  expect(words).toHaveLength(12);
+  expect(words.every((w) => english.includes(w))).toBe(true);
+  expect(validateMnemonic(words.join(" "), english)).toBe(false);
+});
+
+it("stops at the small wallet that the big one filled before", async () => {
+  p.keep(p.make());
+  expect(await p.check(PLAY.old)).toEqual({ link: "linked", by: PLAY.big, needsGas: false });
+});
+
+it("counts the people who really came in, as if the money had gone in that many days ago", async () => {
+  await filled();
+  await vi.waitFor(() => expect(p.view().counts).not.toBeNull());
+  expect(p.view().counts![20]).toMatchObject({ after: 0 });
+  await p.skip(5);
+  const dealt = await deal({ ...record, asset: PP_USDT, own: [] });
+  const poolShares = 4_430n * e(1);
+  expect(p.view().counts).toEqual(counts(dealt, { deposits: record.deposits, asset: PP_USDT, rate: p.view().rate!, now: NOW, paid: [], me: PLAY.refill, poolShares, since: NOW - 5 * DAY }));
+  expect(p.view().counts![20]!.after).toBeGreaterThanOrEqual(5);
+}, 60_000);
+
+it("ties all refills of one small wallet together, and moves them back with the days", async () => {
+  await filled();
+  await p.skip(5);
+  const before = p.view().counts![20]!;
+  expect(await p.refill(20)).toBe(true);
+  await p.skip(3);
+  expect(p.view().payments![0]!.time).toBe(NOW - 3 * DAY);
+  const after = p.view().counts![20]!;
+  expect(after.likely).toBeLessThan(before.likely + 1);
+  expect(after.most).toBeLessThanOrEqual(before.most);
+}, 60_000);
+
+it("lets a deposit in at once when days are skipped", async () => {
+  p = createPractice({ record, wait: (ms) => (ms > 3_000 ? new Promise(() => {}) : Promise.resolve()) });
+  p.keep(p.make());
+  p.use(PLAY.small);
+  p.give();
+  await p.start();
+  expect(p.view().pool).toMatchObject({ ready: [], waiting: [{}] });
+  await p.skip(1);
+  expect(p.view().pool).toMatchObject({ ready: [{}], waiting: [] });
+});
+
+it("takes the money home in private, or out in public and then back, and loses none of it", async () => {
+  await filled();
+  expect(await p.refill(100)).toBe(false);
+  expect(p.view().trouble).toContain("Not enough");
+  expect(await p.home(PLAY.big, 60)).toBe(true);
+  expect(p.view().payments).toMatchObject([{ to: PLAY.big, usdt: e(60) }]);
+  expect(inPool()).toBe(39.95);
+  expect(await p.exit("all")).toBe(true);
+  expect(p.view().pool).toMatchObject({ ready: [], waiting: [] });
+  expect(usdt(p.view().loose!.usdt)).toBe(39.95);
+  expect(await p.back(PLAY.big)).toBe(true);
+  expect(p.view().loose).toMatchObject({ usdt: 0n, bnb: 0n });
+});
+
+it("leaves nothing when it is over", async () => {
+  await filled();
+  expect(p.forget()).toBe(true);
+  expect(p.view()).toMatchObject({ address: null, small: [], holds: null, loose: null, pool: null, payments: null, counts: null });
+});

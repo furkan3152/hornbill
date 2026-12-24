@@ -1,22 +1,26 @@
 /**
- * Stand-ins for the off-chain services on a local BNB Chain fork, served over
- * HTTP so the app under test is the production code. The ASP and the relayer are
- * the live ones except where a fork cannot use them: our own deposits are
- * approved here, and the relayer's transaction is sent by impersonating it.
- * Contracts, proofs, relayer quotes and LI.FI routes are real.
+ * Stand-ins for everybody the browser talks to, on a local fork of BNB Chain and
+ * over HTTP, so the app under test is the production code. The pool's index and
+ * the relayer are the live ones except where a fork cannot use them: our own
+ * deposits are approved here, and the relayer's transaction is sent from its
+ * account by the test. Contracts, proofs and the relayer's quotes are real.
+ * Whatever each of them is told is written down in `heard`.
  */
 import { type IncomingMessage, createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { PAYOUT_ROUTING_ABI, PoseidonHashService, RELAY_SWAP_ROUTING_ABI, type RelayerChainDetails } from "@0xbow/privacy-pools-v2-sdk";
+import { PAYOUT_ROUTING_ABI, PoseidonHashService, type RelayerChainDetails } from "@0xbow/privacy-pools-v2-sdk";
 import { LeanIMT } from "@zk-kit/lean-imt";
-import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, keccak256, numberToHex, parseAbi, parseEther, toHex } from "viem";
-import { ASP_URL, CHAIN_ID, POOL, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_URL } from "../../src/core/config.ts";
+import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, erc20Abi, getAbiItem, keccak256, numberToHex, parseAbi, parseEther, parseEventLogs, toHex } from "viem";
+import { poolAbi } from "../../src/core/abi.ts";
+import { ASP_URL, CHAIN_ID, POOL, PP_USDT_ROUTER, RELAYER_URL } from "../../src/core/config.ts";
 import { fetchRelayerDetails } from "../../src/core/pool.ts";
 import { type Client, mined } from "./anvil.ts";
 
 const ACCESS_ROUTER: Address = "0x40a6bC296D87f71Ab31Ca3Bfb50513441fBD5160";
 const POSTMAN_ROLE: Hex = "0x67bf1f13d02b19255ab652c6b587de65b84296a60f6aee2d0db7817882a1270f";
 const POSTMAN: Address = "0x00000000000000000000000000000000000a5b01";
+/** Blocks that the index has not read yet. */
+const BEHIND = 2n;
 
 export const localCircuits = {
   getWasm: async (n: string) => new Uint8Array(await readFile(`public/circuits/${n}/wasm`)),
@@ -32,26 +36,45 @@ const read = async (req: IncomingMessage) => {
 const getJson = async (url: string) => (await fetch(url)).json() as Promise<any>;
 
 export class ForkServices {
-  readonly rpcUrl: string;
+  /** The node that Hornbill pays for. Only its server knows this address. */
+  readonly paid: string;
+  /** Hornbill's own server, with its real code. */
+  readonly ours: string;
+  /** Any public node. */
+  readonly node: string;
   readonly services: { asp: string; relayer: string };
+  /** Every question as it arrived. */
+  readonly heard = { ours: [] as string[], node: [] as string[], asp: [] as string[], relayer: [] as string[] };
+  /** Who does not answer: the relayer, or the pool's index as well. */
+  down: "relayer" | "both" | null = null;
+  /** What happens to a payment that is handed to the relayer: it is sent, sent without an answer, or put aside. */
+  relays: "well" | "without a word" | "not at all" = "well";
+  /** Payments put aside. */
+  readonly aside: any[] = [];
+  /** Changes what the relayer says. */
+  lie: ((path: string, said: any) => any) | null = null;
   stop = () => {};
   private approved: bigint[] = [];
 
   private constructor(private client: Client, private anvil: string, base: string, private details: RelayerChainDetails, private forkBlock: bigint) {
-    this.rpcUrl = `${base}/rpc`;
+    this.paid = `${base}/paid`;
+    this.ours = `${base}/ours`;
+    this.node = `${base}/node`;
     this.services = { asp: `${base}/asp`, relayer: `${base}/relayer` };
   }
 
   static async start(client: Client, anvilPort: number, port: number) {
+    process.env.BSC_RPC_URL = `http://127.0.0.1:${port}/paid`;
     const fork = new ForkServices(client, `http://127.0.0.1:${anvilPort}`, `http://127.0.0.1:${port}`, await fetchRelayerDetails(), await client.getBlockNumber());
     const server = createServer(async (req, res) => {
       for (const h of ["origin", "headers", "methods"]) res.setHeader(`access-control-allow-${h}`, "*");
       res.setHeader("content-type", "application/json");
       if (req.method === "OPTIONS") return res.end();
       try {
-        res.end(JSON.stringify(await fork.handle(req.url!, await read(req))));
+        const said = await fork.handle(req.url!, await read(req));
+        if (said === null) return res.writeHead(504).end("{}");
+        res.end(JSON.stringify(said));
       } catch (e) {
-        console.error(`${req.url}: ${(e as Error).message.slice(0, 800)}`);
         res.statusCode = 500;
         res.end(JSON.stringify({ error: (e as Error).message }));
       }
@@ -61,44 +84,120 @@ export class ForkServices {
     return fork;
   }
 
+  /** Null: no answer. */
   private async handle(url: string, body: string): Promise<unknown> {
-    if (url.startsWith("/rpc") || url.startsWith("/api/rpc")) return this.rpc(body);
-    if (url.startsWith("/relayer/")) {
-      if (url.endsWith("/relay-swap")) return { txHash: await this.relaySwap(JSON.parse(body)) };
-      if (url.endsWith("/withdrawal")) return { txHash: await this.relayWithdrawal(JSON.parse(body)) };
+    const at = (Object.keys(this.heard) as (keyof ForkServices["heard"])[]).find((who) => url.startsWith(`/${who}`));
+    if (at) this.heard[at].push(`${url} ${body}`.toLowerCase());
+    if (url === "/paid") return this.chain(body);
+    if (at === "node") {
+      const { method, params } = JSON.parse(body);
+      if (method === "eth_getLogs" && BigInt(params[0].toBlock) - BigInt(params[0].fromBlock) >= 5_000n) throw new Error("exceed maximum block range: 5000");
+      return this.chain(body);
+    }
+    if (at === "ours") {
+      const { POST } = (await import(`../../server/${{ links: "links", payouts: "payouts" }[url.split("/").at(-1)!] ?? "rpc"}.ts`)) as { POST: (r: Request) => Promise<Response> };
+      const res = await POST(new Request("http://localhost/", { method: "POST", headers: { "x-client-ip": "192.0.2.1" }, body }));
+      if (!res.ok) throw new Error(`our server: ${res.status}`);
+      return res.json();
+    }
+    if (this.down === "both" || this.down === at) return null;
+    if (at === "relayer") {
+      if (url.endsWith("/withdrawal")) {
+        const p = JSON.parse(body);
+        if (this.relays === "not at all") return this.aside.push(p), null;
+        const txHash = await this.relay(p);
+        return this.relays === "well" ? { txHash } : null;
+      }
       const r = await fetch(RELAYER_URL + url.slice("/relayer".length), body ? { method: "POST", headers: { "content-type": "application/json" }, body } : {});
       if (!r.ok) throw new Error(`relayer ${r.status}: ${await r.text()}`);
-      return r.json();
+      const said = await r.json();
+      return this.lie ? this.lie(url, said) : said;
     }
     const path = url.slice("/asp".length);
     const live = await getJson(ASP_URL + path);
     if (path.includes("/leaves")) return { ...live, leaves: [...live.leaves, ...this.approved.map(String)] };
-    // The live index runs ahead of the fork; cut at the fork block, the SDK reads everything newer from the fork itself.
+    // The live index runs ahead of the fork, so it is cut at the fork block. What happened on the fork itself follows.
     const old = (rows: { blockNumber: string }[]) => rows.filter((r) => BigInt(r.blockNumber) <= this.forkBlock);
-    if (path.includes("/event-snapshot/")) return { ...Object.fromEntries(Object.entries(live).map(([k, v]) => [k, Array.isArray(v) ? old(v) : v])), snapshotBlockNumber: String(this.forkBlock) };
+    if (path.includes("/event-snapshot/")) return this.snapshot(Object.fromEntries(Object.entries(live).map(([k, v]) => [k, Array.isArray(v) ? old(v) : v])));
     if (path.includes("/note-events")) return { ...live, events: old(live.events), lastSyncedBlock: numberToHex(this.forkBlock) };
     return live;
   }
 
-  /**
-   * The public RPC refuses log queries on old blocks. The pool's list of
-   * accounts is served from the index's copy, as a node with full history would
-   * from the chain; every other old query is answered as empty.
-   */
-  private async rpc(body: string) {
+  /** The index as it would stand by now. The live one is about ten seconds behind the chain. */
+  private async snapshot(old: Record<string, any>) {
+    const from = this.forkBlock + 1n;
+    // Without the client's own memory of half a second, which would hide a block that has just been made.
+    const to = (await this.client.getBlockNumber({ cacheTime: 0 })) - BEHIND;
+    if (to < from) return { ...old, snapshotBlockNumber: String(this.forkBlock) };
+    const all = await this.client.getLogs({ address: POOL.poolVault, fromBlock: from, toBlock: to });
+    const logs = parseEventLogs({ abi: poolAbi, logs: all });
+    const accounts = await this.client.getLogs({ address: POOL.keystore, event: parseAbi(["event LeafInserted(uint256 leaf, uint256 root, uint256 leafIndex)"])[0], fromBlock: from, toBlock: to });
+    const next = { ...old, deposits: [...old.deposits], transacts: [...old.transacts], ragequits: [...old.ragequits], leaves: [...old.leaves], keystoreLeaves: [...old.keystoreLeaves] };
+    const at = async (l: { blockNumber: bigint; transactionHash: Hex; logIndex: number }) => ({ txHash: l.transactionHash, logIndex: l.logIndex, blockNumber: String(l.blockNumber), blockTimestamp: new Date(Number((await this.client.getBlock({ blockNumber: l.blockNumber })).timestamp) * 1000).toISOString() });
+    for (const l of logs) {
+      const row = { ...(await at(l)), asset: l.args.asset.toLowerCase() };
+      if (l.eventName === "Deposited") {
+        const { from: depositAddress } = await this.client.getTransaction({ hash: l.transactionHash });
+        next.deposits.push({ ...row, depositAddress, outputCommitment: String(l.args.outputCommitment), depositedValue: String(l.args.depositedValue), fee: "0" });
+      }
+      if (l.eventName === "Transacted") {
+        next.transacts.push({ ...row, outputCommitments: l.args.outputCommitments.map(String), nullifierHashes: l.args.nullifierHashes.map(String), caller: l.args.caller.toLowerCase(), withdrawnValue: String(l.args.withdrawnValue), relayFee: "0", encryptedPayload: null });
+      }
+      if (l.eventName === "Ragequit") next.ragequits.push({ ...row, ragequitter: l.args.ragequitter.toLowerCase(), withdrawnValue: String(l.args.value), commitment: String(l.args.commitment), nullifierHash: String(l.args.nullifierHash), label: String(l.args.label) });
+    }
+    for (const l of parseEventLogs({ abi: parseAbi(["event LeavesInserted(uint256[] newLeaves, uint256 root, uint256 startIndex)"]), logs: all })) {
+      const row = { ...(await at(l)), root: String(l.args.root), eventType: "inserted" };
+      l.args.newLeaves.forEach((leaf, i) => next.leaves.push({ ...row, leaf: String(leaf), leafIndex: String(Number(l.args.startIndex) + i) }));
+    }
+    for (const l of accounts) next.keystoreLeaves.push({ ...(await at(l)), leaf: String(l.args.leaf), leafIndex: String(l.args.leafIndex), root: String(l.args.root), eventType: "leaf_inserted" });
+    return { ...next, snapshotBlockNumber: String(to) };
+  }
+
+  /** BNB Chain as a node with full history would show it, for one question or several. */
+  private async chain(body: string) {
     const json = JSON.parse(body);
+    return Array.isArray(json) ? Promise.all(json.map((j) => this.answer(j))) : this.answer(json);
+  }
+  /**
+   * The public nodes behind the fork refuse log queries on old blocks. The pool's
+   * list of accounts is served from the index's copy; every other old query is
+   * answered as empty.
+   */
+  private async answer(json: any) {
+    const says = (result: unknown) => ({ jsonrpc: "2.0", id: json.id, result });
+    // A local fork asks for 1 gwei more than BNB Chain does.
+    if (json.method === "eth_gasPrice") return says(numberToHex(50_000_000n));
+    if (json.method === "alchemy_getAssetTransfers") return says({ transfers: await this.transfers(json.params[0]) });
     if (json.method === "eth_getLogs") {
       const q = json.params[0];
       const first = this.forkBlock + 1n;
       if (q.fromBlock?.startsWith("0x") && BigInt(q.fromBlock) < first) {
         const old = q.address.toLowerCase() === POOL.keystore.toLowerCase() ? await this.oldAccounts(BigInt(q.fromBlock), q.toBlock.startsWith("0x") ? BigInt(q.toBlock) : this.forkBlock, q.topics) : [];
-        if (q.toBlock.startsWith("0x") && BigInt(q.toBlock) < first) return { jsonrpc: "2.0", id: json.id, result: old };
+        if (q.toBlock.startsWith("0x") && BigInt(q.toBlock) < first) return says(old);
         q.fromBlock = numberToHex(first);
         const now = await this.toAnvil(json);
         return { ...now, result: [...old, ...now.result] };
       }
     }
     return this.toAnvil(json);
+  }
+
+  /** The paid node's index of payments, for the ones made on the fork. */
+  private async transfers({ toAddress, fromAddress }: { toAddress?: Address; fromAddress?: Address }) {
+    const head = await this.client.getBlockNumber();
+    const rows: { block: bigint; from: Address; to: Address | null; hash: Hex; value: bigint; address: Address | null }[] = [];
+    const logs = await this.client.getLogs({ event: getAbiItem({ abi: erc20Abi, name: "Transfer" }), args: { from: fromAddress, to: toAddress }, fromBlock: this.forkBlock + 1n, toBlock: head });
+    for (const l of logs) rows.push({ block: l.blockNumber, from: l.args.from!, to: l.args.to!, hash: l.transactionHash, value: l.args.value ?? 0n, address: l.address });
+    const is = (a: string | null, b?: string) => b === undefined || a?.toLowerCase() === b.toLowerCase();
+    const times = new Map<bigint, bigint>();
+    for (let n = this.forkBlock + 1n; n <= head; n++) {
+      const b = await this.client.getBlock({ blockNumber: n, includeTransactions: true });
+      times.set(n, b.timestamp);
+      for (const t of b.transactions) if (t.value > 0n && is(t.from, fromAddress) && is(t.to, toAddress)) rows.push({ block: n, from: t.from, to: t.to, hash: t.hash, value: t.value, address: null });
+    }
+    return rows
+      .sort((a, b) => Number(b.block - a.block))
+      .map((r) => ({ from: r.from.toLowerCase(), to: r.to?.toLowerCase(), hash: r.hash, category: r.address ? "erc20" : "external", metadata: { blockTimestamp: new Date(Number(times.get(r.block)) * 1000).toISOString() }, rawContract: { value: numberToHex(r.value), address: r.address?.toLowerCase() ?? null } }));
   }
 
   private async toAnvil(json: unknown) {
@@ -108,7 +207,7 @@ export class ForkServices {
   private accounts: Promise<any[]> | null = null;
   private async oldAccounts(from: bigint, to: bigint, topics: Hex[][]) {
     const inserted = keccak256(toHex("LeafInserted(uint256,uint256,uint256)"));
-    if (!topics?.flat().includes(inserted)) return [];
+    if (topics?.length && !topics.flat().includes(inserted)) return [];
     this.accounts ??= getJson(`${ASP_URL}/${CHAIN_ID}/public/event-snapshot/payload?entrypoint=${POOL.entrypoint}`).then((s) => s.keystoreLeaves);
     const rows = (await this.accounts).filter((r) => BigInt(r.blockNumber) >= from && BigInt(r.blockNumber) <= to && BigInt(r.blockNumber) <= this.forkBlock);
     return rows.map((r, i) => ({
@@ -124,8 +223,12 @@ export class ForkServices {
     }));
   }
 
+  /** Lets the index read everything that happened until now. On the live chain that takes about ten seconds. */
+  readonly settle = () => this.client.mine({ blocks: Number(BEHIND) });
+
   /** Approves a deposit made on the fork and publishes the new root, as the ASP's postman would. */
   async approve(label: Hex) {
+    await this.settle();
     const poseidon = await PoseidonHashService.create();
     const hash = (...x: bigint[]) => BigInt(poseidon.hash(x.map((v) => numberToHex(v))) as Hex);
     this.approved.push(hash(BigInt(label)));
@@ -149,20 +252,8 @@ export class ForkServices {
     return from;
   }
 
-  private async relaySwap(p: any) {
-    return this.client.writeContract({
-      account: await this.relayer(),
-      address: POOL.relaySwaps,
-      abi: parseAbi(["function executeUnwrapped((uint256[2],uint256[2][2],uint256[2],uint256[][]),(address,bytes),(bytes32,bytes)[],address)"]),
-      functionName: "executeUnwrapped",
-      args: [proofArgs(p), [POOL.relaySwaps, p.signedSwapCommitment.data], p.noteData.map((x: any) => [x.hint, x.data]), PP_USDT_ZAP],
-      value: (decodeAbiParameters(RELAY_SWAP_ROUTING_ABI, p.signedSwapCommitment.data)[0] as { nativeGas: bigint }).nativeGas,
-      gas: 8_000_000n,
-    } as never);
-  }
-
   /** A withdrawal of yield shares: the router redeems them and pays the recipient in USDT. */
-  private async relayWithdrawal(p: any) {
+  async relay(p: any): Promise<Hex> {
     if (p.processorAddress.toLowerCase() !== PP_USDT_ROUTER.toLowerCase()) throw new Error(`no such processor: ${p.processorAddress}`);
     return this.client.writeContract({
       account: await this.relayer(),

@@ -1,0 +1,19 @@
+{
+  "read": "2026-12-23",
+  "about": "How other people's plain USDT deposits and payouts in this pool look on the chain. Only counts.",
+  "deposits": {
+    "count": 57,
+    "mostPaidAbovePricePpm": { "0.80 to 0.99": 54, "99.99": 1, "10101": 1, "99999.99": 1 },
+    "fee": {
+      "type 2, most 0.05 gwei, tip 0.05 gwei": 23,
+      "type 0, price 0.05 gwei": 21,
+      "others": 13
+    }
+  },
+  "payouts": {
+    "count": 94,
+    "leastAcceptedBelowPricePercent": { "1.00": 94 },
+    "notesSpent": { "1": 73, "2": 18, "3": 3 },
+    "notesMade": { "1": 73, "2": 18, "3": 3 }
+  }
+}

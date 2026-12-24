@@ -1,330 +1,312 @@
 /**
- * Clicks through the built app in Chromium on a BNB Chain mainnet fork, served
- * by the production server: put in, wait for approval, build a vault and prove its
- * backup, buy, let a plan buy once, swap in the vault, take out through our
- * server, pay out privately, then take the rest back in public with one step
- * cancelled halfway.
+ * Walks through the built app in Chromium on a fork of BNB Chain, served by the
+ * production server: the practice run, twelve words, a small wallet that is tied
+ * to the big one and one that is not, two plain payments in, a refill against the
+ * page's advice, another one after the page was closed, what strangers find then,
+ * some of it home again from a phone that has nothing but the words, and the rest
+ * on the day when the pool's index and its relayer are both gone. What the pages
+ * asked, and whom, is written down on the way and read before that day.
  * `npm run test:browser -- [screenshot folder]`
  */
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { chromium } from "playwright";
-import { type Address, type Hex, createWalletClient, erc20Abi, http, parseEther } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { bsc } from "viem/chains";
+import { type Page, chromium, devices } from "playwright";
+import { encode } from "uqr";
+import { formatEther, isAddressEqual, parseEther, parseEventLogs, toHex } from "viem";
 import { build } from "vite";
 import { HEADERS } from "../server/headers.ts";
 import { app } from "../server/index.ts";
-import { ASSETS, SGOV, USDT } from "../src/core/config.ts";
-import { createSession, openKeys, readRegistration } from "../src/core/pool.ts";
-import { deployFactory, startAnvil } from "./support/anvil.ts";
-import { upstream } from "./support/upstream.ts";
-import { ForkServices, localCircuits } from "./support/fork-pool.ts";
+import { poolAbi } from "../src/core/abi.ts";
+import { POOL, PP_USDT } from "../src/core/config.ts";
+import { payee } from "../src/core/payout.ts";
+import { fetchPublicRecord } from "../src/core/record.ts";
+import { accountOf } from "../src/core/words.ts";
+import { world } from "./support/world.ts";
 
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
-const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
 const t0 = Date.now();
 const log = (m: string) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
+const check = (yes: boolean, what: string) => {
+  if (!yes) throw new Error(what);
+};
 
-const a = await startAnvil(8653, ["--fork-url", (await upstream(8692)).url, "--no-rate-limit", "--mixed-mining", "--block-time", "20"]);
-const client = a.client;
-const fork = await ForkServices.start(client, 8653, 8654);
-const courierKey = generatePrivateKey();
-const user = privateKeyToAccount(generatePrivateKey());
-await client.setBalance({ address: privateKeyToAccount(courierKey).address, value: parseEther("0.01") });
-await client.setBalance({ address: user.address, value: parseEther("0.05") });
-await client.setBalance({ address: WHALE, value: parseEther("1") });
-await client.impersonateAccount({ address: WHALE });
-await client.writeContract({ account: WHALE, address: USDT, abi: erc20Abi, functionName: "transfer", args: [user.address, parseEther("330")] });
-Object.assign(process.env, { VITE_NEST_FACTORY: await deployFactory(client), VITE_ASP_URL: fork.services.asp, VITE_RELAYER_URL: fork.services.relayer, BSC_RPC_URL: fork.rpcUrl, COURIER_KEY: courierKey });
+const w = await world(8653);
+const { fork, client, usdt } = w;
+Object.assign(process.env, { VITE_ASP_URL: fork.services.asp, VITE_RELAYER_URL: fork.services.relayer, VITE_PUBLIC_NODES: fork.node });
 await build({ logLevel: "error", build: { outDir: "test-results/app", emptyOutDir: true } });
-// The fork's stand-in for the pool's services has an address of its own.
-HEADERS["Content-Security-Policy"] = HEADERS["Content-Security-Policy"]!.replace("connect-src", `connect-src ${new URL(fork.services.asp).origin}`);
+// The fork's stand-ins have an address of their own.
+HEADERS["Content-Security-Policy"] = HEADERS["Content-Security-Policy"]!.replace("connect-src", `connect-src ${new URL(fork.node).origin}`);
 const { server } = await app(resolve("test-results/app"));
-await new Promise<void>((r) => server.listen(8655, "127.0.0.1", r));
+await new Promise<void>((r) => server.listen(8657, "127.0.0.1", r));
+const SITE = "http://127.0.0.1:8657/";
+/** The proof files that our server was asked for, in the order of the questions. Each one tells it the time. */
+const files: string[] = [];
+server.on("request", (r) => r.url!.startsWith("/circuits/") && files.push(r.url!));
 log("app is up");
 
-const wallet = createWalletClient({ account: user, chain: bsc, transport: http(fork.rpcUrl) });
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const browser = await chromium.launch();
-let failed = false;
-let refuseApproval = false;
-const asked: string[] = [];
-try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
-  page.on("console", (m) => m.type() === "error" && console.log("console:", m.text().slice(0, 400)));
-  page.on("pageerror", (e) => console.log("pageerror:", e.message.slice(0, 400)));
-  await page.exposeFunction("walletRequest", async ({ method, params }: { method: string; params: any[] }) => {
-    if (method === "eth_requestAccounts" || method === "eth_accounts") return [user.address];
-    if (method === "eth_chainId") return "0x38";
-    if (method === "eth_signTypedData_v4") return user.signTypedData(JSON.parse(params[1]));
-    if (method === "eth_sendTransaction") {
-      const { to, data, value, gas } = params[0];
-      asked.push(String(to).toLowerCase());
-      if (refuseApproval && data.startsWith("0x095ea7b3")) throw new Error("User rejected the request.");
-      return wallet.sendTransaction({ to, data, value: BigInt(value ?? 0), ...(gas ? { gas: BigInt(gas) } : {}) });
-    }
-    return client.request({ method, params } as never);
+const broken: string[] = [];
+/** What the pages asked, and whom. */
+const PLACES = { ours: `${SITE}api/`, node: fork.node, asp: fork.services.asp, relayer: fork.services.relayer };
+const heard: Record<keyof typeof PLACES, string[]> = { ours: [], node: [], asp: [], relayer: [] };
+const strangers = new Set<string>();
+let n = 0;
+/** One screen, with the few things that every step needs. */
+async function open(o: Parameters<typeof browser.newContext>[0]) {
+  const page = await (await browser.newContext(o)).newPage();
+  page.setDefaultTimeout(15_000);
+  // Chromium complains by itself when somebody does not answer.
+  page.on("console", (m) => m.type() === "error" && !fork.down && broken.push(m.text().slice(0, 300)));
+  page.on("pageerror", (e) => broken.push(e.message.slice(0, 300)));
+  page.context().on("request", (r) => {
+    const url = r.url();
+    for (const who of Object.keys(PLACES) as (keyof typeof PLACES)[]) if (url.startsWith(PLACES[who])) return void heard[who].push(`${url} ${r.postData() ?? ""}`.toLowerCase());
+    if (!url.startsWith(SITE) && /^http/.test(url)) strangers.add(new URL(url).host);
   });
-  page.setDefaultTimeout(12_000);
-  await page.addInitScript(`{
-    const provider = { request: (r) => window.walletRequest(JSON.parse(JSON.stringify(r))), on() {}, removeListener() {} };
-    const say = () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "test", name: "Test wallet", icon: "" }, provider } }));
-    window.addEventListener("eip6963:requestProvider", say);
-  }`);
-  // These routes work on the real chain but fail on a fork after a minute, because its prices stand still.
-  await page.route("https://li.quest/**", (r) => r.continue({ url: r.request().url().replace("bitget", "bitget%2Cnordstern%2Cparaswap%2Csushiswap") }));
+  const press = (name: string, at: Pick<Page, "getByRole"> = page) => at.getByRole("button", { name, exact: true }).click();
+  const title = (name: string, timeout?: number) => page.getByRole("heading", { name, exact: true }).waitFor({ timeout });
+  const sees = (text: string | RegExp, timeout?: number) => page.getByText(text).first().waitFor({ timeout });
+  /** Every picture is also a look at whether the page fits. */
   const shot = async (name: string) => {
+    const [wide, has] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth] as const);
+    check(wide <= has, `${name}: the page is ${wide} wide on a screen of ${has}`);
     if (!shots) return;
     await page.waitForTimeout(700);
-    await page.screenshot({ path: `${shots}/${name}.png` });
+    await page.screenshot({ path: `${shots}/${String(++n).padStart(2, "0")}-${name}.png` });
   };
-  const press = (name: string | RegExp) => page.getByRole("button", { name }).click();
+  return { page, press, title, sees, shot };
+}
+/** The open page looks again, as it does after a change in another tab. */
+const look = (page: Page) => page.evaluate(() => void dispatchEvent(new StorageEvent("storage")));
 
-  /** The fork's market stands still while quotes are live, so a swap may miss. Then the app's own way on is used. */
-  const lands = async () => {
-    for (let i = 0; ; i++) {
-      const line = page.locator(".hud-note, .told, [role=status]").filter({ hasText: /It is in the vault\.|It was handed over/ }).first();
-      await line.waitFor({ timeout: 90_000 });
-      if (/in the vault/.test((await line.textContent())!)) return;
-      if (i === 3) throw new Error("four tries, and none landed on the fork");
-      log("missed on the fork; trying the same again");
-      await press("OK");
-      await press(/^Vault/);
-      await press("Look again");
-      await press("Try the same again");
-      await page.getByText("This repeats your last try").waitFor({ timeout: 30_000 });
-      await press("Buy privately");
+let failed = false;
+try {
+  const big = await w.rich("8155");
+  const [old, small, reserve] = [w.someone().address, w.someone().address, w.someone().address];
+  await w.pay(big, old, "40");
+  const desk = await open({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: shots ? 2 : 1 });
+  const { page, press, title, sees, shot } = desk;
+  const start = await client.getBlockNumber();
+  const loaded: string[] = [];
+  page.on("response", (r) => loaded.push(new URL(r.url()).pathname));
+  await page.goto(SITE);
+  await title("They see your pocket. Not your nest.");
+  await shot("front");
+
+  await press("What do they see?");
+  await page.getByLabel("Look behind any wallet on BNB Chain").fill(old);
+  await press("Look");
+  await sees(`Holds 8,115.00 in USDT and USDC`);
+  await sees(short(big.address));
+  await shot("one-step-back");
+  log("looked one step back from a wallet that was filled the usual way");
+
+  await press("Try the other way");
+  await title("Twelve words");
+  await press("Go on");
+  await press("One I filled before");
+  await title("Stop. This one is tied to you");
+  await press("Use a new account");
+  await press("Send 100 play USDT");
+  await page.getByRole("checkbox").check();
+  await press("Go on with 100 USDT");
+  await page.getByText(/^Wait until it says 5\./).waitFor({ timeout: 30_000 });
+  await press("Skip 5 days");
+  await page.locator(".plank .next", { hasText: "Refill 20 USDT" }).click({ timeout: 30_000 });
+  await page.locator(".places", { hasText: "Small wallet20.00 USDT" }).waitFor({ timeout: 30_000 });
+  await press("What do they see?");
+  await sees("Refilled by Hornbill");
+  await shot("practice-end");
+  await page.keyboard.press("Escape");
+  await press("Leave");
+  check(!loaded.some((p) => p.startsWith("/circuits/") || /live|tools|keeper/.test(p)), `play money loaded what only real money needs: ${loaded.filter((p) => /live|tools|keeper|circuits/.test(p))}`);
+  log("practice run done");
+
+  for (const l of Object.values(heard)) l.length = 0;
+  await press("Start");
+  await title("Twelve words");
+  await shot("twelve-words");
+  const words = (await page.locator(".twelve li").allTextContents()).join(" ");
+  const D = accountOf(words).address;
+  await press("I wrote them down");
+  for (let i = 0; i < 3; i++) {
+    const q = await page.getByRole("heading", { name: /^Which is word number/ }).textContent();
+    const right = words.split(" ")[Number(/\d+/.exec(q!)![0]) - 1]!;
+    if (i === 0) {
+      await page.locator(".answers button").filter({ hasNotText: new RegExp(`^${right}$`) }).first().click();
+      await sees("Compare your paper with the words again.");
+      await shot("quiz");
     }
-  };
-  /** On a fork the courier can be slow and the price can miss. Then the app's own way on is used: the same signed order, or a new price. */
-  const settles = async (words: RegExp, at = page) => {
-    for (let i = 0; ; i++) {
-      const line = at.getByText(words).or(at.locator(".error")).first();
-      await line.waitFor({ timeout: 90_000 });
-      const said = (await line.textContent())!;
-      if (words.test(said)) return;
-      if (i === 3) throw new Error(`four tries, and the order did not land on the fork: ${said}`);
-      if (said.includes("Ask for a new price")) {
-        log("the price had moved; asking again");
-        await at.getByRole("button", { name: /^See the price/ }).click();
-        await at.getByLabel("Vault passphrase").fill(pass, { timeout: 30_000 });
-        await at.getByRole("button", { name: "Sign and send" }).click();
-        continue;
-      }
-      log("our server gave up; sending the same order again");
-      await at.getByRole("button", { name: "Send it to our server again" }).click();
-      await at.getByText("Sending it to our server").waitFor();
-    }
-  };
-  const holds = (token: Address, owner: Address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] });
-  const pass = "four plain words here";
-
-  const open = async () => {
-    await press("Start saving");
-    await press("Test wallet");
-    await page.getByRole("checkbox").check();
-    await press("Sign and open");
-  };
-
-  await page.goto("http://127.0.0.1:8655/");
-  await page.waitForTimeout(1500);
-  await shot("1-landing");
-  await press("Look up a wallet");
-  await page.getByLabel("Wallet address").fill(user.address);
-  await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByText("330.0000").waitFor();
-  await shot("2-lookup");
-  await press("Close");
-  await press("See how it works");
-  for (let i = 0; i < 4; i++) await press("Next");
-  await page.getByRole("heading", { name: "Your savings sit in a separate vault" }).waitFor();
-  await open();
-  await page.getByText("where anyone can count it").waitFor({ timeout: 40_000 });
-  await shot("3-wallet");
-  log("account open");
-
-  await press(/^Put in/);
-  await page.getByRole("radio", { name: /^25\d\.\d\d USDT/ }).check();
+    await page.locator(".answers button").filter({ hasText: new RegExp(`^${right}$`) }).first().click();
+  }
+  await title("Your small wallet");
+  await page.getByLabel("Address of the small wallet").fill(old);
   await press("Check it");
-  await page.getByText("Leaves your wallet").waitFor();
-  await shot("4-put-in");
-  await press(/^Put in 25/);
-  await page.getByText("Your USDT is in the pool.").waitFor({ timeout: 60_000 });
-  await page.waitForTimeout(3000);
-  await press("OK");
-  await page.getByText("The pool is checking your deposit.").waitFor();
-  await shot("5-pool");
-  log("deposited");
+  await page.getByLabel(/^It has had payments before/).fill(big.address);
+  await shot("small-wallet");
+  await press("Check it");
+  await title("Stop. This one is tied to you");
+  await shot("tied");
+  await press("Use a new account");
+  await page.getByLabel("Address of the small wallet").fill(small);
+  await press("Check it");
+  await title("Fill it from your big wallet");
+  check((await page.locator(".address").textContent())!.replace(/\s/g, "") === D, "another address than the one of the words");
+  const dots = await page.getByRole("img", { name: /^The address as a code/ }).locator("path").getAttribute("d");
+  check(encode(D, { ecc: "M", border: 0 }).data.every((row, y) => row.every((on, x) => on === dots!.includes(`M${x} ${y}h`))), "the code is not that address");
+  await shot("fill");
+  await w.pay(big, D, "5");
+  await sees("5.00 USDT arrived", 30_000);
+  await w.pay(big, D, "95");
+  await w.payBnb(big, D, "0.001");
+  await sees("100.00 USDT arrived", 30_000);
+  await sees("0.0010 BNB arrived");
+  check(await page.getByRole("button", { name: "Go on with 100 USDT" }).isDisabled(), "it goes on without the risks being ticked");
+  await page.getByRole("checkbox").check();
+  await shot("filled");
+  const early = files.join();
+  check(files.length === 6 && files.every((f) => /deposit|ragequit/.test(f)), `not the files for a deposit and a public exit: ${files}`);
+  await press("Go on with 100 USDT");
+  await title("Your money goes into the shared pool");
+  await page.waitForTimeout(1_500);
+  await shot("going-in");
+  await sees(/^0xbow is checking your money/, 180_000);
+  await shot("checking");
+  check(files.join() === early, `our server was asked for a proof file during the deposit: ${files}`);
+  log("two plain payments in, and the refill wallet put them into the pool");
 
-  // The ASP's own part: it learns the label from the encrypted opening; here a second session of the same wallet tells it.
-  const send = async (): Promise<Hex> => { throw new Error("not used"); };
-  const keys = await openKeys(user.address, (d) => user.signTypedData(d as never), { registered: await readRegistration(client, user.address) });
-  const { session } = await createSession({ address: user.address, keys, chain: client, rpcUrl: fork.rpcUrl, send, circuits: localCircuits, services: fork.services });
-  await fork.approve((await session.exportAccount()).notes[0]!.label as Hex);
-
-  await press(/^Vault/);
-  await page.getByLabel(/^Passphrase/).fill(pass);
-  await page.getByLabel("Type it again").fill(pass);
-  const saved = page.waitForEvent("download");
-  await press("Build my vault");
-  const file = await (await saved).path();
-  await page.getByText("are the only way to what is in this vault").waitFor();
-  await page.locator('input[type="file"]').setInputFiles(file);
-  await page.getByLabel("Vault passphrase").fill("not the right one");
-  await press("Check my copy");
-  await page.getByText("That passphrase does not open this vault.").waitFor({ timeout: 30_000 });
-  await page.getByLabel("Vault passphrase").fill(pass);
-  await shot("6-backup");
-  await press("Check my copy");
-  await page.getByText("When the pool has cleared your deposit").waitFor({ timeout: 30_000 });
-  log("vault built and its copy opened");
+  // The pool's own part. A second device with the same words tells the test which deposit it is.
+  const twin = w.browser();
+  twin.keep(words);
+  await twin.look();
+  const deposit = twin.view().pool!.waiting[0]!;
+  await fork.approve(deposit.label);
+  await look(page);
+  await sees(/^Wait until it says 5\.|^Hardly anybody/, 60_000);
+  await shot("too-few");
+  await press("Refill 20 USDT");
+  await title("Too few people yet");
+  await shot("too-few-asks");
+  await press("Refill anyway");
+  await page.waitForTimeout(6_000);
+  await shot("refilling");
+  await page.locator(".places", { hasText: "Small wallet20.00 USDT" }).waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(4_000);
+  await shot("refilled");
+  check((await usdt(small)) >= parseEther("20"), "the small wallet got less than 20 USDT");
+  log("first refill, against the page's advice");
 
   await page.reload();
-  await open();
-  await page.getByText("The pool has cleared your deposit.").waitFor({ timeout: 60_000 });
-  log("approved, account reopened");
-  const nest = (await page.evaluate("localStorage.getItem('hornbill:active')")) as Address;
-  const wallet0 = asked.length;
+  await press("My refill wallet");
+  await page.getByRole("radio", { name: "10", exact: true }).check({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Refill 10 USDT" }).click({ timeout: 60_000 });
+  await press("Refill anyway");
+  await page.locator(".places", { hasText: "Small wallet30.00 USDT" }).waitFor({ timeout: 120_000 });
+  await press("What do they see?");
+  await title("Looked up just now, as anybody can");
+  await page.locator(".trail .shut", { hasText: "Privacy Pools" }).waitFor({ timeout: 30_000 });
+  await shot("what-they-see");
+  await page.keyboard.press("Escape");
+  log("second refill after the page was closed; one step back stands the pool");
 
-  await press(/^Vault/);
-  await page.getByRole("radio", { name: ASSETS.sgov.name }).check();
-  await page.getByRole("radio", { name: /^25\.\d\d USDT/ }).check();
-  await press("Check how private it is");
-  await page.getByText("I read this and want to go on now.").click();
-  await shot("7-checks");
-  await press("See the price");
-  await page.getByText("At the very least").waitFor({ timeout: 30_000 });
-  await shot("8-review");
-  await press("Buy privately");
-  await lands();
-  if ((await holds(SGOV, nest)) < parseEther("0.2")) throw new Error("the T-bill token is not in the vault");
-  await page.waitForTimeout(3500);
-  await shot("9-nest");
-  await press("OK");
-  log("bought privately");
+  const phone = await open({ ...devices["Pixel 7"] });
+  await phone.page.goto(SITE);
+  await phone.shot("phone-front");
+  await phone.press("Start");
+  await phone.title("Twelve words");
+  await phone.shot("phone-words");
+  await phone.press("I have 12 words");
+  await phone.page.getByLabel(/^The 12 words/).fill(words);
+  await phone.press("Open");
+  await phone.page.getByRole("button", { name: "Take that one again" }).click({ timeout: 60_000 });
+  await phone.shot("phone-small");
+  await phone.press("Check it");
+  await phone.page.getByLabel(/^It has had payments before/).fill(big.address);
+  await phone.press("Check it");
+  await phone.page.locator(".places", { hasText: "Small wallet30.00 USDT" }).waitFor({ timeout: 60_000 });
+  await phone.shot("phone-home");
+  await phone.press("Take it home");
+  await phone.page.getByLabel("To which address").fill(reserve);
+  await phone.page.getByLabel(/^How much/).fill("40");
+  await phone.shot("phone-take-home");
+  await phone.press("Take 40 USDT home");
+  await phone.page.getByRole("dialog").waitFor({ state: "detached", timeout: 120_000 });
+  check((await usdt(reserve)) >= parseEther("40"), "less than 40 USDT came home");
+  log("a phone with the words alone took 40 USDT home in private");
 
-  await press(/^Vault/);
-  await press("Plan");
-  await page.getByLabel("Say it in your words").fill("aggressive, 50 every week, 2 buys");
-  await press("Read it");
-  await page.getByText(/^Understood:/).waitFor();
-  await shot("10-plan");
-  await press("Next: how much, how often");
-  await shot("10-plan-pace");
-  await press("Check the plan");
-  await shot("11-plan-check");
-  await press("Save the plan");
-  await press("See the price");
-  await press("Buy privately");
-  await lands();
-  if ((await holds(ASSETS.btcb.address, nest)) === 0n) throw new Error("the plan's Bitcoin is not in the vault");
-  await page.waitForTimeout(3500);
-  await press("OK");
-  await page.getByText(/^Next buy around .* 1 of 2 done\./).waitFor();
-  await shot("12-plan-running");
-  log("one buy of a plan went through, the next one waits");
+  // From the first word until here, nobody was told about both sides.
+  const inPool = await Promise.all([...new Set((await client.getLogs({ address: POOL.poolVault, fromBlock: start })).map((l) => l.transactionHash))].map((hash) => client.getTransactionReceipt({ hash })));
+  const notes = (l: typeof inPool) => l.flatMap((r) => [r.transactionHash as string, ...parseEventLogs({ abi: poolAbi, eventName: "Transacted", logs: r.logs }).flatMap((t) => t.args.outputCommitments.map((n) => toHex(n)))]);
+  const [own, refills, home] = [(r: (typeof inPool)[number]) => isAddressEqual(r.from, D), (r: (typeof inPool)[number]) => payee(r.logs).to === small, (r: (typeof inPool)[number]) => payee(r.logs).to === reserve].map((is) => inPool.filter(is)) as [typeof inPool, typeof inPool, typeof inPool];
+  check([own, refills, home].map((l) => l.length).join() === "1,2,1", `found ${own.length} payments of the refill wallet, ${refills.length} refills and ${home.length} way home`);
+  const put = [D, big.address, deposit.commitment, deposit.label, toHex(deposit.shares), ...notes(own)];
+  const near = [...put, reserve, ...notes(home)];
+  const far = [small, ...notes(refills)];
+  const LIST = `${PLACES.ours}payouts `;
+  const named = (who: keyof typeof heard, l: string[]) => l.filter((a) => heard[who].some((q) => !q.startsWith(LIST) && (q.includes(a.replace(/^0x0*/, "").toLowerCase()) || q.includes(BigInt(a).toString()))));
+  // The relayer has to know whom it pays.
+  const told = { ours: named("ours", near), node: named("node", far), asp: named("asp", [...near, ...far]), relayer: named("relayer", put) };
+  check(Object.values(told).flat().length === 0, `somebody heard too much: ${JSON.stringify(told)}`);
+  const asked = { ours: named("ours", [small]), node: named("node", [D]), relayer: named("relayer", [small, reserve]) };
+  check(Object.values(asked).flat().length === 4, `the question itself is wrong, only these were found: ${JSON.stringify(asked)}`);
+  // Who got the payments was asked for everybody's at once, never for one of them.
+  const everybody = (await fetchPublicRecord(fork.services)).spends.filter((p) => p.asset === PP_USDT.toLowerCase()).map((p) => p.hash);
+  const lists = heard.ours.filter((q) => q.startsWith(LIST)).map((q) => JSON.parse(q.slice(LIST.length)).hashes as string[]);
+  check(lists.length > 0 && lists.every((l) => l.length > 100 && l.every((h, i) => h === everybody[i])), `asked about chosen payments: ${lists.map((l) => l.length)}`);
+  check(strangers.size === 0, `the page talked to ${[...strangers]}`);
+  log(`nobody was told about both sides (asked: ${Object.entries(heard).map(([who, l]) => `${who} ${l.length}`).join(", ")}; lists of ${lists.map((l) => l.length).join(", ")})`);
 
-  await press(/^Vault/);
-  await press("Swap");
-  await page.getByLabel("From").selectOption({ label: ASSETS.btcb.name });
-  await page.getByRole("radio", { name: "Half" }).check();
-  await page.getByLabel("Into").selectOption({ label: ASSETS.xaut.name });
-  await shot("13-swap");
-  await press(/^See the price for/);
-  await page.getByLabel("Vault passphrase").fill(pass);
-  await shot("14-swap-review");
-  await press("Sign and send");
-  await settles(/Swapped inside the vault\.|order went through/);
-  if ((await holds(ASSETS.xaut.address, nest)) === 0n) throw new Error("no gold in the vault");
-  await press("OK");
-  log("swapped inside the vault");
+  // The worst day: the pool's index and its relayer do not answer, and the page is opened anew.
+  fork.down = "both";
+  await phone.page.reload();
+  await phone.press("My refill wallet");
+  await phone.title("Your refill wallet", 60_000);
+  await phone.sees("The pool's public index did not answer. Try again in a minute.", 60_000);
+  await phone.shot("phone-nobody-answers");
+  await phone.press("Take it home");
+  await phone.page.getByRole("checkbox").check();
+  await phone.shot("phone-in-public");
+  await phone.press("Take it out in public");
+  await phone.page.getByLabel("To your big wallet").fill(big.address, { timeout: 180_000 });
+  await phone.page.getByLabel(/^Your earlier payments could not be read/).check();
+  const before = await usdt(big.address);
+  await phone.shot("phone-send-back");
+  await phone.page.getByRole("button", { name: /^Send back/ }).last().click();
+  await phone.page.getByRole("dialog").waitFor({ state: "detached", timeout: 60_000 });
+  const back = (await usdt(big.address)) - before;
+  check(back > parseEther("29"), `only ${formatEther(back)} USDT went back`);
+  log("with nobody left but BNB Chain, the rest went home in public");
 
-  const to = privateKeyToAccount(generatePrivateKey()).address;
-  await press(/^Take out/);
-  await page.getByRole("radio", { name: /SGOVon$/ }).first().check();
-  await page.getByLabel("Send to").fill(user.address);
-  await page.getByText("This is the wallet you deposited from.").waitFor();
-  if (await page.getByRole("button", { name: "See the price" }).isEnabled()) throw new Error("the link to the vault needs a yes first");
-  await page.getByLabel("Send to").fill(to);
-  await press("See the price");
-  await page.getByText("has never sent anything").waitFor({ timeout: 30_000 });
-  await page.getByLabel("Vault passphrase").fill(pass);
-  await shot("15-take-out");
-  await press("Sign and send");
-  await settles(/^Sent to|order went through/);
-  const got = await holds(USDT, to);
-  if (got < parseEther("24")) throw new Error(`only ${got} USDT arrived`);
-  await press("OK");
-  log("sold and taken out through our server");
+  // The BNB stays until somebody can say that the pool is empty.
+  check((await client.getBalance({ address: D })) > parseEther("0.0005"), "the BNB went away too early");
+  fork.down = null;
+  await phone.sees("Nothing of yours is in the pool now.", 60_000);
+  await phone.shot("phone-empty");
+  await phone.press("Take it home");
+  await phone.page.getByLabel("To your big wallet").fill(big.address);
+  await phone.press("Send back the rest");
+  await phone.page.getByRole("dialog").waitFor({ state: "detached", timeout: 60_000 });
+  check((await client.getBalance({ address: D })) < parseEther("0.00002"), "BNB stayed behind");
+  check(named("ours", near).length === 0, "Hornbill's server heard of the refill wallet");
+  await phone.press("Take it home");
+  await phone.press("12 words");
+  await phone.page.getByRole("checkbox").check();
+  await phone.press("Forget them in this browser");
+  await phone.title("They see your pocket. Not your nest.");
+  check((await phone.page.evaluate("localStorage.length")) === 0, "something was left in this browser");
+  log("the last BNB followed, and the phone forgot the words");
 
-  // Another device, with no wallet, no pool and no relayer: the file and the passphrase are enough.
-  const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const bare = await other.newPage();
-  bare.setDefaultTimeout(12_000);
-  await bare.route(`${new URL(fork.services.asp).origin}/**`, (r) => r.abort());
-  await bare.goto("http://127.0.0.1:8655/");
-  await bare.getByRole("button", { name: "Start saving" }).click();
-  await bare.getByRole("button", { name: "Open a vault file" }).click();
-  await bare.locator('input[type="file"]').setInputFiles(file);
-  await bare.getByLabel("Its passphrase").fill(pass);
-  await bare.getByRole("button", { name: "Open this vault" }).click();
-  await bare.getByRole("radio", { name: /XAUt$/ }).first().check({ timeout: 60_000 });
-  await bare.getByRole("radio", { name: ASSETS.xaut.symbol, exact: true }).check();
-  await bare.getByLabel("Send to").fill(to);
-  await bare.getByRole("button", { name: "Check it" }).click();
-  await bare.getByLabel("Vault passphrase").fill(pass, { timeout: 30_000 });
-  if (shots) await bare.screenshot({ path: `${shots}/15-bare-nest.png` });
-  await bare.getByRole("button", { name: "Sign and send" }).click();
-  await settles(/^Sent to|order went through/, bare);
-  if ((await holds(ASSETS.xaut.address, to)) === 0n) throw new Error("the gold did not leave the vault");
-  await other.close();
-  log("took gold out on another device, without a wallet or the pool");
-
-  const friend = privateKeyToAccount(generatePrivateKey()).address;
-  await press(/^Take out/);
-  await press("Privately");
-  await page.getByRole("radio", { name: /^25\.\d\d USDT/ }).check();
-  await page.getByLabel("Send to").fill(friend);
-  await press("See the fee");
-  await page.getByText("Leaves the pool").waitFor({ timeout: 30_000 });
-  await shot("16-pay-out");
-  await press("Pay out privately");
-  await page.getByText(/arrived at/).waitFor({ timeout: 90_000 });
-  if ((await holds(USDT, friend)) < parseEther("24.9")) throw new Error("the private payout is short");
-  if (asked.length !== wallet0) throw new Error("the wallet was asked for something after the deposit");
-  await press("OK");
-  log("paid out privately; the wallet has signed nothing since the deposit");
-
-  await press(/^Take out/);
-  await press("In public");
-  await page.getByText("This is what was left after a purchase or a payment.").waitFor();
-  if (await page.getByRole("button", { name: "Take back in public" }).isEnabled()) throw new Error("the link to the vault needs a yes first");
-  await shot("17-back-warning");
-  await page.getByText("will be linked for good.").click();
-  refuseApproval = true;
-  await press("Take back in public");
-  await page.getByText("One step is left.", { exact: true }).waitFor({ timeout: 60_000 });
-  refuseApproval = false;
-  await press("Turn it into USDT");
-  await page.getByText("The USDT is back in your wallet").waitFor({ timeout: 60_000 });
-  const back = await holds(USDT, user.address);
-  if (back < parseEther("225")) throw new Error(`only ${back} USDT is back in the wallet`);
-  log("took the rest back in public after a cancelled step");
-
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await phone.goto("http://127.0.0.1:8655/");
-  const wide = await phone.evaluate(() => document.documentElement.scrollWidth);
-  if (wide > 390) throw new Error(`the page is ${wide}px wide on a phone`);
-  if (shots) await phone.screenshot({ path: `${shots}/18-phone.png` });
+  check(broken.length === 0, `the page complained: ${broken.join(" | ")}`);
   log("passed");
 } catch (e) {
   failed = true;
   console.error(e);
-  if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: `${shots}/failed.png`, fullPage: true });
+  console.error("the page said:", broken);
+  if (shots) for (const [i, c] of browser.contexts().entries()) await c.pages()[0]?.screenshot({ path: `${shots}/failed-${i}.png` });
 }
 await browser.close();
 server.close();
-fork.stop();
-a.stop();
+w.stop();
 process.exit(failed ? 1 : 0);

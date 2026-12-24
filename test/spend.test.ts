@@ -1,476 +1,390 @@
-/** What an offer, a price or an answer must look like before any money moves. No network. */
-import { FeeCommitmentExpired, PAYOUT_ROUTING_ABI, RELAY_SWAP_ROUTING_ABI, type RelayerInfo, RelayerRejected } from "@0xbow/privacy-pools-v2-sdk";
-import { readFileSync } from "node:fs";
-import { type Address, type Hex, encodeAbiParameters, encodeEventTopics, encodeFunctionData, erc20Abi, parseAbi, parseEther, toHex, zeroAddress } from "viem";
+/** A payment out of the pool: what is refused before any money moves, and what is made of an answer that never came. No network. */
+import { PAYOUT_ROUTING_ABI, type RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
+import { type Address, type Hex, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseEther, toHex, zeroAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASSETS, LIFI_DIAMOND, POOL, PP_USDT, RELAYER_ADDRESS, SGOV, USDT } from "../src/core/config.ts";
-import { NEST_CODE, type NestReader, assertNest, assertReceiver, codeOf, submit } from "../src/core/exit.ts";
-import { decodeSwap, quoteSwap, swapAbi } from "../src/core/lifi.ts";
-import { insides, swapQuotes } from "../src/core/pool.ts";
-import { FEEDS, costBps, leastFor, median30, mostCost, readPrices } from "../src/core/prices.ts";
-import { type Attempt, OfferChanged, type PoolReader, boughtInto, checkPayout, offerBuy, partsFor, pickNotes, reach, relayOffer, settleAttempt } from "../src/core/spend.ts";
+import { poolAbi } from "../src/core/abi.ts";
+import { LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, RELAYER_ADDRESS, USDT, mostOut } from "../src/core/config.ts";
+import type { Payee } from "../src/core/payout.ts";
+import { insides } from "../src/core/pool.ts";
+import type { PublicSpend } from "../src/core/record.ts";
+import { type Attempt, type PoolReader, assertReceiver, checkPayout, payOut, payments, pickNote, settleAttempt } from "../src/core/spend.ts";
 
-const NEST: Address = "0x00000000000000000000000000000000000b0b01";
-const THIEF: Address = "0x00000000000000000000000000000000000000Bd";
+const SMALL = getAddress("0x00000000000000000000000000000000000b0b02");
+const THIEF = getAddress("0x00000000000000000000000000000000000badbd");
+const AAVE: Address = "0x00000000000000000000000000000000000000a5";
 const e = (n: number) => parseEther(String(n));
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
-
-const step = (sendingAssetId: Address, receivingAssetId: Address, fromAmount: bigint, requiresDeposit: boolean) => ({ callTo: THIEF, approveTo: THIEF, sendingAssetId, receivingAssetId, fromAmount, callData: "0x" as Hex, requiresDeposit });
-function route({ receiver = NEST, amount = e(25), minimum = 995n * 10n ** 15n, from = USDT, into = SGOV as Address } = {}) {
-  const steps = [step(from, from, amount, true), step(from, into, (amount * 9975n) / 10_000n, false)];
-  return encodeFunctionData({ abi: swapAbi, functionName: "swapTokensMultipleV3ERC20ToERC20", args: [toHex(1, { size: 32 }), "lifi-api", "", receiver, minimum, steps] });
-}
-
-describe("LI.FI's call data", () => {
-  const want = { from: USDT, into: SGOV, receiver: NEST };
-  it("reads the amount and the minimum of both swap functions", () => {
-    expect(decodeSwap(route(), want)).toEqual({ amount: e(25), minimum: 995n * 10n ** 15n });
-    const single = encodeFunctionData({ abi: swapAbi, functionName: "swapTokensSingleV3ERC20ToERC20", args: [toHex(1, { size: 32 }), "", "", NEST, 7n, step(USDT, SGOV, 5n, true)] });
-    expect(decodeSwap(single, want)).toEqual({ amount: 5n, minimum: 7n });
-  });
-  it("refuses another receiver, other tokens, no minimum, unknown functions and hidden bytes", () => {
-    expect(() => decodeSwap(route({ receiver: THIEF }), want)).toThrow("another receiver");
-    expect(() => decodeSwap(route({ from: PP_USDT }), want)).toThrow("token to sell");
-    expect(() => decodeSwap(route({ into: PP_USDT }), want)).toThrow("token to buy");
-    expect(() => decodeSwap(route({ minimum: 0n }), want)).toThrow("no lower limit");
-    expect(() => decodeSwap(`0xdeadbeef${route().slice(10)}`, want)).toThrow("does not know");
-    expect(() => decodeSwap(`${route()}00`, want)).toThrow("does not know");
-  });
-
-  const answer = (o: { data?: Hex; minimum?: bigint; tool?: string; to?: Address; value?: string } = {}) => ({
-    tool: o.tool ?? "good",
-    estimate: { toAmount: String(e(1)), toAmountMin: String(o.minimum ?? 995n * 10n ** 15n), approvalAddress: LIFI_DIAMOND },
-    transactionRequest: { to: o.to ?? LIFI_DIAMOND, data: o.data ?? route({ minimum: o.minimum }), value: o.value ?? "0x0", gasLimit: "0x100000", chainId: 56 },
-  });
-  const asked: URLSearchParams[] = [];
-  const serve = (...answers: object[]) => {
-    asked.length = 0;
-    vi.stubGlobal("fetch", async (u: string) => {
-      asked.push(new URL(u).searchParams);
-      return Response.json(answers[Math.min(asked.length, answers.length) - 1]);
-    });
-    return quoteSwap({ ...want, holder: NEST, amount: e(25) });
-  };
-  it("asks for our limits and takes a good offer", async () => {
-    expect(await serve(answer())).toMatchObject({ expected: e(1), minimum: 995n * 10n ** 15n, gas: 0x100000n });
-    expect(Object.fromEntries(asked[0]!)).toMatchObject({ slippage: "0.005", maxPriceImpact: "0.01", denyExchanges: "fly,bitget,lifiIntentsDex", fromAmount: String(e(25)), toAddress: NEST });
-    // LI.FI publishes swaps by that name.
-    expect(asked[0]!.has("integrator")).toBe(false);
-  });
-  it("refuses a changed offer at once", async () => {
-    await expect(serve(answer({ data: route({ receiver: THIEF }) }))).rejects.toThrow("another receiver");
-    await expect(serve(answer({ data: route({ amount: e(12.5) }) }))).rejects.toThrow("another amount");
-    await expect(serve(answer({ data: route({ minimum: 1n }) }))).rejects.toThrow("differs from its own offer");
-    await expect(serve(answer({ minimum: 1n }))).rejects.toThrow("too loose");
-    await expect(serve(answer({ to: THIEF }))).rejects.toThrow("another contract");
-    await expect(serve(answer({ value: "0x1" }))).rejects.toThrow("request for BNB");
-    await expect(serve({})).rejects.toThrow("incomplete");
-    expect(asked).toHaveLength(1);
-  });
-  it("asks for another route when it cannot read one, and gives up after three", async () => {
-    const odd = (tool: string) => answer({ data: "0x12345678", tool });
-    await serve(odd("one"), odd("two"), answer());
-    expect(asked.map((p) => p.get("denyExchanges"))).toEqual(["fly,bitget,lifiIntentsDex", "fly,bitget,lifiIntentsDex,one", "fly,bitget,lifiIntentsDex,one,two"]);
-    await expect(serve(odd("one"), odd("two"), odd("three"))).rejects.toThrow("does not know");
-    expect(asked).toHaveLength(3);
-  });
-});
-
-/** A chain that answers from a list. */
-const HEAD = 1000n;
+/** A share is worth 1.006 USDT here. */
+const worth = (shares: bigint) => (shares * 1006n) / 1000n;
+const sharesOf = (usdt: bigint) => (usdt * 1000n) / 1006n;
 const now = () => BigInt(Math.floor(Date.now() / 1000));
-type Answers = Record<string, (address: Address, args: readonly any[]) => unknown>;
-function chain(o: Answers = {}): PoolReader & NestReader {
-  const live: Answers = {
-    getCurrentBlockTimestamp: () => now(),
-    getSValue: () => [1031n * 10n ** 15n, false],
-    decimals: () => 8,
-    description: (a) => Object.values(FEEDS).find((f) => f.address === a)!.description,
-    latestRoundData: (a) => [1n, ({ [FEEDS.usdt.address]: 1n, [FEEDS.btcb.address]: 90_000n, [FEEDS.wbnb.address]: 900n, [FEEDS.xaut.address]: 4_000n } as Record<string, bigint>)[a]! * 10n ** 8n, now(), now(), 1n],
-    previewRedeem: (_, [shares]) => (shares * 1006n) / 1000n,
-    balanceOf: () => 0n,
-    ...o,
-  };
-  const one = ({ address, functionName, args = [] }: any) => {
-    if (!live[functionName]) throw new Error(`not expected: ${functionName}`);
-    return live[functionName](address, args);
-  };
-  return {
-    multicall: async ({ contracts, allowFailure }: any) =>
-      contracts.map((c: any) => {
-        if (!allowFailure) return one(c);
-        try {
-          return { status: "success", result: one(c) };
-        } catch (error) {
-          return { status: "failure", error };
-        }
-      }),
-    readContract: async (c: any) => one(c),
-    getLogs: async () => live.logs?.(zeroAddress, []) ?? [],
-    getTransactionReceipt: async ({ hash }: any) => one({ functionName: "receipt", args: [hash] }),
-    getCode: async ({ address }: any) => live.code?.(address, []),
-    getBlockNumber: async () => HEAD,
-    getBlock: async () => ({ number: HEAD, timestamp: live.time ? live.time(zeroAddress, []) : now() }),
-  } as never;
-}
-
-it("shares the pool's name with LI.FI, except for T-bills, which go under our own", async () => {
-  const names: (string | null)[] = [];
-  vi.stubGlobal("fetch", async (u: string | URL) => (names.push(new URL(u).searchParams.get("integrator")), Response.json({ message: "none" }, { status: 404 })));
-  for (const { address } of Object.values(ASSETS)) await swapQuotes.getSwapQuote({ fromChainId: 56, toChainId: 56, fromToken: USDT, toToken: address, fromAddress: NEST, amount: "1", amountType: "from" } as never).catch(() => {});
-  expect(new Set(names)).toEqual(new Set(["hornbill", "privacy-pools-v2"]));
-  expect(names[Object.keys(ASSETS).indexOf("sgov")]).toBe("hornbill");
-});
-
-describe("prices", () => {
-  const round = (feed: Address, answer: bigint, age = 0n) => ({ latestRoundData: (a: Address) => (a === feed ? [1n, answer, 0n, now() - age, 1n] : [1n, 10n ** 8n, 0n, now(), 1n]) });
-  it("reads all of them in one go", async () => {
-    expect(await readPrices(chain())).toEqual({ usdt: 10n ** 8n, asset: { sgov: (10047500000n * 1031n) / 1000n, xaut: 3980n * 10n ** 8n, btcb: 90_000n * 10n ** 8n, wbnb: 900n * 10n ** 8n } });
-  });
-  it("has no price for what is old, odd, unread or paused", async () => {
-    const btc = FEEDS.btcb.address;
-    for (const o of [round(btc, 90_000n * 10n ** 8n, 3700n), round(btc, 90_000n * 10n ** 8n, -400n), round(btc, 0n), round(btc, -5n), round(btc, 9n * 10n ** 8n)]) expect((await readPrices(chain(o))).asset.btcb).toBeNull();
-    expect((await readPrices(chain({ decimals: (a) => (a === btc ? 18 : 8) }))).asset).toMatchObject({ btcb: null, wbnb: 900n * 10n ** 8n });
-    const swapped = (a: Address) => (a === btc ? "BNB / USD" : Object.values(FEEDS).find((f) => f.address === a)!.description);
-    expect((await readPrices(chain({ description: swapped }))).asset.btcb).toBeNull();
-    for (const s of [[10n ** 18n, true], [0n, false], [3n * 10n ** 18n, false]]) expect((await readPrices(chain({ getSValue: () => s }))).asset.sgov).toBeNull();
-  });
-  it("a node stuck in the past does not make an old price new", async () => {
-    const old = now() - 7200n;
-    await expect(readPrices(chain({ getCurrentBlockTimestamp: () => old, latestRoundData: () => [1n, 10n ** 8n, 0n, old, 1n] }))).rejects.toThrow("price of USDT");
-  });
-  it("stops when USDT is not close to a dollar", async () => {
-    for (const p of [97_000_000n, 103_000_000n]) await expect(readPrices(chain(round(FEEDS.usdt.address, p)))).rejects.toThrow("has not moved");
-    await expect(readPrices(chain({ getCurrentBlockTimestamp: () => { throw new Error("down"); } }))).rejects.toThrow("price of USDT");
-  });
-  it("counts the worse side, and leastFor is the exact edge of the limit", async () => {
-    const p = await readPrices(chain());
-    expect(costBps(p, { token: "usdt", amount: e(90_000) }, { token: "btcb", amount: e(1) })).toBe(0);
-    expect(costBps(p, { token: "usdt", amount: e(100) }, { token: "btcb", amount: e(0.0011) })).toBe(100);
-    expect(costBps(p, { token: "usdt", amount: e(100) }, { token: "btcb", amount: e(0.0011) }, e(1))).toBe(0);
-    // Gold counts for 0.5% less when it is bought, and for 0.5% more when it is sold.
-    expect(costBps(p, { token: "usdt", amount: e(3980) }, { token: "xaut", amount: 1_000_000n })).toBe(50);
-    expect(costBps(p, { token: "xaut", amount: 1_000_000n }, { token: "usdt", amount: e(3980) })).toBe(50);
-    for (const [from, into, amount] of [["usdt", "xaut", e(25)], ["xaut", "sgov", 7_000n], ["wbnb", "usdt", e(0.03)]] as const) {
-      const limit = mostCost(from, into);
-      const least = leastFor(p, { token: from, amount }, into, limit)!;
-      expect(costBps(p, { token: from, amount }, { token: into, amount: least })).toBeLessThanOrEqual(limit);
-      expect(costBps(p, { token: from, amount }, { token: into, amount: least - 1n })).toBeGreaterThan(limit);
-    }
-    expect(costBps({ ...p, asset: { ...p.asset, btcb: null } }, { token: "usdt", amount: 1n }, { token: "btcb", amount: 1n })).toBeNull();
-  });
-  it("finds the middle of 30 days, and nothing when the history is short", async () => {
-    // A round every hour; the price is 60,000 + the age in days.
-    const start = now();
-    const newest = (3n << 64n) + 2000n;
-    const at = (id: bigint) => {
-      const age = newest - id;
-      return [id, (60_000n + (age * 3600n) / 86_400n) * 10n ** 8n, 0n, start - age * 3600n, id];
-    };
-    const history = (rounds: bigint) => chain({ latestRoundData: () => at(newest), getRoundData: (_, [id]) => { if (newest - id > rounds) throw new Error("No data present"); return at(id); } });
-    expect(await median30(history(5000n), "btcb")).toBe(60_015n * 10n ** 8n);
-    expect(await median30(history(200n), "btcb")).toBeNull();
-    expect(await median30(history(5000n), "sgov")).toBeNull();
-  });
-});
-
-const relayer: RelayerInfo = { url: "http://relayer", name: "x", status: "active", chainId: 56, chainType: "evm", address: RELAYER_ADDRESS, processorAddress: POOL.relay };
-const SHARES = e(25);
-/** 25 shares are 25.15 USDT; the fee is 0.07 shares. At 103.59 USD, 0.24 SGOVon are worth 24.86 USD. */
-function purchase(change: Record<string, unknown> = {}, o: { data?: Hex; fee?: bigint; minimum?: bigint; expires?: number } = {}) {
-  const fee = o.fee ?? e(0.07);
-  const minimum = o.minimum ?? e(0.24);
-  const swapped = (((SHARES - fee) * 1006n) / 1000n * 9970n) / 10_000n;
-  const swapCalldata = o.data ?? route({ amount: swapped, minimum });
-  const routing = {
-    swapTarget: LIFI_DIAMOND, approvalAddress: LIFI_DIAMOND, outputToken: SGOV, recipient: NEST, feeRecipient: THIEF, fallbackAddress: NEST, dustRecipient: NEST,
-    feeAmount: fee, minOutputAmount: minimum, nativeGas: 0n, swapValue: 0n, gasSwapMaxInput: 0n, gasSwapCalldata: "0x", swapCalldata,
-    dustRescue: { chainId: 0n, tokenId: zeroAddress, isCanonical: false, spendingPubKey: "0x", viewingPubKey: "0x" }, ...change,
-  };
-  const feeCommitment = { data: encodeAbiParameters(RELAY_SWAP_ROUTING_ABI, [routing] as never), asset: PP_USDT, amountSent: String(SHARES), feeAmount: String(fee), expiration: o.expires ?? Date.now() + 120_000 };
-  return { selectedQuote: { relayerInfo: relayer, quote: { feeAmount: String(fee), feeCommitment } }, swapCalldata, minOutputAmount: toHex(minimum), feeAmount: String(fee), netAmount: toHex(SHARES - fee), estimatedOutput: String((minimum * 1000n) / 995n), swapTarget: LIFI_DIAMOND, approvalAddress: LIFI_DIAMOND, dustRecipient: NEST };
-}
+const FEE = e(0.046);
 const NOTE = toHex(7, { size: 32 });
 const TX = toHex(99, { size: 32 });
 /** What the proof makes, and the number that shows NOTE as spent. */
 const MADE = toHex(555, { size: 32 });
 const nullifierOf = (c: Hex) => BigInt(c) + 1000n;
-interface Note { status: string; spentAtBlock?: Hex; value: string }
-function account(quotes: object[], relay: (n: Note) => Promise<unknown> = async () => { throw new Error("not expected"); }) {
-  const note = { commitment: NOTE, label: "0x9" as Hex, txHash: "0x00" as Hex, tokenId: PP_USDT, value: String(e(50)), status: "ACTIVE", spentAtBlock: undefined as Hex | undefined };
-  const hands: { before: ((made: Hex[]) => void) | null } = { before: null };
-  const notes = [note];
-  const session = {
-    exportAccount: async () => ({ notes }),
-    discoverNotes: vi.fn(async (): Promise<unknown> => []),
-    prepareSwapQuote: vi.fn(async () => (quotes.length > 1 ? quotes.shift() : quotes[0])),
-    relayWithdrawAndSwap: vi.fn(async () => (hands.before!([MADE]), relay(note))),
-  };
-  insides.set(session, { hands, nullifierOf });
-  return { note, notes, session: session as unknown as Parameters<typeof offerBuy>[0]["session"], spies: session };
-}
-const buy = (quote: object, client = chain()) => offerBuy({ session: account([quote]).session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES });
 
-describe("an offer to buy", () => {
-  it("adds up", async () => {
-    const o = await buy(purchase());
-    expect(o).toMatchObject({ kind: "buy", asset: "sgov", to: NEST, shares: SHARES, paidUsdt: e(25.15), feeUsdt: e(0.07042), minimum: e(0.24), inputs: [NOTE] });
-    // 25.15 less 0.0752 unswapped and 24.795 (0.24 x 103.59 less 0.27%) is 0.28, or 1.113%.
-    expect(o.costBps).toBe(112);
+/** A chain that answers from a list. */
+type Answers = Partial<{ previewDeposit(n: bigint): bigint; previewRedeem(n: bigint): bigint; receipt(hash: Hex): unknown; time(): bigint }>;
+function chain(o: Answers = {}): PoolReader {
+  const rate = { previewDeposit: o.previewDeposit ?? sharesOf, previewRedeem: o.previewRedeem ?? worth } as Record<string, (n: bigint) => bigint>;
+  return {
+    readContract: async ({ functionName, args }: { functionName: string; args: [bigint] }) => rate[functionName]!(args[0]),
+    getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
+      if (!o.receipt) throw new Error("not found");
+      return o.receipt(hash);
+    },
+    getBlock: async () => ({ timestamp: o.time?.() ?? now() }),
+  } as never;
+}
+
+/** The pool's public list of payments, everybody's. */
+let listed: PublicSpend[];
+const row = (hash: Hex, spent: Hex, made: Hex, o: Partial<PublicSpend> = {}): PublicSpend => ({ asset: PP_USDT, shares: sharesOf(e(20)) + FEE, time: 1234, outputs: [String(BigInt(made))], hash, nullifiers: [String(nullifierOf(spent))], ...o });
+
+const relayer: RelayerInfo = { url: "http://relayer", name: "x", status: "active", chainId: 56, chainType: "evm", address: RELAYER_ADDRESS, processorAddress: POOL.relay };
+interface Terms { to?: Address; fee?: bigint; gas?: bigint; expires?: number; sent?: bigint }
+/** The relayer's side: its terms for what it is asked, and what it does with a payment it is handed. */
+let asked: { path: string; body: any }[];
+let terms: Terms[];
+let relay: () => Promise<Response>;
+beforeEach(() => {
+  asked = [];
+  listed = [];
+  terms = [{}];
+  relay = async () => Response.json({ txHash: TX });
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  vi.stubGlobal("fetch", async (url: string, i: RequestInit) => {
+    const { pathname } = new URL(url);
+    const body = JSON.parse(String(i.body));
+    asked.push({ path: pathname, body });
+    if (pathname.startsWith("/v1/relay/")) return relay();
+    const t = terms.length > 1 ? terms.shift()! : terms[0]!;
+    const fee = t.fee ?? FEE;
+    const routing = { recipient: t.to ?? body.recipient, feeRecipient: RELAYER_ADDRESS, feeAmount: fee, nativeGas: t.gas ?? (body.extraGas ? 3n * 10n ** 13n : 0n) };
+    const sent = String(t.sent ?? BigInt(body.amount) + fee);
+    const feeCommitment = { data: encodeAbiParameters(PAYOUT_ROUTING_ABI, [routing] as never), asset: PP_USDT, amountSent: sent, amountReceived: body.amount, recipient: body.recipient, extraGas: body.extraGas, feeAmount: String(fee), expiration: t.expires ?? Date.now() + 120_000, signedRelayerCommitment: "0x00" };
+    return Response.json({ txCost: "1", gasPrice: "1", feeAmount: String(fee), amountSent: sent, amountReceived: body.amount, feeCommitment });
   });
-  it("is refused when any bound field is not ours", async () => {
-    const cases: [Record<string, unknown>, string][] = [
-      [{ recipient: THIEF }, "another receiver"], [{ dustRecipient: THIEF }, "another receiver"], [{ outputToken: PP_USDT }, "another token"], [{ swapTarget: THIEF }, "unknown swap contract"], [{ approvalAddress: THIEF }, "unknown swap contract"],
-      [{ nativeGas: 1n }, "extra steps"], [{ swapValue: 1n }, "extra steps"], [{ gasSwapMaxInput: 1n }, "extra steps"], [{ gasSwapCalldata: "0x00" }, "extra steps"], [{ feeAmount: 1n }, "two different fees"], [{ feeRecipient: zeroAddress }, "two different fees"],
-      [{ minOutputAmount: 1n }, "lower limits"], [{ swapCalldata: "0x00" }, "another swap"],
-    ];
-    for (const [change, why] of cases) await expect(buy(purchase(change)), JSON.stringify(Object.keys(change))).rejects.toThrow(why);
-    await expect(buy(purchase({}, { data: route({ receiver: THIEF, minimum: e(0.24) }) }))).rejects.toThrow("another receiver");
-    await expect(buy(purchase({}, { data: "0x12345678" }))).rejects.toThrow("does not know");
-    await expect(buy(purchase({}, { data: route({ amount: e(12), minimum: e(0.24) }) }))).rejects.toThrow("another amount to swap");
-    await expect(buy(purchase({}, { data: route({ amount: e(26), minimum: e(0.24) }) }))).rejects.toThrow("another amount to swap");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+const quotes = () => asked.filter((a) => a.path === "/v1/quote/evm/56/receive");
+const handed = () => asked.filter((a) => a.path === "/v1/relay/evm/56/withdrawal");
+
+const FLOOR = toHex(123456n);
+/** An account with one note of 50 shares. `spend` changes it once the proof has been made. */
+function account(o: { spend?: (n: any) => void; pays?: bigint; prove?: () => void } = {}) {
+  const note = { commitment: NOTE, label: "0x9" as Hex, txHash: "0x00" as Hex, tokenId: PP_USDT, value: String(e(50)), status: "ACTIVE", createdAtBlock: "0x1" as Hex, spentAtBlock: null as Hex | null };
+  const notes = [note];
+  const prepareYieldWithdrawRelay = vi.fn(async ({ signedFeeCommitment }: any) => {
+    o.prove?.();
+    o.spend?.(note);
+    const proof = { proof: { pi_a: ["0x1", "0x2", "0x3"], pi_b: [["0x1", "0x2"], ["0x1", "0x2"], ["0x1", "0x2"]], pi_c: ["0x1", "0x2", "0x3"], protocol: "groth16", curve: "bn128" }, publicSignals: ["0x3ef", MADE, "0x1"] };
+    return { quotedUnderlyingOut: o.pays ?? worth(BigInt(signedFeeCommitment.amountReceived)), relayParams: { proof, noteData: [], signedFeeCommitment, inputNullifierNumber: 1, outputCommitmentNumber: 1, processorAddress: PP_USDT_ROUTER, minUnderlyingOut: FLOOR } };
   });
-  it("is refused with a greedy fee, a bad price or no price", async () => {
-    await expect(buy(purchase({}, { fee: e(20) }))).rejects.toThrow("fee of 20.12 USDT");
-    await expect(buy(purchase({}, { fee: e(0.13) }))).rejects.toThrow("too much for this amount");
-    await expect(buy(purchase({}, { minimum: e(0.12) }))).rejects.toThrow("too much. Your money is still in the pool");
-    await expect(buy(purchase(), chain({ getSValue: () => [10n ** 18n, true] }))).rejects.toThrow("no independent price");
-    await expect(buy(purchase(), chain({ previewRedeem: (_, [s]) => s * 2n }))).rejects.toThrow("price for one share");
+  const session = { exportAccount: async () => ({ notes }), discoverNotes: vi.fn(async (): Promise<unknown> => []), yieldFor: () => ({ withdraw: { prepareYieldWithdrawRelay } }) };
+  insides.set(session, { nullifierOf, latest: () => ({ spends: listed }) as never });
+  return { note, notes, session: session as never, spies: { ...session, prepareYieldWithdrawRelay } };
+}
+
+const receipt = (got: bigint, to = SMALL, made = MADE, blockNumber = 5n, spent = NOTE) => ({
+  status: "success",
+  blockNumber,
+  logs: [
+    { address: POOL.poolVault, topics: encodeEventTopics({ abi: poolAbi, eventName: "Transacted", args: { asset: PP_USDT, caller: THIEF } }), data: encodeAbiParameters([{ type: "uint256[]" }, { type: "uint256[]" }, { type: "uint256" }], [[BigInt(made)], [nullifierOf(spent)], sharesOf(e(20)) + FEE]) },
+    { address: USDT, topics: encodeEventTopics({ abi: erc20Abi, eventName: "Transfer", args: { from: AAVE, to } }), data: toHex(got, { size: 32 }) },
+  ],
+});
+
+let saved: (Attempt | null)[];
+const save = (a: Attempt | null) => void saved.push(a);
+beforeEach(() => void (saved = []));
+/** Runs it to its end, with all its waiting. */
+const settled = async <T>(p: Promise<T>) => {
+  p.catch(() => {});
+  await vi.advanceTimersByTimeAsync(60_000);
+  return p;
+};
+const pay = (session: never, client = chain(), more: object = {}) => settled(payOut({ session, client, relayer, to: SMALL, usdt: e(20), gas: false, save, ...more }));
+
+describe("a payment", () => {
+  it("is done when its note is spent and the USDT arrived", async () => {
+    const { session, spies } = account({ spend: (n) => (n.status = "SPENT") });
+    const stages: string[] = [];
+    expect(await pay(session, chain({ receipt: () => receipt(e(20)) }), { onStage: (s: string) => stages.push(s) })).toEqual({ state: "done", txHash: TX, received: e(20) });
+    expect(stages).toEqual(["quote", "prove", "send", "wait"]);
+    const shares = String(sharesOf(e(20)) + FEE);
+    expect(saved[0]).toEqual({ to: SMALL, usdt: String(e(20)), shares, input: NOTE, at: expect.any(Number) });
+    // What tells this payment from every other is written down before the relayer has it.
+    expect(saved[1]).toEqual({ ...saved[0], outputs: [MADE] });
+    expect(JSON.parse(JSON.stringify(saved[1]))).toEqual(saved[1]);
+    expect(saved.at(-1)).toBeNull();
+    expect(spies.prepareYieldWithdrawRelay).toHaveBeenCalledOnce();
+    expect(quotes()[0]!.body).toMatchObject({ asset: PP_USDT, amount: String(sharesOf(e(20))), recipient: SMALL, extraGas: false, commit: true });
+  });
+  it("hands over the SDK's own lower limit, so that it looks like every other payment", async () => {
+    const { session } = account({ spend: (n) => (n.status = "SPENT") });
+    await pay(session, chain({ receipt: () => receipt(e(20)) }));
+    expect(handed()).toHaveLength(1);
+    expect(handed()[0]!.body.minUnderlyingOut).toBe(FLOOR);
+  });
+  it("brings BNB along when asked to", async () => {
+    const { session, spies } = account({ spend: (n) => (n.status = "SPENT") });
+    await pay(session, chain({ receipt: () => receipt(e(20)) }), { gas: true });
+    expect(quotes()[0]!.body.extraGas).toBe(true);
+    expect(spies.prepareYieldWithdrawRelay.mock.calls[0]![0]).toMatchObject({ extraGas: true, recipient: SMALL, inputCommitments: [NOTE] });
+    expect(saved[0]).toMatchObject({ gas: true });
+  });
+  it("is refused with a greedy fee, a wrong price or too little coming out", async () => {
+    terms = [{ fee: e(0.2) }];
+    await expect(pay(account().session)).rejects.toThrow("fee of 0.20 USDT, which is too much");
+    terms = [{}];
+    for (const o of [{ previewRedeem: (n: bigint) => n * 2n }, { previewDeposit: (n: bigint) => n / 2n }, { previewDeposit: (n: bigint) => n * 2n }]) await expect(pay(account().session, chain(o))).rejects.toThrow(/price for one share looks wrong|not enough/i);
+    await expect(pay(account({ pays: e(19.99) }).session)).rejects.toThrow("less USDT than agreed, so nothing was sent");
+    expect(handed()).toEqual([]);
+    expect(saved.at(-1) ?? null).toBeNull();
+  });
+  it("is refused when the relayer changes who gets it", async () => {
+    terms = [{ to: THIEF }];
+    await expect(pay(account().session)).rejects.toThrow("another receiver than yours");
+    await expect(pay(account().session, chain(), { to: USDT })).rejects.toThrow("Nothing was sent. Choose another address.");
+    expect(handed()).toEqual([]);
   });
 });
 
-describe("handing it over", () => {
-  const events = parseAbi(["event Transacted(uint256[] outputCommitments, uint256[] nullifierHashes, address indexed asset, uint256 withdrawnValue, address indexed caller)"]);
-  const receipt = (got: bigint, to = NEST, made = MADE, blockNumber = 5n) => ({
-    status: "success",
-    blockNumber,
-    logs: [
-      { address: POOL.poolVault, topics: encodeEventTopics({ abi: events, eventName: "Transacted", args: { asset: PP_USDT, caller: THIEF } }), data: encodeAbiParameters([{ type: "uint256[]" }, { type: "uint256[]" }, { type: "uint256" }], [[BigInt(made)], [nullifierOf(NOTE)], SHARES]) },
-      { address: SGOV, topics: encodeEventTopics({ abi: erc20Abi, eventName: "Transfer", args: { from: LIFI_DIAMOND, to } }), data: toHex(got, { size: 32 }) },
-    ],
-  });
-  let saved: (Attempt | null)[];
-  const save = (a: Attempt | null) => void saved.push(a);
-  beforeEach(() => {
-    saved = [];
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
-    vi.spyOn(console, "error").mockImplementation(() => {});
-  });
-  const settled = async <T>(p: Promise<T>) => {
-    p.catch(() => {});
-    await vi.advanceTimersByTimeAsync(60_000);
-    return p;
-  };
+describe("when something goes wrong on the way", () => {
+  const lost = () => (relay = async () => new Response("timeout", { status: 504 }));
 
-  it("is done when the notes are spent and the asset arrived", async () => {
-    const client = chain({ receipt: () => receipt(e(0.2405)) });
-    const { session, spies } = account([purchase()], async (n) => ((n.status = "SPENT"), { txHash: TX }));
-    const offer = await offerBuy({ session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES });
-    expect(await settled(relayOffer({ session, client, offer, save }))).toEqual({ state: "done", txHash: TX, received: e(0.2405) });
-    expect(saved[0]).toMatchObject({ kind: "buy", asset: "sgov", inputs: [NOTE], shares: String(SHARES), minimum: String(e(0.24)) });
-    // What tells this move from every other is on disk before the relayer has it.
-    expect(saved[0]!.outputs).toBeUndefined();
-    expect(saved[1]!.outputs).toEqual([MADE]);
-    expect(JSON.parse(JSON.stringify(saved[0]))).toEqual(saved[0]);
-    expect(saved.at(-1)).toBeNull();
-    expect(spies.relayWithdrawAndSwap).toHaveBeenCalledOnce();
+  it("a lost answer is looked up by the note, not paid again", async () => {
+    lost();
+    listed = [row(toHex(3, { size: 32 }), toHex(4, { size: 32 }), toHex(5, { size: 32 })), row(TX, NOTE, MADE)];
+    const { session } = account({ spend: (n) => (n.status = "SPENT") });
+    const client = chain({ receipt: (hash) => (hash === TX ? receipt(e(20)) : null) });
+    expect(await pay(session, client)).toEqual({ state: "done", txHash: TX, received: e(20) });
+    expect(handed()).toHaveLength(1);
+    await expect(pay(session, client, { repeats: saved[1] })).rejects.toThrow("may have gone through");
   });
-  it("a lost answer is looked up by the notes, not bought again", async () => {
-    const client = chain({ receipt: () => receipt(e(0.2405)), logs: () => [{ transactionHash: TX }] });
-    const { session, spies } = account([purchase()], async (n) => { Object.assign(n, { status: "SPENT", spentAtBlock: "0x5" }); throw new RelayerRejected("HTTP 504"); });
-    const offer = await offerBuy({ session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES });
-    expect(await settled(relayOffer({ session, client, offer, save }))).toMatchObject({ state: "done", txHash: TX });
-    expect(spies.relayWithdrawAndSwap).toHaveBeenCalledOnce();
-    await expect(offerBuy({ session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES, inputs: [NOTE] })).rejects.toThrow("may have gone through");
-  });
-  it("stays open while nothing is certain, and the same notes can be tried again", async () => {
-    const client = chain();
-    const { session, note } = account([purchase()], async () => { throw new RelayerRejected("HTTP 504"); });
-    const offer = await offerBuy({ session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES });
-    const r = await settled(relayOffer({ session, client, offer, save }));
-    expect(r.state).toBe("open");
+  it("stays open while nothing is certain, and only the same payment can be tried again", async () => {
+    lost();
+    const { session, note, spies } = account();
+    expect((await pay(session)).state).toBe("open");
     const attempt = saved.at(-1)!;
-    expect(attempt).not.toBeNull();
-    expect(await settleAttempt({ session, client, attempt })).toBe("unspent");
+    expect(attempt).toMatchObject({ outputs: [MADE] });
+    const state = (client: PoolReader, a = attempt) => settleAttempt({ session, client, attempt: a });
+    expect(await state(chain())).toBe("unspent");
     note.status = "SPENT";
-    expect(await settleAttempt({ session, client, attempt })).toBe("open");
-    // Whatever else the nest holds says nothing about this move.
-    expect(await settleAttempt({ session, client: chain({ balanceOf: () => e(0.24) }), attempt })).toBe("open");
-    // Its own transaction, and nothing came of it.
-    expect(await settleAttempt({ session, client: chain({ receipt: () => receipt(e(0.24), THIEF) }), attempt: { ...attempt, txHash: TX } })).toBe("lost");
-    expect(await settleAttempt({ session, client: chain({ receipt: () => receipt(e(0.24)) }), attempt: { ...attempt, txHash: TX } })).toBe("done");
-    expect(await settleAttempt({ session: { ...session, discoverNotes: async () => { throw new Error("down"); } } as never, client, attempt })).toBe("open");
-    await expect(relayOffer({ session, client, offer: { ...offer, inputs: [toHex(8)] }, save, retryOf: attempt })).rejects.toThrow("still open");
+    expect(await state(chain())).toBe("open");
+    const known = { ...attempt, txHash: TX };
+    expect(await state(chain({ receipt: () => receipt(e(20)) }), known)).toBe("done");
+    // Nothing arrived, and it is on the public list, so nothing will.
+    const elsewhere = chain({ receipt: () => receipt(e(20), THIEF) });
+    expect(await state(elsewhere, known)).toBe("open");
+    listed = [row(TX, NOTE, MADE)];
+    expect(await state(elsewhere, known)).toBe("lost");
+    expect(await state(chain(), known)).toBe("open");
+    // Taken out in public instead, so it never can happen.
+    note.status = "EXITED";
+    expect(await state(chain())).toBe("lost");
+    spies.discoverNotes.mockRejectedValueOnce(new Error("down"));
+    expect(await state(chain())).toBe("open");
+
+    note.status = "ACTIVE";
+    for (const other of [{ to: THIEF }, { usdt: e(10) }]) await expect(pay(session, chain(), { repeats: attempt, ...other })).rejects.toThrow("still open");
+    const before = asked.length;
+    expect((await pay(session, chain(), { repeats: attempt })).state).toBe("open");
+    expect(asked.length).toBe(before + 2);
+    // The first try may still land, and that would be this one landing too.
+    expect(saved.at(-1)!.outputs).toEqual([MADE, MADE]);
   });
   it("an error before the hand-over leaves nothing open, but keeps an older open try", async () => {
-    const client = chain();
-    const { session } = account([purchase()], async () => { throw new FeeCommitmentExpired("late"); });
-    const offer = await offerBuy({ session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES });
-    await expect(settled(relayOffer({ session, client, offer, save }))).rejects.toThrow("needs longer");
+    const { session } = account({ prove: () => { throw new Error("out of memory"); } });
+    await expect(pay(session)).rejects.toThrow("out of memory");
     expect(saved.at(-1)).toBeNull();
-    const older = { ...saved[0]!, outputs: [toHex(44, { size: 32 })], minimum: "3" };
-    await expect(settled(relayOffer({ session, client, offer, save, retryOf: older }))).rejects.toThrow("needs longer");
+    const older: Attempt = { ...saved[0]!, outputs: [toHex(44, { size: 32 })] };
+    await expect(pay(session, chain(), { repeats: older })).rejects.toThrow("out of memory");
     expect(saved.at(-1)).toBe(older);
-    // The first try may still land, so its marks stay next to the new ones.
-    expect(saved.at(-2)).toMatchObject({ outputs: [...older.outputs, MADE], minimum: "3" });
+    expect(handed()).toEqual([]);
   });
-  it("takes a new offer when the old one ran out, and asks again only if it is worse", async () => {
-    const client = chain({ receipt: () => receipt(e(0.3)) });
-    const late = purchase({}, { expires: Date.now() + 5_000 });
-    const better = account([late, purchase({}, { minimum: e(0.23977) })], async (n) => ((n.status = "SPENT"), { txHash: TX }));
-    const offer = await offerBuy({ session: better.session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES });
-    expect(await settled(relayOffer({ session: better.session, client, offer, save }))).toMatchObject({ state: "done" });
-    expect(saved[0]!.minimum).toBe(String(e(0.23977)));
-
-    const worse = account([purchase({}, { minimum: e(0.23975) })]);
-    const changed = await relayOffer({ session: worse.session, client, offer: { ...offer, expires: 0 }, save: () => { throw new Error("nothing to save"); } }).catch((x) => x);
-    expect(changed).toBeInstanceOf(OfferChanged);
-    expect(changed.offer).toMatchObject({ minimum: e(0.23975), inputs: [NOTE] });
-    expect(worse.spies.relayWithdrawAndSwap).not.toHaveBeenCalled();
+  it("takes new terms when the old ones ran out during the proof", async () => {
+    let slow = 1;
+    const { session } = account({ spend: (n) => slow < 0 && (n.status = "SPENT"), prove: () => void (slow-- > 0 && vi.setSystemTime(Date.now() + 130_000)) });
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    expect(await pay(session, chain({ receipt: () => receipt(e(20)) }))).toMatchObject({ state: "done" });
+    expect(quotes()).toHaveLength(2);
+    expect(handed()).toHaveLength(1);
   });
-  it("is lost when another device spent the money for something else, even with the same asset", async () => {
-    const { session, note } = account([purchase()], async () => { throw new RelayerRejected("HTTP 504"); });
-    const offer = await offerBuy({ session, relayer, client: chain(), nest: NEST, asset: "sgov", shares: SHARES });
-    await settled(relayOffer({ session, client: chain(), offer, save }));
+  it("gives up after three rounds and blames the device only when it was slow", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    const { session } = account({ prove: () => void vi.setSystemTime(Date.now() + 130_000) });
+    await expect(pay(session)).rejects.toThrow("This device needs longer for the proof than the relayer waits");
+    expect(quotes()).toHaveLength(3);
+    terms = [{ expires: Date.now() - 1 }];
+    await expect(pay(account().session)).rejects.toThrow("Check that your device's clock is right");
+    expect(handed()).toEqual([]);
+    expect(saved.at(-1)).toBeNull();
+  });
+  it("is lost when another device spent the money for something else, and nobody is asked for what", async () => {
+    lost();
+    const { session, note } = account();
+    await pay(session);
     const attempt = saved.at(-1)!;
-    Object.assign(note, { status: "SPENT", spentAtBlock: "0x5" });
-    const other = (block: bigint) => chain({ receipt: () => receipt(e(0.2405), NEST, toHex(777, { size: 32 }), block), logs: () => [{ transactionHash: TX }] });
-    expect(await settleAttempt({ session, client: other(5n), attempt })).toBe("lost");
-    expect(await settleAttempt({ session, client: other(HEAD - 63n), attempt })).toBe("open");
-    // A transaction that does not carry the number of our own note proves nothing.
-    insides.set(session, { hands: { before: null }, nullifierOf: () => 1n });
-    expect(await settleAttempt({ session, client: other(5n), attempt })).toBe("open");
+    note.status = "SPENT";
+    const looked = vi.fn(() => null);
+    const then = now();
+    /** How long ago the other one was made, by the chain's own clock. */
+    const state = (ago = 90) => settleAttempt({ session, client: chain({ receipt: looked, time: () => then + BigInt(ago) }), attempt });
+    expect(await state()).toBe("open");
+    listed = [row(TX, NOTE, toHex(777, { size: 32 }), { time: Number(then) })];
+    // Not while the chain could still change its mind.
+    expect(await state(5)).toBe("open");
+    expect(await state(90)).toBe("lost");
+    expect(looked).not.toHaveBeenCalled();
   });
-  it("looks at the notes again right before the proof", async () => {
-    const { session, spies, note } = account([purchase()]);
-    const client = chain();
-    const offer = await offerBuy({ session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES });
-    expect(spies.discoverNotes).toHaveBeenCalledOnce();
+  it("believes in no transaction that does not carry the number of its own note, whoever names it", async () => {
+    lost();
+    const { session, note } = account();
+    await pay(session);
+    note.status = "SPENT";
+    const attempt = { ...saved.at(-1)!, txHash: TX };
+    listed = [row(TX, NOTE, MADE)];
+    const state = (spent: Hex) => settleAttempt({ session, client: chain({ receipt: () => receipt(e(20), SMALL, MADE, 5n, spent) }), attempt });
+    expect(await state(toHex(6, { size: 32 }))).toBe("open");
+    expect(await state(NOTE)).toBe("done");
+  });
+  it("looks at the note again right before the proof", async () => {
+    const { session, spies, note } = account();
     spies.discoverNotes.mockImplementation(async () => void (note.status = "SPENT"));
-    await expect(relayOffer({ session, client, offer, save })).rejects.toThrow("Another tab or device used this money. Nothing was sent.");
+    await expect(pay(session)).rejects.toThrow("Not enough approved money");
     spies.discoverNotes.mockRejectedValue(new Error("HTTP request failed."));
-    await expect(relayOffer({ session, client, offer, save })).rejects.toThrow("could not be read, so nothing was sent");
-    await expect(offerBuy({ session, relayer, client, nest: NEST, asset: "sgov", shares: SHARES })).rejects.toThrow("could not be read, so nothing was sent");
+    await expect(pay(session)).rejects.toThrow("could not be read, so nothing was sent");
     expect(saved).toEqual([]);
-    expect(spies.relayWithdrawAndSwap).not.toHaveBeenCalled();
-  });
-  it("looks at the price again before anything is written down", async () => {
-    const { session } = account([purchase()]);
-    const offer = await offerBuy({ session, relayer, client: chain(), nest: NEST, asset: "sgov", shares: SHARES });
-    await expect(relayOffer({ session, client: chain({ getSValue: () => [10n ** 18n, false] }), offer, save })).rejects.toThrow("too much");
-    expect(saved).toEqual([]);
+    expect(spies.prepareYieldWithdrawRelay).not.toHaveBeenCalled();
   });
   it("does not hand over what it could not write down", async () => {
-    let sent = false;
-    const { session } = account([purchase()], async () => void (sent = true));
-    const offer = await offerBuy({ session, relayer, client: chain(), nest: NEST, asset: "sgov", shares: SHARES });
+    const { session } = account();
     const full = (a: Attempt | null) => {
       if (a?.outputs) throw new Error("This browser could not save");
       saved.push(a);
     };
-    await expect(relayOffer({ session, client: chain(), offer, save: full })).rejects.toThrow("could not save");
-    expect(sent).toBe(false);
+    await expect(pay(session, chain(), { save: full })).rejects.toThrow("could not save");
+    expect(handed()).toEqual([]);
     expect(saved.at(-1)).toBeNull();
   });
-  it("trusts an offer for two minutes at most, and says when the clock is wrong", async () => {
-    const { session } = account([purchase({}, { expires: Date.now() + 86_400_000 })]);
-    const o = { session, relayer, client: chain(), nest: NEST, asset: "sgov" as const, shares: SHARES };
-    const offer = await offerBuy(o);
-    expect(offer.expires).toBeLessThanOrEqual(Date.now() + 120_000);
-    const off = chain({ time: () => now() - 86_400n });
-    await expect(offerBuy({ ...o, client: off })).rejects.toThrow("Your device's clock and BNB Chain's differ by about 1440 minutes, so nothing was sent.");
-    await expect(relayOffer({ session, client: off, offer, save })).rejects.toThrow("Set your device to the right time");
-    expect(saved).toEqual([]);
-  });
-  it("blames the device only when the device was slow", async () => {
-    const { session } = account([purchase({}, { expires: Date.now() + 20_000 })], async () => { throw new FeeCommitmentExpired("late"); });
-    const offer = await offerBuy({ session, relayer, client: chain(), nest: NEST, asset: "sgov", shares: SHARES });
-    await expect(settled(relayOffer({ session, client: chain(), offer, save }))).rejects.toThrow("offer ran out before the proof was ready");
-  });
-  it("says why there is no offer for the T-bill token", async () => {
-    const none = account([]);
-    none.spies.prepareSwapQuote.mockRejectedValue(new RelayerRejected("no route"));
-    const at = (iso: string) => {
-      vi.useFakeTimers({ toFake: ["Date"], now: new Date(iso) });
-      return offerBuy({ session: none.session, relayer, client: chain(), nest: NEST, asset: "sgov", shares: SHARES });
-    };
-    await expect(at("2026-12-26T12:00:00Z")).rejects.toThrow(/^The T-bill market is closed until \w+ \d+ December at \d\d:05. Your money keeps earning in the pool.$/);
-    await expect(at("2026-12-22T12:00:00Z")).rejects.toThrow("may be closed");
-  });
-
-  describe("purchases into a vault, from the chain alone", () => {
-    /** NOTE was spent into the nest, and the change of it elsewhere. */
-    const history = () => {
-      const { session, notes, note } = account([]);
-      const change = toHex(555, { size: 32 });
-      const last = toHex(556, { size: 32 });
-      const tx2 = toHex(98, { size: 32 });
-      Object.assign(note, { status: "SPENT", spentAtBlock: "0x4" });
-      notes.push({ ...note, commitment: change, txHash: TX, value: String(e(25)) }, { ...note, commitment: last, txHash: tx2, value: "0", status: "ACTIVE", spentAtBlock: undefined });
-      const second = { ...receipt(e(0.1), THIEF, last, 9n) };
-      second.logs = [{ ...second.logs[0]!, data: encodeAbiParameters([{ type: "uint256[]" }, { type: "uint256[]" }, { type: "uint256" }], [[BigInt(last)], [nullifierOf(change)], SHARES]) }, second.logs[1]!];
-      return { session, notes, client: chain({ receipt: (_, [hash]) => (hash === TX ? receipt(e(0.2405)) : second), time: () => 1234n }) };
-    };
-    it("finds those and no others", async () => {
-      const h = history();
-      expect(await boughtInto({ ...h, nest: NEST })).toEqual([{ time: 1234, shares: SHARES, parts: 1 }]);
-      expect(await boughtInto({ ...h, nest: "0x00000000000000000000000000000000000b0b02" })).toEqual([]);
-    });
-    it("throws rather than leave one out", async () => {
-      const h = history();
-      await expect(boughtInto({ ...h, client: chain({ receipt: () => { throw new Error("down"); } }), nest: NEST })).rejects.toThrow("could not be read in full");
-      h.notes.pop();
-      await expect(boughtInto({ ...h, nest: NEST })).rejects.toThrow("could not be read in full");
-    });
+  it("asks nobody anything while the device's clock is wrong", async () => {
+    await expect(pay(account().session, chain({ time: () => now() - 86_400n }))).rejects.toThrow("Your device's clock and BNB Chain's differ by about 1440 minutes, so nothing was sent.");
+    expect(asked).toEqual([]);
   });
 });
 
-describe("the relayer's terms for a payout", () => {
-  const to: Address = "0x00000000000000000000000000000000000B0B02";
-  const terms = (r: object = {}, c: object = {}) => {
-    const data = encodeAbiParameters(PAYOUT_ROUTING_ABI, [{ recipient: to, feeRecipient: THIEF, feeAmount: 3n, nativeGas: 0n, ...r }] as never);
-    return { feeAmount: "3", feeCommitment: { data, asset: PP_USDT, amountSent: "100", feeAmount: "3", expiration: 1, signedRelayerCommitment: "0x", ...c } } as never;
+describe("the relayer's terms", () => {
+  const said = (r: object = {}, c: object = {}) => {
+    const data = encodeAbiParameters(PAYOUT_ROUTING_ABI, [{ recipient: SMALL, feeRecipient: THIEF, feeAmount: 3n, nativeGas: 0n, ...r }] as never);
+    return { feeAmount: "3", feeCommitment: { data, asset: PP_USDT, amountSent: "103", amountReceived: "100", feeAmount: "3", expiration: 1, signedRelayerCommitment: "0x", ...c } } as never;
   };
   it("are taken only when they are what we asked for", () => {
-    expect(checkPayout(terms(), { to, shares: 100n }).fee).toBe(3n);
-    for (const [q, why] of [[terms({ recipient: THIEF }), "another receiver"], [terms({ nativeGas: 1n }), "extra steps"], [terms({ feeAmount: 4n }), "different fees"], [terms({ feeRecipient: zeroAddress }), "different fees"], [terms({}, { asset: USDT }), "another amount"], [terms({}, { amountSent: "101" }), "another amount"], [null, "parts missing"]] as const)
-      expect(() => checkPayout(q, { to, shares: 100n })).toThrow(why);
+    const want = { to: SMALL, net: 100n, gas: false };
+    expect(checkPayout(said(), want)).toMatchObject({ fee: 3n, shares: 103n });
+    expect(() => checkPayout(said({ nativeGas: 3n * 10n ** 13n }), { ...want, gas: true })).not.toThrow();
+    for (const nativeGas of [0n, 10n ** 14n + 1n]) expect(() => checkPayout(said({ nativeGas }), { ...want, gas: true })).toThrow("another amount of BNB");
+    for (const [q, why] of [[said({ recipient: THIEF }), "another receiver"], [said({ nativeGas: 1n }), "extra steps"], [said({ feeAmount: 4n }), "different fees"], [said({ feeRecipient: zeroAddress }), "different fees"], [said({}, { asset: USDT }), "another amount"], [said({}, { amountSent: "104" }), "another amount"], [said({}, { amountReceived: "99" }), "another amount"], [null, "parts missing"]] as const)
+      expect(() => checkPayout(q, want)).toThrow(why);
   });
 });
 
-it("empty notes pay for nothing, and partsFor counts what pickNotes would spend", async () => {
-  const { session, notes, note } = account([]);
-  notes.push({ ...note, commitment: toHex(8, { size: 32 }), value: "0" });
-  await expect(pickNotes(session, e(51))).rejects.toThrow("Not enough approved money");
-  expect(await pickNotes(session, e(50))).toEqual([NOTE]);
-  const ready = [e(50), 0n, e(30), e(25)].map((shares) => ({ shares }));
-  expect([20, 50, 80, 81].map((n) => partsFor(ready, e(n)))).toEqual([1, 1, 2, 0]);
+describe("which note pays", () => {
+  const of = (...values: number[]) => {
+    const { session, notes, note } = account();
+    notes.splice(0, 1, ...values.map((v, i) => ({ ...note, commitment: toHex(i + 1, { size: 32 }), value: String(e(v)) })));
+    return session;
+  };
+  it("is the smallest that covers it, and never two together", async () => {
+    expect(await pickNote(of(50, 0, 30, 25), e(26))).toBe(toHex(3, { size: 32 }));
+    await expect(pickNote(of(20, 20), e(30))).rejects.toThrow("Not enough approved money");
+  });
+  it("keeps a little, because a payment that takes a deposit whole names whoever made it", async () => {
+    expect(worth(LEFT_IN)).toBeGreaterThanOrEqual(e(1));
+    expect(await pickNote(of(20, 50), e(20) - LEFT_IN)).toBe(toHex(1, { size: 32 }));
+    expect(await pickNote(of(20, 50), e(20) - LEFT_IN + 1n)).toBe(toHex(2, { size: 32 }));
+    await expect(pickNote(of(20), e(20) - LEFT_IN + 1n)).rejects.toThrow("Not enough approved money");
+    expect(mostOut([{ shares: e(5) }, { shares: e(20) }])).toBe(e(20) - LEFT_IN);
+    expect([mostOut([]), mostOut([{ shares: e(0.5) }])]).toEqual([0n, 0n]);
+  });
 });
 
-it("reach: two notes at most", () => expect(reach([1n, 5n, 3n].map((shares) => ({ shares })))).toBe(8n));
+describe("all payments of this account", () => {
+  const TX2 = toHex(98, { size: 32 });
+  const LAST = toHex(556, { size: 32 });
+  const others = [row(toHex(3, { size: 32 }), toHex(4, { size: 32 }), toHex(5, { size: 32 })), row(toHex(6, { size: 32 }), toHex(8, { size: 32 }), toHex(9, { size: 32 }), { asset: USDT })];
+  /** NOTE paid the small wallet, and what it left over paid somebody else. */
+  const history = () => {
+    const { session, notes, note } = account();
+    Object.assign(note, { status: "SPENT", txHash: toHex(1, { size: 32 }) });
+    notes.push({ ...note, commitment: MADE, txHash: TX, createdAtBlock: "0x2", value: String(e(25)) }, { ...note, commitment: LAST, txHash: TX2, createdAtBlock: "0x929", value: "0", status: "ACTIVE" });
+    listed = [others[0]!, row(TX2, MADE, LAST, { time: 2345, shares: 7n }), row(TX, NOTE, MADE), others[1]!];
+    const looked: Hex[] = [];
+    const client = chain({ receipt: (hash) => (looked.push(hash), hash === TX ? receipt(e(20)) : receipt(e(10), THIEF, LAST, 9n, MADE)) });
+    const got = new Map<Hex, Payee>([[TX, { to: SMALL, usdt: e(20) }], [TX2, { to: THIEF, usdt: e(10) }]]);
+    const ask = vi.fn(async (hashes: readonly Hex[]) => hashes.map((h) => got.get(h) ?? null));
+    return { session, notes, client, looked, got, ask };
+  };
+  it("finds each in the public list, who got it and how much, and asks nobody about one of them", async () => {
+    const h = history();
+    expect(await payments(h.session, h.client, h.ask)).toEqual([{ time: 1234, shares: sharesOf(e(20)) + FEE, to: SMALL, usdt: e(20), hash: TX }, { time: 2345, shares: 7n, to: THIEF, usdt: e(10), hash: TX2 }]);
+    expect(h.looked).toEqual([]);
+    // It names everybody's payments out of this kind of money, in the list's own order.
+    expect(h.ask.mock.calls).toEqual([[[others[0]!.hash, TX2, TX]]]);
+  });
+  it("does not ask again for what it knows: the newest payment in the list would be a hint at whose it is", async () => {
+    const h = history();
+    const known = new Map<Hex, Payee>();
+    const first = await payments(h.session, h.client, h.ask, known);
+    // Nobody could say who got the first one, and it is not this person's.
+    expect([...known.keys()]).toEqual([TX2, TX]);
+    expect(await payments(h.session, h.client, h.ask, known)).toEqual(first);
+    expect(h.ask).toHaveBeenCalledOnce();
+    known.delete(TX2);
+    await payments(h.session, h.client, h.ask, known);
+    expect(h.ask.mock.calls[1]).toEqual(h.ask.mock.calls[0]);
+  });
+  it("reads one that is newer than the list from its own transaction, and never the deposit's, which the public knows by the refill wallet", async () => {
+    const h = history();
+    listed = [row(TX, NOTE, MADE)];
+    // The change it left behind says when that was.
+    expect((await payments(h.session, h.client, h.ask))[1]).toEqual({ time: 0x929, shares: sharesOf(e(20)) + FEE, to: THIEF, usdt: e(10), hash: TX2 });
+    expect(h.looked).toEqual([TX2]);
+    listed = [];
+    await payments(h.session, h.client, h.ask);
+    expect(h.looked).not.toContain(toHex(1, { size: 32 }));
+  });
+  it("asks nothing for somebody who has paid nothing yet", async () => {
+    const { session } = account();
+    listed = others;
+    const ask = vi.fn();
+    expect(await payments(session, chain(), ask)).toEqual([]);
+    expect(ask).not.toHaveBeenCalled();
+  });
+  it("throws rather than leave one out", async () => {
+    const h = history();
+    const full = listed;
+    const all = () => payments(h.session, chain(), h.ask);
+    h.got.delete(TX);
+    await expect(all()).rejects.toThrow("could not be read in full");
+    h.ask.mockRejectedValueOnce(new Error("down"));
+    await expect(all()).rejects.toThrow("could not be read in full");
+    h.got.set(TX, { to: SMALL, usdt: e(20) });
+    expect(await all()).toHaveLength(2);
+    listed = [row(TX, NOTE, MADE)];
+    await expect(all()).rejects.toThrow("could not be read in full");
+    listed = full;
+    h.notes.pop();
+    await expect(all()).rejects.toThrow("could not be read in full");
+  });
+});
 
-describe("the vault", () => {
-  const artifact = (n: string) => (JSON.parse(readFileSync(`contracts/out/${n}.sol/${n}.json`, "utf8")) as { deployedBytecode: { object: Hex } }).deployedBytecode.object;
-  it("NEST_CODE belongs to the compiled contracts", () => {
-    // The compiler leaves zeros where the factory's code names its implementation.
-    expect(NEST_CODE).toBe(codeOf(artifact("NestFactory"), zeroAddress, artifact("Nest")));
-  });
-  it("a factory with other code gets no money", async () => {
-    const file = { factory: NEST, nest: NEST, id: toHex(1, { size: 16 }), root: toHex(1, { size: 32 }) };
-    await expect(assertNest(chain(), file)).rejects.toThrow("not the one Hornbill knows");
-    await expect(assertNest(chain({ code: () => "0x6001" }), file)).rejects.toThrow("not the one Hornbill knows");
-  });
-  it("refuses receivers nobody can take money out of", () => {
-    for (const a of [zeroAddress, "0x0000000000000000000000000000000000001000", USDT, PP_USDT, SGOV, ASSETS.xaut.address, POOL.poolVault, POOL.relaySwaps, LIFI_DIAMOND, NEST.replace("b0b01", "B0B01")] as Address[]) expect(() => assertReceiver(a, NEST)).toThrow("Nothing was sent");
-    expect(() => assertReceiver("0x00000000000000000000000000000000000b0b02", NEST)).not.toThrow();
-  });
-  it("signs nothing while our server is closed", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ open: false }));
-    const exit = { nest: NEST, calls: [], gains: [], gas: 0n, arrives: [], costBps: null, quotedAt: Date.now() };
-    const leaves = { get: () => { throw new Error("no leaf"); }, set: () => {} };
-    await expect(submit({ client: chain(), url: "http://courier", file: { nest: NEST } as never, key: {} as never, leaves: leaves as never, exit, save: () => { throw new Error("nothing to save"); } })).rejects.toThrow("nothing was signed");
-  });
+it("refuses receivers nobody can take money out of", () => {
+  for (const a of [zeroAddress, "0x0000000000000000000000000000000000001000", "0x000000000000000000000000000000000000dEaD", USDT, PP_USDT, PP_USDT_ROUTER, POOL.poolVault, POOL.relaySwaps, POOL.relay.toLowerCase(), "0xcA11bde05977b3631167028862bE2a173976CA11"] as Address[]) expect(() => assertReceiver(a)).toThrow("Nothing was sent");
+  expect(() => assertReceiver(SMALL)).not.toThrow();
 });

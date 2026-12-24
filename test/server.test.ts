@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -5,11 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { keccak256, stringToBytes } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 import { Limiter, visitor } from "../server/limit.ts";
 import { HEADERS } from "../server/headers.ts";
-import { POOL, SGOV } from "../src/core/config.ts";
+import { ASP_URL, POOL, PUBLIC_NODES, RELAYER_URL, USDT } from "../src/core/config.ts";
 
 const at = (s: Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
 const listen = (s: Server) => new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
@@ -36,7 +35,6 @@ beforeEach(() => {
   answer = plain;
   vi.resetModules();
   vi.stubEnv("BSC_RPC_URL", `${at(node)}/v2/secret-node-key`);
-  vi.stubEnv("COURIER_KEY", "");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -96,11 +94,11 @@ describe("the RPC endpoint", () => {
     await listen(server);
     const client = createPublicClient({ chain: bsc, transport: http(at(server), { retryCount: 0 }) });
     await client.getBlockNumber();
-    await client.getBalance({ address: SGOV });
-    await client.getCode({ address: SGOV });
-    await client.getTransactionCount({ address: SGOV, blockTag: "pending" });
-    await client.call({ account: SGOV, to: SGOV, data: "0x12345678" });
-    await client.estimateGas({ account: SGOV, to: SGOV, data: "0x12345678", value: 1n });
+    await client.getBalance({ address: USDT });
+    await client.getCode({ address: USDT });
+    await client.getTransactionCount({ address: USDT, blockTag: "pending" });
+    await client.call({ account: USDT, to: USDT, data: "0x12345678" });
+    await client.estimateGas({ account: USDT, to: USDT, data: "0x12345678", value: 1n });
     await client.getGasPrice();
     expect(seen.map((c) => c.method)).toEqual(["eth_blockNumber", "eth_getBalance", "eth_getCode", "eth_getTransactionCount", "eth_call", "eth_estimateGas", "eth_gasPrice"]);
     answer = (_, res, b) => void res.end(JSON.stringify({ jsonrpc: "2.0", id: b.id, result: [] }));
@@ -127,40 +125,18 @@ describe("the RPC endpoint", () => {
     for (let i = 0; i < 700; i++) if ((await (await post(rpc, batch, `10.0.${i % 250}.1`)).json()).length === 10) passed++;
     expect(passed).toBe(600);
   });
-  it("reads logs of the pool and of a vault's own events only, 10,000 blocks at a time", async () => {
+  it("reads logs of the pool's own contracts only, 5,000,000 blocks at a time", async () => {
     const rpc = await loadRpc();
-    const { encodeEventTopics } = await import("viem");
-    const { nestAbi } = await import("../src/core/nest.ts");
-    const executed = encodeEventTopics({ abi: nestAbi, eventName: "Executed" })[0]!;
     const code = async (b: unknown) => (await (await post(rpc, b)).json()).error?.code;
-    expect(await code(logs())).toBeUndefined();
-    expect(await code(logs({ address: SGOV, topics: [executed] }))).toBeUndefined();
+    const last = (blocks: number) => ({ toBlock: `0x${(0x7000000 + blocks - 1).toString(16)}` });
+    for (const good of [last(1), last(5_000_000)]) expect(await code(logs(good))).toBeUndefined();
     seen = [];
-    for (const bad of [
-      { toBlock: "0x7002710" }, { toBlock: "0x6ffffff" }, { toBlock: "latest" }, { fromBlock: undefined }, { address: undefined }, { address: [POOL.poolVault, SGOV] },
-      { address: SGOV }, { address: SGOV, topics: [null, executed] }, { address: SGOV, topics: [[]] }, { address: SGOV, topics: [[executed, `0x${"11".repeat(32)}`]] },
-    ]) expect(await code(logs(bad))).toBe(-32602);
+    for (const bad of [last(5_000_001), { toBlock: "0x6ffffff" }, { toBlock: "latest" }, { fromBlock: undefined }, { address: undefined }, { address: [POOL.poolVault, POOL.keystore] }, { address: USDT }, { address: USDT, topics: [`0x${"11".repeat(32)}`] }]) expect(await code(logs(bad))).toBe(-32602);
     expect(seen).toEqual([]);
   });
   it("takes no invented state, no call without a target and no unknown field", async () => {
     const rpc = await loadRpc();
-    for (const params of [[{ to: SGOV }, "latest", { [SGOV]: { balance: "0x1" } }], [{ data: "0x60" }, "latest"], [{ to: SGOV, foo: "0x" }], [{ to: SGOV, data: 5 }], [null], []]) expect((await (await post(rpc, call("eth_call", params))).json()).error.code).toBe(-32602);
-    expect(seen).toEqual([]);
-  });
-  it("lets a vault bring its own code to try an order before it is built, and nothing else", async () => {
-    const rpc = await loadRpc();
-    const { nestCode } = await import("../src/core/nest.ts");
-    const code = nestCode(POOL.poolVault, { id: `0x${"ab".repeat(16)}`, root: `0x${"cd".repeat(32)}` });
-    const nest = "0x00000000000000000000000000000000000B0b01";
-    const asked = (own: unknown, o: object = {}) => call("eth_call", [{ from: nest, to: nest, data: "0x12345678", ...o }, "latest", own]);
-    expect((await (await post(rpc, asked({ [nest.toLowerCase()]: { code } }))).json()).result).toBe("0x1");
-    expect(seen[0].params).toEqual([{ from: nest, to: nest, data: "0x12345678" }, "latest", { [nest]: { code } }]);
-    seen = [];
-    for (const bad of [
-      asked({ [nest]: { code: "0x6001" } }), asked({ [nest]: { code: `${code}00` } }), asked({ [nest]: { code: `${code}\n` } }), asked({ [nest]: { code, balance: "0x1" } }), asked({ [nest]: { code, stateDiff: {} } }), asked({ [nest]: {} }), asked({ [nest]: null }),
-      asked({}), asked(null), asked([]), asked({ [SGOV]: { code } }), asked({ [nest]: { code }, [SGOV]: { code } }), asked({ [nest]: { code } }, { from: SGOV }), asked({ [nest]: { code } }, { from: undefined }), asked({ [nest]: { code } }, { to: SGOV }),
-      { ...asked({ [nest]: { code } }), method: "eth_estimateGas" },
-    ]) expect((await (await post(rpc, bad)).json()).error.code).toBe(-32602);
+    for (const params of [[{ to: USDT }, "latest", { [USDT]: { balance: "0x1" } }], [{ data: "0x60" }, "latest"], [{ to: USDT, foo: "0x" }], [{ to: USDT, data: 5 }], [null], []]) expect((await (await post(rpc, call("eth_call", params))).json()).error.code).toBe(-32602);
     expect(seen).toEqual([]);
   });
   it("stops an answer that is too long, and does not hold it in memory", async () => {
@@ -184,21 +160,13 @@ describe("the RPC endpoint", () => {
     answer = (_, res) => void res.writeHead(200, { "content-length": 6_000_000 }).write(" ");
     expect((await post(rpc, call("eth_blockNumber"))).status).toBe(502);
   });
-  it("lets several people read the pool's whole history without stopping the others", async () => {
+  it("lets many people read the pool's whole history in the same minute", async () => {
     const rpc = await loadRpc();
-    const many = async (ip: string) => {
-      let ok = 0;
-      for (let i = 0; i < 100; i++) {
-        const r = await post(rpc, Array(10).fill(logs()), ip);
-        await r.text();
-        if (r.status === 200) ok += 10;
-      }
-      return ok;
+    // As history.ts reads it. In a year it is twenty lists longer.
+    const whole = async (ip: string) => {
+      for (let i = 0; i < 30; i++) expect((await (await post(rpc, logs({ toBlock: "0x74c4b3f" }), ip)).json()).result).toBeDefined();
     };
-    const read = (await many("1.1.1.1")) + (await many("2.2.2.2")) + (await many("3.3.3.3"));
-    expect(read).toBeGreaterThanOrEqual(1000);
-    expect(read).toBeLessThanOrEqual(1300);
-    expect((await post(rpc, logs(), "4.4.4.4")).status).toBe(200);
+    for (let i = 0; i < 40; i++) await whole(`10.0.${i}.1`);
     expect((await post(rpc, call("eth_blockNumber"), "4.4.4.4")).status).toBe(200);
   });
 
@@ -234,33 +202,6 @@ describe("the RPC endpoint", () => {
     expect((await post(rpc, call("eth_blockNumber"))).status).toBe(502);
     vi.stubEnv("BSC_RPC_URL", "http://127.0.0.1:1/v2/secret-node-key");
     expect(await (await post(rpc, call("eth_blockNumber"))).text()).not.toContain("secret");
-  });
-});
-
-describe("our server without a purse", () => {
-  it("says it is closed and serves nothing", async () => {
-    const { GET, POST, purseAddress } = await import("../server/courier.ts");
-    expect(await (await GET()).json()).toEqual({ open: false });
-    expect((await post(POST, {})).status).toBe(503);
-    expect(purseAddress()).toBeNull();
-    vi.stubEnv("COURIER_KEY", "not-a-key-but-private");
-    expect(purseAddress()).not.toContain("private-");
-    expect(purseAddress()).not.toContain("not-a-key");
-    expect((await post(POST, {})).status).toBe(503);
-  });
-
-  it("takes a private key, or a long random secret from the host, and no guessable one", async () => {
-    const { purseAddress } = await import("../server/courier.ts");
-    const of = (text: string) => (vi.stubEnv("COURIER_KEY", text), purseAddress());
-    const key = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
-    expect([of(`0x${key}`), of(key), of(` ${key}\n`)]).toEqual(Array(3).fill("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"));
-    const made = "Cgl25Os8mUYcSXDYBV03aiWnOXCj5hc2NY3Uk7i82iU=";
-    expect(of(made)).toBe(privateKeyToAccount(keccak256(stringToBytes(made))).address);
-    for (let i = 0; i < 5000; i++) {
-      const random = crypto.getRandomValues(new Uint8Array(32));
-      expect(of(Buffer.from(random).toString("base64"))).toMatch(/^0x/);
-    }
-    for (const bad of [`0x${key.slice(1)}`, "password", "a".repeat(64) + "!", "12345678901234567890123456789012", "abcdefghijklmnopqrstuvwxyz0123456789", "correct1horse2".repeat(3)]) expect(of(bad)).toContain("none:");
   });
 });
 
@@ -311,6 +252,8 @@ describe("the web server", () => {
     expect(page.body.toString()).toContain("front page");
     for (const [k, v] of Object.entries(HEADERS)) expect(page.headers[k.toLowerCase()]).toBe(v);
     expect(HEADERS["Content-Security-Policy"]).toMatch(/script-src 'self' 'wasm-unsafe-eval';/);
+    // The page may talk to these and to nobody else.
+    expect(/connect-src ([^;]*);/.exec(HEADERS["Content-Security-Policy"]!)![1]!.split(" ").sort()).toEqual(["'self'", ASP_URL, RELAYER_URL, ...PUBLIC_NODES].sort());
     const js = await ask("/assets/a.js", { "accept-encoding": "br, gzip" });
     expect([js.headers["content-encoding"], js.headers["cache-control"]]).toEqual(["gzip", "public, max-age=31536000, immutable"]);
     expect(gunzipSync(js.body)).toEqual(await readFile(join(root, "dist/assets/a.js")));
@@ -321,6 +264,12 @@ describe("the web server", () => {
     expect([first.headers["cache-control"], first.headers["content-length"]]).toEqual(["no-cache", String(PROOF)]);
     for (const tag of [first.headers.etag!, `W/${first.headers.etag}`]) expect((await ask("/circuits/deposit/zkey", { "if-none-match": tag })).status).toBe(304);
     expect((await ask("/circuits/deposit/zkey", { "if-none-match": '"old"' }, "HEAD")).status).toBe(200);
+  });
+  it("lets the browser keep a proof file for good when its address names the content", async () => {
+    const print = createHash("sha256").update(Buffer.alloc(PROOF, 7)).digest("hex");
+    const kept = async (path: string) => (await ask(path, {}, "HEAD")).headers["cache-control"];
+    expect(await kept(`/circuits/deposit/zkey?v=${print}`)).toBe("public, max-age=31536000, immutable");
+    for (const v of ["", "0".repeat(64), print.slice(0, 8)]) expect(await kept(`/circuits/deposit/zkey?v=${v}`)).toBe("no-cache");
   });
   it("answers wrong addresses politely and gives away no other file", async () => {
     for (const path of ["/nope", "/assets/", "/../secret.txt", "/%2e%2e/secret.txt", "/%2e%2e%2fsecret.txt", "/a%00b"]) {
@@ -353,7 +302,10 @@ describe("the web server", () => {
     expect(await status({})).toBe(403);
     expect(await status({ origin: "https://evil.example" })).toBe(403);
     for (const s of ["cross-site", "same-site", "none"]) expect(await status({ "sec-fetch-site": s, origin: `http://${host}` })).toBe(403);
-    expect(JSON.parse((await ask("/api/courier", own)).body.toString())).toEqual({ open: false });
+    expect((await ask("/api/links", {}, "POST", "{}")).status).toBe(403);
+    expect((await ask("/api/links", own, "POST", "{}")).status).toBe(400);
+    expect((await ask("/api/payouts", {}, "POST", "{}")).status).toBe(403);
+    expect((await ask("/api/payouts", own, "POST", "{}")).status).toBe(400);
   });
   it("treats a whole IPv6 /64 as one visitor, and believes the header only on Render", async () => {
     const batch = JSON.stringify(Array.from({ length: 10 }, (_, i) => call("eth_chainId", [], i)));
