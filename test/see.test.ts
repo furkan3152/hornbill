@@ -1,6 +1,6 @@
 /** One step back from a wallet: who filled it, and what anybody can say about them. */
 import { type Address, type Hex, parseEther, toHex } from "viem";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { POOL, PP_USDT_ROUTER, USDT } from "../src/core/config.ts";
 import { type Filled, oneStepBack } from "../src/see.ts";
 
@@ -36,4 +36,13 @@ it("takes no odd answer for a clean one", async () => {
   await expect(look("nobody" as never)).rejects.toThrow("could not be read");
   await expect(look([{ ...said(BIG, 1), from: "0x1" }])).rejects.toThrow("could not be read");
   expect(await look([], {}, false)).toEqual({ filled: [], complete: false });
+});
+
+it("tells whoever runs the server what is missing there, and everybody else to try again", async () => {
+  const answers = (status: number, error: string) => vi.stubGlobal("fetch", async () => Response.json({ error }, { status }));
+  answers(501, "This server has no node key.");
+  await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow(/^This server has no node key\.$/);
+  answers(502, "The history of this address could not be read.");
+  await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow("could not be read. Try again in a minute.");
+  vi.unstubAllGlobals();
 });

@@ -114,7 +114,11 @@ describe("the server's answer about one address", () => {
     const one = () => f(new Request("http://x/", { method: "POST", headers: { "x-client-ip": "9.9.9.9" }, body: JSON.stringify({ of: POCKET }) }));
     for (let i = 0; i < 20; i++) expect((await one()).status).toBe(200);
     expect((await one()).status).toBe(429);
+  });
+  it("says plainly that this server has no node key, and what to set", async () => {
     vi.stubEnv("BSC_RPC_URL", "");
-    expect((await ask(POCKET, "8.8.8.8")).status).toBe(501);
+    const r = await ask(POCKET);
+    expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([501, "This server has no node key, so it cannot look up who filled a wallet. Whoever runs it has to set BSC_RPC_URL."]);
+    expect(asked).toHaveLength(0);
   });
 });

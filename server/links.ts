@@ -50,6 +50,7 @@ function lastFrom(incoming: Row[], of: string) {
 
 const fail = (status: number, error: string, headers?: HeadersInit) => Response.json({ error }, { status, headers });
 const UNREAD = "The history of this address could not be read.";
+const NO_KEY = "This server has no node key, so it cannot look up who filled a wallet. Whoever runs it has to set BSC_RPC_URL.";
 
 export async function POST(req: Request): Promise<Response> {
   const asked = (await req.json().catch(() => null)) as { of?: unknown } | null;
@@ -58,7 +59,7 @@ export async function POST(req: Request): Promise<Response> {
   const who = req.headers.get("x-client-ip") || "unknown";
   for (const [limit, key] of [[perVisitor, who], [everybody, "all"]] as const) if (!limit.take(key)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(limit.wait) });
   const node = process.env.BSC_RPC_URL;
-  if (!node) return fail(501, UNREAD);
+  if (!node) return fail(501, NO_KEY);
 
   // BNB sent for fees ties two wallets together as well as USDT does, so it asks for both, also when a contract passed them on.
   const search = { fromBlock: "0x0", toBlock: "latest", category: ["external", "internal", "erc20"], excludeZeroValue: true, maxCount: PAGE, order: "desc", withMetadata: true };
