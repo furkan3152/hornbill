@@ -102,10 +102,11 @@ interface Row {
   time: number;
   amount: number;
 }
-/** How far below zero a person would have been at the worst moment, after these payments. Both lists are in order of time. */
-function short(into: readonly Row[], out: readonly Row[]): number {
-  let [has, worst, i] = [0, 0, 0];
-  for (const p of out) {
+/** How far below zero a person would have been at the worst moment, after these payments and `more` of them. All lists are in order of time. */
+function short(into: readonly Row[], out: readonly Row[], more: readonly Row[] = []): number {
+  let [has, worst, i, j, k] = [0, 0, 0, 0, 0];
+  while (j < out.length || k < more.length) {
+    const p = k === more.length || (j < out.length && out[j]!.time <= more[k]!.time) ? out[j++]! : more[k++]!;
     while (i < into.length && into[i]!.time <= p.time) has += into[i++]!.amount;
     has -= p.amount;
     if (has < worst) worst = has;
@@ -242,7 +243,7 @@ export async function deal({ deposits, spends, ragequits, asset, own }: PublicMo
 /** Who could have made all these payments, for somebody who only crosses out what is plain to see, and for each history. */
 export function suspects({ people, into, still, sure, histories }: Deal, paid: readonly Paid[]) {
   const asked = [...paid].sort(byTime).map(row);
-  const could = (had: Deal["into"], made: (w: number) => readonly Row[]) => people.filter((_, w) => short(had[w]!, [...made(w), ...asked].sort(byTime)) < HAIR);
+  const could = (had: Deal["into"], made: (w: number) => readonly Row[]) => people.filter((_, w) => short(had[w]!, made(w), asked) < HAIR);
   return { possible: could(still, (w) => sure[w]!), histories: histories.map((h) => could(into, (w) => h[w]!)) };
 }
 

@@ -725,6 +725,20 @@ it("counts the other people for every size, all earlier refills of this small wa
   expect(k.view()).toMatchObject({ payments: null, counts: null });
 });
 
+it("says how many refills one small wallet can take from what is in the pool now, not from all that was ever put in", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  record.deposits = Array.from({ length: 9 }, (_, i) => ({ from: `0x${String(i).repeat(40)}`, asset: "0x6C17bE9c864254CA4b2d36223f31AdE94B4d64c2", shares: e(300), time: now - 1000 - i, commitment: String(i), takenBack: false }));
+  registered = true;
+  notes = [{ ...note(e(500)), createdAtBlock: toHex(now - 5000) }];
+  await start({ small: [{ at: SMALL, since: 1 }] });
+  expect(k.view().counts![50]).toMatchObject({ place: 10, lasts: 6 });
+  // Most of it went home.
+  notes = [{ ...note(e(500), "SPENT"), createdAtBlock: toHex(now - 5000) }, { ...note(e(120), "ACTIVE", CHANGE), createdAtBlock: toHex(now - 400) }];
+  vi.mocked(spend.payments).mockResolvedValue([{ to: BIG, usdt: e(380), shares: e(380), time: now - 400, hash: HASH }]);
+  await k.look();
+  expect(k.view().counts![50]).toMatchObject({ place: 10, lasts: 2 });
+});
+
 it("looks again within seconds as long as a payment of another device is too new to be read", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {

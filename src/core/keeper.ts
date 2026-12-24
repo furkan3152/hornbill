@@ -344,7 +344,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const inside = [...pool.ready, ...pool.waiting];
     const since = Math.max(0, ...inside.map((n) => n.since));
     const put = [...inside, ...payments].reduce((s, x) => s + x.shares, 0n);
-    if (my === life && dealt) patch({ counts: counts(dealt.deal, { deposits: record.deposits, asset: PP_USDT, rate, now: seconds(), paid, me: address, poolShares, since, put }) });
+    if (my === life && dealt) patch({ counts: counts(dealt.deal, { deposits: record.deposits, asset: PP_USDT, rate, now: seconds(), paid, me: address, poolShares, since, put, has: inside }) });
   }
 
   let read = "";

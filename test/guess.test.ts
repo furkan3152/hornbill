@@ -1,7 +1,7 @@
 /** Where our own user stands on the list of somebody who has read the pool's whole public record and wants a name. */
 import { describe, expect, it } from "vitest";
 import { type Paid, deal } from "../src/core/crowd.ts";
-import { FAR } from "../src/core/config.ts";
+import { FAR, FEE_SHARES } from "../src/core/config.ts";
 import { counts } from "../src/core/guess.ts";
 import type { PublicDeposit, Spend } from "../src/core/record.ts";
 
@@ -18,10 +18,10 @@ const spends: Spend[] = [{ asset: A, shares: units(77.7), time: NOW - 90 * DAY +
 const many = (n: number, usdt: number, from: number, step = 1) => Array.from({ length: n }, (_, i) => put(`w${i} ${usdt}`, usdt, from - i * step));
 
 /** What the app says about a refill of 20 USDT now, or of another size. */
-async function ask(others: PublicDeposit[], mine: PublicDeposit[], o: { paid?: Paid[]; since?: number; put?: bigint; usdt?: 10 | 20 | 50; unknown?: true } = {}) {
+async function ask(others: PublicDeposit[], mine: PublicDeposit[], o: { paid?: Paid[]; since?: number; put?: bigint; has?: { shares: bigint }[]; usdt?: 10 | 20 | 50; unknown?: true } = {}) {
   const deposits = [...(o.unknown ? [] : quick), ...others, ...mine];
   const d = await deal({ deposits, spends: o.unknown ? [] : spends, ragequits: [], asset: A, own: o.paid ?? [] });
-  return counts(d, { deposits, asset: A, rate: E, now: NOW, paid: o.paid ?? [], me: "ME", poolShares: 1_000_000n * E, since: o.since, put: o.put })[o.usdt ?? 20];
+  return counts(d, { deposits, asset: A, rate: E, now: NOW, paid: o.paid ?? [], me: "ME", poolShares: 1_000_000n * E, since: o.since, put: o.put, has: o.has })[o.usdt ?? 20];
 }
 
 describe("the list of suspects", () => {
@@ -75,5 +75,33 @@ describe("when to come back", () => {
   });
   it("is never after a first refill: whoever comes later could not have made that one", async () => {
     expect(await ask(many(9, 100, 29, 3), [put("me", 500, 1)], { paid: [{ time: NOW - HOUR, shares: units(20) }] })).toMatchObject({ enough: Infinity });
+  });
+});
+
+describe("how many refills one small wallet can take", () => {
+  // One a week from today on, so none of these is in the record yet.
+  const soon = (n: number, usdt = 20) => Array.from({ length: n }, (_, i) => ({ time: NOW - (n - i) * 7 * DAY, shares: units(usdt) + FEE_SHARES }));
+  it("is over when the others would not have had enough for all of them", async () => {
+    // 20 USDT cost 20.047. All can pay once, six twice, four three or four times, and then only two are left.
+    const others = [30, 45, 60, 85, 100, 130, 300].map((usdt, i) => put(`w${i}`, usdt, 40 - i));
+    const mine = [put("me", 500, 60)];
+    expect(await ask(others, mine)).toMatchObject({ place: 8, lasts: 4 });
+    // The refills it has had count as well, and each takes one away.
+    for (const n of [1, 2, 3]) expect(await ask(others, mine, { paid: soon(n) })).toMatchObject({ lasts: 4 - n });
+    expect(await ask(others, mine, { paid: soon(4) })).toMatchObject({ place: 3, lasts: 0 });
+  });
+  it("is none when this one does not hide either", async () => {
+    expect(await ask(many(9, 900, 60), [put("me", 950, 1 / 24)])).toMatchObject({ place: 1, lasts: 0 });
+  });
+  it("is not counted further than six", async () => {
+    expect(await ask(many(9, 900, 10), [put("me", 950, 12)])).toMatchObject({ place: 10, lasts: 6 });
+  });
+  it("is no more than the money is enough for, with the fees and what always stays behind", async () => {
+    // The others could pay 50 USDT twice, and so could we if nothing had to stay.
+    expect(await ask(many(9, 100.5, 10), [put("me", 101, 12)], { usdt: 50 })).toMatchObject({ place: 10, lasts: 1 });
+    expect(await ask(many(9, 100.5, 10), [put("me", 101.1, 12)], { usdt: 50 })).toMatchObject({ lasts: 2 });
+    expect(await ask(many(9, 100.5, 10), [put("me", 101.1, 12)], { usdt: 50, paid: soon(1, 50) })).toMatchObject({ lasts: 1 });
+    // Most of it went to another small wallet. No refill is paid out of two notes.
+    expect(await ask(many(9, 200, 10), [put("me", 500, 12)], { has: [{ shares: units(45) }, { shares: units(22) }, { shares: units(20.5) }] })).toMatchObject({ lasts: 3 });
   });
 });

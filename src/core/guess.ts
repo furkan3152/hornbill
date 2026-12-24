@@ -1,5 +1,5 @@
 import { parseEther } from "viem";
-import { FAR, FEE_SHARES, REFILLS, type Refill } from "./config.ts";
+import { FAR, FEE_SHARES, LEFT_IN, REFILLS, type Refill } from "./config.ts";
 import { type Crowd, type Deal, type Paid, crowd, suspects } from "./crowd.ts";
 import type { PublicDeposit } from "./record.ts";
 
@@ -71,6 +71,9 @@ export function stand(others: readonly Trace[], me: Trace, by: Lists, later = 0)
 
 /** Steps in which the app looks ahead. */
 const STEP = DAY / 2;
+const WEEK = 7 * DAY;
+/** More refills in a row than this are not counted. */
+export const MOST = 6;
 
 /** How well a refill of one size would hide, and when it should be good enough. */
 export interface Count extends Crowd, Place {
@@ -80,6 +83,12 @@ export interface Count extends Crowd, Place {
    * nobody who comes in later could have sent.
    */
   enough: number | null;
+  /**
+   * How many refills of this size in a row, one a week and this one included, would
+   * each still hide. 0 when this one does not. It stops at `MOST` and where the money
+   * ends. What others will do by then nobody knows, so it is a guess.
+   */
+  lasts: number;
 }
 interface Asked extends Omit<Parameters<typeof crowd>[1], "paid"> {
   /** The refills this small wallet has had. */
@@ -91,27 +100,43 @@ interface Asked extends Omit<Parameters<typeof crowd>[1], "paid"> {
   now: number;
   /** All that this account has put in, in shares, for as long as the public record may not show it. */
   put?: bigint;
+  /** What it has in the pool now. Without it, all that was put in and not paid to this small wallet. */
+  has?: readonly { shares: bigint }[];
 }
 /** The same for a refill of each size that would be made now, on top of the ones before. */
-export function counts(d: Deal, { deposits, asset, rate, now, put = 0n, ...o }: Asked): Record<Refill, Count> {
+export function counts(d: Deal, { deposits, asset, rate, now, put = 0n, has, ...o }: Asked): Record<Refill, Count> {
   const by = lists(d.waits);
   const isMe = (t: Trace) => t.who.some((w) => same(w, o.me));
-  const count = (usdt: Refill): Count => {
-    const shares = (parseEther(String(usdt)) * 10n ** 18n) / rate + FEE_SHARES;
-    const paid = [...o.paid, { time: now, shares }];
+  /** Everybody else and we ourselves, after these payments. */
+  const both = (paid: readonly Paid[]) => {
     const all = traces(d, paid);
-    const others = all.filter((t) => !isMe(t));
     const known = all.find(isMe);
     const first = paid[0]!.time;
     const waited = Math.min(known?.wait ?? Infinity, o.since && o.since <= first ? first - o.since : Infinity);
     const me = { who: [o.me], could: known?.could ?? 1, wait: Number.isFinite(waited) ? waited : 0, left: known?.left ?? Number(put) / 1e18 };
-    const found = { ...crowd(d, { ...o, paid }), ...stand(others, me, by) };
+    return { others: all.filter((t) => !isMe(t)), me };
+  };
+  const count = (usdt: Refill): Count => {
+    const shares = (parseEther(String(usdt)) * 10n ** 18n) / rate + FEE_SHARES;
+    const next = (n: number) => [...o.paid, ...Array.from({ length: n }, (_, i) => ({ time: now + i * WEEK, shares }))];
+    const paid = next(1);
+    const { others, me } = both(paid);
+    const place = stand(others, me, by);
+    const notes = has?.map((n) => Number(n.shares) / 1e18) ?? [me.left - sum(o.paid.map((p) => Number(p.shares) / 1e18))];
+    const most = Math.min(MOST, sum(notes.map((n) => Math.max(0, Math.floor((n - Number(LEFT_IN) / 1e18) / (Number(shares) / 1e18))))));
+    const hides = (n: number) => {
+      const then = both(next(n));
+      return stand(then.others, then.me, by).place >= FAR;
+    };
+    let lasts = place.place >= FAR ? Math.min(1, most) : 0;
+    while (lasts > 0 && lasts < most && hides(lasts + 1)) lasts++;
+    const found = { ...crowd(d, { ...o, paid }), ...place, lasts };
     if (found.place >= FAR || o.paid.length > 0) return { ...found, enough: found.place >= FAR ? null : Infinity };
     // Who may come in next: the same people as in the last month, once more.
     const lately = deposits.filter((x) => same(x.asset, asset) && !x.takenBack && !same(x.from, o.me) && x.shares >= shares && x.time > now - MONTH);
-    const next = [...new Map([...lately].sort((a, b) => b.time - a.time).map((x) => [x.from.toLowerCase(), { who: [], could: 1, wait: now - MONTH - x.time, left: Number(x.shares) / 1e18 }])).values()];
+    const coming = [...new Map([...lately].sort((a, b) => b.time - a.time).map((x) => [x.from.toLowerCase(), { who: [], could: 1, wait: now - MONTH - x.time, left: Number(x.shares) / 1e18 }])).values()];
     for (let later = STEP; later <= MONTH; later += STEP) {
-      if (stand([...others, ...next.filter((t) => t.wait + later >= 0)], me, by, later).place >= FAR) return { ...found, enough: now + later };
+      if (stand([...others, ...coming.filter((t) => t.wait + later >= 0)], me, by, later).place >= FAR) return { ...found, enough: now + later };
     }
     return { ...found, enough: Infinity };
   };

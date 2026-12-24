@@ -64,7 +64,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
     if (!pool || pool.ready.length + pool.waiting.length === 0) return patch({ counts: null });
     const paid = payments!.filter((p) => p.to === small.at(-1)?.at);
     const put = [...pool.ready, ...pool.waiting, ...payments!].reduce((s, x) => s + x.shares, 0n);
-    patch({ counts: counts(d, { ...usual, rate: RATE, now: seconds(), paid, me: PLAY.refill, poolShares, since, put }) });
+    patch({ counts: counts(d, { ...usual, rate: RATE, now: seconds(), paid, me: PLAY.refill, poolShares, since, put, has: [...pool.ready, ...pool.waiting] }) });
   }
 
   const approve = () => {

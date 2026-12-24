@@ -100,6 +100,14 @@ it("ties all refills of one small wallet together, and moves them back with the 
   expect(after.most).toBeLessThanOrEqual(before.most);
 }, 60_000);
 
+it("says how many refills one small wallet can take from the money that is still there", async () => {
+  await filled();
+  await p.skip(5);
+  expect(p.view().counts![20]!.lasts).toBeGreaterThan(1);
+  expect(await p.home(PLAY.big, 460)).toBe(true);
+  expect(p.view().counts![20]!.lasts).toBe(1);
+}, 60_000);
+
 it("lets a deposit in at once when days are skipped", async () => {
   p = createPractice({ record, wait: (ms) => (ms > 3_000 ? new Promise(() => {}) : Promise.resolve()) });
   await p.keep(p.make());
