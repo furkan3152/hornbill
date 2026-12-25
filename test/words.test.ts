@@ -149,10 +149,23 @@ describe("what the refill wallet sends", () => {
       expect([c.raws.length, new Set(c.raws).size]).toEqual([4, 1]);
     });
     it("takes the word of a node that has it already, and does not offer it again", async () => {
-      for (const word of ["already known", "nonce too low: next nonce 8, tx nonce 7", "Transaction already imported", "known transaction: 0x12", "AlreadyKnown"]) {
+      for (const word of ["already known", "Transaction already imported", "known transaction: 0x12", "AlreadyKnown"]) {
         const c = chain({ send: async () => { throw new Error(c.raws.length < 2 ? "timeout" : word); }, receipt: () => null });
         const e = await run(sender(account, c as never)({ to })).catch((x) => x);
         expect([word, c.raws.length, e.message]).toEqual([word, 2, "It was sent, but BNB Chain has not confirmed it yet. Look at the transaction before you try again."]);
+      }
+    });
+    it("does not say that it was sent when a node only says that its number is used up: another one may have it, and it waits for its own as long as before", async () => {
+      for (const word of ["nonce too low: next nonce 8, tx nonce 7", "nonce is too low"]) {
+        for (const first of [word, "timeout"]) {
+          const c = chain({ send: async () => { throw new Error(c.raws.length < 2 ? first : word); }, receipt: () => null });
+          const e = await run(sender(account, c as never)({ to })).catch((x) => x);
+          expect([c.raws.length, c.getTransactionReceipt.mock.calls.length]).toEqual([first === word ? 1 : 2, 90]);
+          expect(e).toMatchObject({ count: 7, taken: false, message: "BNB Chain has not said that it took this step, so nobody knows whether it went out. Give it a few minutes before you try again." });
+        }
+        // It was its own number, and the chain shows it a moment later.
+        const own = chain({ send: async () => { throw new Error(word); }, receipt: (n) => (n < 3 ? null : { status: "success" }) });
+        expect([await run(sender(account, own as never)({ to })), own.raws.length]).toEqual([keccak256(own.raws[0]!), 1]);
       }
     });
     it("does not say that it was sent when no node ever took it", async () => {

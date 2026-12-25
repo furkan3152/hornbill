@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
-import { type Address, type Hex, HttpRequestError, getAddress, parseEther, toHex } from "viem";
+import { type Address, type Hex, HttpRequestError, TransactionReceiptNotFoundError, getAddress, parseEther, toHex } from "viem";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Places, recover, terminal } from "../scripts/recover.ts";
 import { PP_USDT, USDT } from "../src/core/config.ts";
@@ -53,7 +53,7 @@ const client = {
   getTransactionCount: node(() => made),
   getBlock: node(() => ({ timestamp: BigInt(Math.floor(Date.now() / 1000) - 60 * ages[atHome ? 1 : 0]) })),
   getCode: node(() => undefined),
-  getTransactionReceipt: node(({ hash }: { hash: Hex }) => (hash === HASH && ended ? { status: ended, logs: [] } : Promise.reject(new Error("not found")))),
+  getTransactionReceipt: node(({ hash }: { hash: Hex }) => (hash === HASH && ended ? { status: ended, logs: [] } : Promise.reject(new TransactionReceiptNotFoundError({ hash })))),
   getLogs: node(() => (down.includes("lists") ? Promise.reject(new Error("no")) : [])),
   readContract: node(({ address, functionName, args }: { address: Address; functionName: string; args: any[] }) => (functionName === "balanceOf" ? (address === USDT ? usdt : address === PP_USDT ? shares : 0n) : functionName.startsWith("preview") ? (args[0] * 1006n) / 1000n : 5n)),
 };
@@ -259,6 +259,9 @@ it("takes the words as the page does, and counts them when there are too many", 
   const shown = await sit([`${words.replace("legal", "lego")}`, `${words} junk junc`, WORDS, ""]);
   expect(shown).toContain("Not a word that wallets use: number 1. Check the spelling.");
   expect(shown).toContain("These are 14 words. There should be 12.");
+  const several = await sit([WORDS.replace(/^test test test/, "tesst test tset"), WORDS.replace(/^test test test test test/, "tesst test tset test tets"), WORDS, ""]);
+  expect(several).toContain("Not words that wallets use: numbers 1 and 3. Check the spelling.");
+  expect(several).toContain("Not words that wallets use: numbers 1, 3 and 5. Check the spelling.");
 });
 
 it("says to whoever stops that a payment may still arrive, from the moment it is handed over until it has landed", async () => {
@@ -276,6 +279,20 @@ it("says to whoever stops that a payment may still arrive, from the moment it is
   const lands = () => (vi.mocked(spend.settleAttempt).mockResolvedValue("done"), "look");
   expect(await sit([WORDS, ...pay(HOME), lands, ""])).not.toContain("may still arrive");
   expect([await sit([WORDS, ""]), last()]).toEqual([expect.not.stringContaining("may still arrive"), null]);
+});
+
+it("says of a payment that failed on the chain that it failed, and that it may arrive all the same", async () => {
+  vi.mocked(spend.settleAttempt).mockResolvedValue("unspent");
+  vi.mocked(spend.payOut).mockImplementationOnce(async ({ to, usdt, save }) => {
+    const attempt = { to, usdt: String(usdt), shares: "1", input: NOTE, at: 1, outputs: [HASH], txHash: HASH, failed: true as const };
+    await save(attempt);
+    return { state: "open", attempt };
+  });
+  const shown = await sit([WORDS, "1", HOME, "15", "yes", ""]);
+  expect(shown).toContain("The payment was handed over, but it failed on BNB Chain, so nothing was paid. Your money is still in the pool.");
+  expect(shown).toContain("A payment of 15 USDT out of it has failed on BNB Chain.");
+  expect(shown).not.toContain("has not shown up");
+  expect(shown).toContain(`The payment to ${HOME} may still arrive.`);
 });
 
 it("sees also with a later look that a payment has arrived", async () => {
@@ -332,7 +349,7 @@ it("does not blame 0xbow for what it was not asked", async () => {
 
 it("goes on when another window's step has taken the place of its own, and does not say that the money went where this one sent it", async () => {
   const connected = vi.mocked(tools.connect).getMockImplementation()!;
-  const TAKEN = "This step has gone through by now, or another one of this wallet has taken its place. Look at it before you go on. It is the newest one on https://bscscan.com/address/0x";
+  const TAKEN = "Another transaction of your refill wallet has gone through in place of your last step. Look at your balances before you go on. It is the newest one on https://bscscan.com/address/0x";
   const sends = (send: (tx: TxRequest) => Promise<Hex>) => vi.mocked(tools.connect).mockImplementation((o) => ({ ...connected(o), send: () => send }));
   sends(async () => {
     [usdt, made] = [0n, 4];
@@ -367,6 +384,11 @@ it("goes on when another window's step has taken the place of its own, and does 
   });
   made = 4;
   expect(await sit([WORDS, "2", "yes", ""])).toContain(TAKEN);
+  // One that has landed by the time of the look is not called lost.
+  [made, ended] = [4, "success"];
+  const through = await sit([WORDS, "2", "yes", ""]);
+  expect(through).toContain("This step has gone through by now, or another one of this wallet has taken its place. Look at it before you go on. It is the newest one on https://bscscan.com/address/0x");
+  expect(through).not.toContain(TAKEN);
 });
 
 it("says that the USDT is gone when only a later step fails, and nothing of USDT that was not there", async () => {

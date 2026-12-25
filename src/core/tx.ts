@@ -29,6 +29,8 @@ export const isNoFee = (e: unknown) => e instanceof NoFee || /insufficient funds
 
 /** A node that says this has the transaction already, or a block that is newer than it. */
 export const isOut = (e: unknown) => /already ?(known|imported|exists)|known transaction|nonce (is )?too low/i.test(String((e as Error | null)?.message));
+/** Only that its number is used up. Another transaction may have it. */
+export const isUsedUp = (e: unknown) => /nonce (is )?too low/i.test(String((e as Error | null)?.message));
 
 /** The transaction was signed and offered, but nobody has seen it succeed or fail yet. */
 export class Unconfirmed extends Error {

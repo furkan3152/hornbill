@@ -71,7 +71,7 @@ function parse(text: string): Kept {
       maybe(k.homes, (l) => list(l, address)) &&
       (!d || (hash(d.hash) && count(d.count) && hash(d.commitment) && count(d.at))) &&
       (!s || (hash(s.hash) && count(s.count) && maybe(s.commitment, hash) && count(s.at))) &&
-      (!a || (address(a.to) && amount(a.usdt) && amount(a.shares) && hash(a.input) && count(a.at) && maybe(a.gas, (g) => g === true) && maybe(a.home, (h) => h === true) && maybe(a.outputs, (o) => list(o, hash)) && maybe(a.txHash, hash) && maybe(a.turnedAway, (t) => t === true)));
+      (!a || (address(a.to) && amount(a.usdt) && amount(a.shares) && hash(a.input) && count(a.at) && maybe(a.gas, (g) => g === true) && maybe(a.home, (h) => h === true) && maybe(a.outputs, (o) => list(o, hash)) && maybe(a.txHash, hash) && maybe(a.turnedAway, (t) => t === true) && maybe(a.failed, (f) => f === true)));
     if (ok) return k;
   } catch {
     // Reported below.

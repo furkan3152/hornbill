@@ -338,6 +338,33 @@ describe("when something goes wrong on the way", () => {
       relay = async () => Response.json({ txHash: it.proofs() > 1 ? TX : first });
       await check(it, chain({ receipt: (hash) => (hash === first ? { status: "reverted", logs: [] } : receipt(e(20))) }));
     });
+    it("the pool turns it down every time: it stays written down, for the relayer still has the proof, with a mark that it has failed", async () => {
+      const { session, note, spies } = account();
+      const client = chain({ receipt: () => ({ status: "reverted", logs: [] }) });
+      const paid = await pay(session, client);
+      expect(spies.prepareYieldWithdrawRelay).toHaveBeenCalledTimes(3);
+      const failed = { to: SMALL, input: NOTE, outputs: [MADE, MADE, MADE], txHash: TX, failed: true };
+      expect(paid).toMatchObject({ state: "open", attempt: failed });
+      expect(saved.at(-1)).toMatchObject(failed);
+      // The next try is a new one, and is under way as long as nobody has seen it fail as well. When it never leaves this device, the old one stands there as before.
+      const repeats = saved.at(-1)!;
+      await expect(pay(account({ prove: () => { throw new Error("out of memory"); } }).session, client, { repeats })).rejects.toThrow("out of memory");
+      expect(saved.at(-1)).toEqual(repeats);
+      const next = await pay(session, chain(), { repeats });
+      expect(next).toMatchObject({ state: "open", attempt: { input: NOTE, outputs: [MADE, MADE, MADE, MADE] } });
+      expect(saved.at(-1)).not.toHaveProperty("failed");
+      // It arrives after all.
+      [note.status, listed] = ["SPENT", [row(TX, NOTE, MADE)]];
+      expect(await settleAttempt({ session, client: chain({ receipt: () => receipt(e(20)) }), attempt: repeats })).toBe("done");
+    });
+    it("nobody can say yet whether the last one has failed: then it has no such mark", async () => {
+      let rounds = 0;
+      relay = async () => (rounds++, Response.json({ txHash: toHex(90 + rounds, { size: 32 }) }));
+      const client = chain({ receipt: (hash) => (hash === toHex(93, { size: 32 }) ? null : { status: "reverted", logs: [] }) });
+      expect(await pay(account().session, client)).toMatchObject({ state: "open", attempt: { txHash: toHex(93, { size: 32 }) } });
+      expect(rounds).toBe(3);
+      expect(saved.at(-1)).not.toHaveProperty("failed");
+    });
     it.each(["REJECTED", "PENDING"])("and its deposit is no longer approved (%s): the money has gone nowhere", async (status) => {
       const { note, session } = account();
       relay = async () => {
@@ -525,13 +552,38 @@ describe("when something goes wrong on the way", () => {
     expect(quotes()).toHaveLength(2);
     expect(handed()).toHaveLength(1);
   });
-  it("gives up after three rounds and blames the device only when it was slow", async () => {
+  it.each([["a refill", {}], ["money home", { home: true }]])("asks nothing more of its own while the relayer's terms run, so that a slow connection does not use them up: %s", async (_, more) => {
+    lost();
+    const events: string[] = [];
+    const { session, spies } = account({ prove: () => void events.push("proof") });
+    spies.discoverNotes.mockImplementation(async () => void events.push("list"));
+    const client = chain();
+    for (const name of ["readContract", "getBlock", "getTransactionReceipt"] as const) {
+      const ask = client[name] as (...a: any[]) => any;
+      client[name] = ((...a: any[]) => (events.push(name), ask(...a))) as never;
+    }
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, i: RequestInit) => {
+      const said = await answer(url, i);
+      if (url.includes("/quote/")) events.push("terms");
+      return said;
+    });
+    const still = async () => void events.push("still");
+    await pay(session, client, { still, ...more });
+    // The same payment once more, and one that takes its place.
+    for (const o of [{}, { usdt: e(10) }]) await pay(session, client, { still, ...more, ...o, repeats: saved.findLast((a) => a?.outputs)! });
+    const terms = events.flatMap((what, i) => (what === "terms" ? [i] : []));
+    expect(terms.map((i) => events[i + 1])).toEqual(["proof", "proof", "proof"]);
+    expect(events.slice(0, terms[0])).toEqual(expect.arrayContaining(["getBlock", "list", "still", "readContract"]));
+    expect(events.slice(0, terms[0]).indexOf("still")).toBeGreaterThan(events.indexOf("list"));
+  });
+  it("gives up after three rounds, and names the clock only when the terms were short from the beginning", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     const { session } = account({ prove: () => void vi.setSystemTime(Date.now() + 130_000) });
-    await expect(pay(session)).rejects.toThrow("This device needs longer for the proof than the relayer waits");
+    await expect(pay(session)).rejects.toThrow("The proof took longer than the relayer waits, so nothing was sent. Your money is still in the pool. Your connection or your device may be too slow for it. Try again, or use a faster one.");
     expect(quotes()).toHaveLength(3);
     terms = [{ expires: Date.now() - 1 }];
-    await expect(pay(account().session)).rejects.toThrow("Check that your device's clock is right");
+    await expect(pay(account().session)).rejects.toThrow("The relayer's offer ran out before the proof was ready, so nothing was sent. Your money is still in the pool. Your connection may be too slow, or your device's clock may be wrong. Check both, then try again.");
     expect(handed()).toEqual([]);
     expect(saved.at(-1)).toBeNull();
   });

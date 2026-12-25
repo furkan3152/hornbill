@@ -19,13 +19,17 @@ export function payee(logs: Log[]): Payee {
   return { to: most?.args.to ?? null, usdt: most?.args.value ?? 0n };
 }
 
+/** Our own server takes no more at once. */
+const MOST = 2000;
 /**
  * Who got each of these payments. Our own server is always asked about the
  * pool's whole public list and never about a part of it, so it cannot tell which
- * of them are this person's. Null: not known.
+ * of them are this person's. A long list goes there in pieces, always all of them.
+ * Null: not known.
  */
 export async function payees(hashes: readonly Hex[], at = "/api/payouts"): Promise<(Payee | null)[]> {
   if (hashes.length === 0) return [];
+  if (hashes.length > MOST) return [...(await payees(hashes.slice(0, MOST), at)), ...(await payees(hashes.slice(MOST), at))];
   const res = await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hashes }), signal: AbortSignal.timeout(30_000) });
   const { got } = (await res.json().catch(() => ({}))) as { got?: unknown };
   const odd = new Error("The list of payments could not be read.");

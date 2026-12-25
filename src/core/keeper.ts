@@ -4,10 +4,10 @@
  * pool or out of it only when a button is pressed. It draws nothing, so the
  * screens, the tests and the practice run all work with the same few commands.
  */
-import { type Address, type Hex, type PublicClient, encodeFunctionData, erc20Abi, formatEther, getAbiItem, getAddress, parseAbi, parseEther } from "viem";
+import { type Address, type Hex, type PublicClient, TransactionReceiptNotFoundError, encodeFunctionData, erc20Abi, formatEther, getAbiItem, getAddress, parseAbi, parseEther } from "viem";
 import { NO_ANSWER, REFUSED, readable } from "../readable.ts";
 import { Busy, Damaged, type Kept, type SentDeposit, type SentStep, type SmallWallet, type Store } from "../store.ts";
-import { LEAST_IN, LINKED, LOST_AFTER, MOST_IN, POOL, PP_USDT, type Refill, UNREAD, USDT } from "./config.ts";
+import { LEAST_IN, LINKED, LOST_AFTER, MOST_IN, POOL, PP_USDT, type Refill, UNREAD, USDT, ago } from "./config.ts";
 import { type Deal, deal } from "./crowd.ts";
 import { filled, withDay } from "./day.ts";
 import { Gone, type PoolNote, type PoolNotes, type Step, deniedBefore, poolNotes, screened, sharesToUsdt, shield, takeOutInPublic } from "./flows.ts";
@@ -191,13 +191,20 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     life++;
     [opened, rescue, mine, dealt, seenUsdt, misses, passed, shown] = [null, null, null, null, 0n, 0, null, null];
     payees.clear();
+    tried.deposit.clear();
+    tried.step.clear();
   };
   /** Who got which payment, as far as this page has heard. */
   const payees = new Map<Hex, Payee>();
 
+  /** Every deposit and step that this page has seen written down. One that was sent again has the same number, and then either of the two may land. */
+  const tried = { deposit: new Map<Hex, SentStep>(), step: new Map<Hex, SentStep>() };
+
   /** Says on which side everything belongs that is kept, before anybody is asked about any of it. */
   function mark(k: Kept) {
     const { attempt: a, deposit: d, step: s } = k;
+    if (d) tried.deposit.set(d.hash, d);
+    if (s) tried.step.set(s.hash, s);
     ways.home(account(k.words).address, ...big(k), ...(d ? [d.hash, d.commitment] : []), ...(s ? [s.hash] : []));
     ways.away(...k.small.map((s) => s.at));
     if (a) (a.home ? ways.home : ways.away)(a.to, ...(a.outputs ?? []), ...(a.txHash ? [a.txHash] : []));
@@ -274,6 +281,19 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
 
   const spentIn = async (pool: Pool): Promise<ReadonlySet<string>> => new Set((await pool.session.exportAccount()).notes.flatMap((n) => (n.status === "SPENT" ? [n.commitment] : [])));
 
+  /** What the chain made of it, or of an earlier try with the same number. Null when it knows none of them, undefined when nobody says so. */
+  async function resultOf(key: "deposit" | "step", sent: SentStep): Promise<"done" | "failed" | null | undefined> {
+    let none: null | undefined = null;
+    for (const one of [sent, ...[...tried[key].values()].filter((t) => t.count === sent.count && t.hash !== sent.hash)]) {
+      const receipt = await client.getTransactionReceipt({ hash: one.hash }).catch((e) => (e instanceof TransactionReceiptNotFoundError ? null : undefined));
+      if (receipt === undefined) none = undefined;
+      if (!receipt) continue;
+      if (receipt.status === "reverted") return "failed";
+      if (key === "step" && one.commitment) left.add(one.commitment);
+      return "done";
+    }
+    return none;
+  }
   /** What became of something that this wallet has sent: itself as long as nobody knows, null when there is nothing. "replaced": another one took its number. */
   async function settle(k: Kept, key: "deposit" | "step"): Promise<SentStep | "done" | "failed" | "replaced" | null> {
     const sent = (await latest(k))?.[key];
@@ -281,13 +301,26 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const { address } = account(k.words);
     // First the count, then the receipt: a transaction that landed in between is found.
     const made = await client.getTransactionCount({ address });
-    const receipt = await client.getTransactionReceipt({ hash: sent.hash }).catch(() => null);
-    if (!receipt && made <= sent.count) return sent;
-    if (key === "step" && receipt?.status === "success" && sent.commitment) left.add(sent.commitment);
+    const result = await resultOf(key, sent);
+    if (!result && made <= sent.count) return sent;
     await update(k, (k) => (k[key]?.hash === sent.hash ? without(k, key) : k));
-    return !receipt ? "replaced" : receipt.status === "reverted" ? "failed" : "done";
+    return result ?? "replaced";
+  }
+  /** The same for the page. When a command could not wait for it, the page has to say that another one took its place, and may not say so when that is not certain. */
+  async function ended(k: Kept, key: "deposit" | "step"): ReturnType<typeof settle> {
+    const sent = (await latest(k))?.[key];
+    const end = await settle(k, key);
+    if (!sent || end !== "replaced" || pending !== key) return end;
+    // A node that is a little behind may know the new count and not the receipt yet.
+    await pause();
+    const result = await resultOf(key, sent);
+    if (result !== null) return result ?? null;
+    // Another tab that is at work has taken the number itself, and says what comes of it.
+    return store.withLock("wallet", async () => end).catch(() => null);
   }
 
+  /** Says no more than is certain: it may have been the same step, sent before this page was opened. */
+  const replaced = (what: string) => new Error(`Another transaction of your refill wallet has gone through in place of your ${what}. Look at your balances before you go on.`);
   const isOpen = (s: Awaited<ReturnType<typeof settle>>) => s !== null && typeof s === "object";
 
   /** Before this wallet sends anything else. After a while the last one seems lost: what is sent then has the same number, so only one of the two goes through. Says whether there is such a one. */
@@ -297,8 +330,10 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       const sent = await settle(k, key);
       if (!isOpen(sent)) continue;
       lost = true;
-      if (seconds() - sent.at < LOST_AFTER) throw new Pending(key, key === "deposit" ? "Your deposit is on its way, but BNB Chain has not confirmed it yet. Give it a moment." : "BNB Chain has not confirmed your last step yet. Give it a moment.");
+      if (ago(sent.at, seconds()) < LOST_AFTER) throw new Pending(key, key === "deposit" ? "Your deposit is on its way, but BNB Chain has not confirmed it yet. Give it a moment." : "BNB Chain has not confirmed your last step yet. Give it a moment.");
     }
+    // From here on this command takes the number itself, so that is no news.
+    if (lost) pending = null;
     return lost;
   }
   /** One step of the refill wallet. When nobody sees it land it is written down, so that nothing else goes out and the words stay until it is known what became of it. */
@@ -484,17 +519,21 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     if (view.address !== address) patch({ ...EMPTY, address, trouble, by });
     patch({ damaged: false, ...stands(k) });
 
-    const step = await settle(k, "step");
+    const step = await ended(k, "step");
+    if (gone()) return;
     if (step === "failed" && pending === "step") say("command", new Error("Your last step failed on BNB Chain. Look at your balances, then try again."));
+    else if (step === "replaced" && pending === "step") say("command", replaced("last step"));
     else if (!isOpen(step)) known("step");
     const [loose, registered] = await Promise.all([balances(address), readRegistration(client, address)]);
     if (gone()) return;
     patch({ loose });
     if (registered) entered = address;
     else if (entered === address) throw new Error("BNB Chain did not answer. Your money has not moved. Try again in a minute.");
-    const end = await settle(k, "deposit");
+    const end = await ended(k, "deposit");
+    if (gone()) return;
     // When two were sent, the one that failed says nothing about the money.
     if (end === "failed" && pending === "deposit") say("command", new Error(`The deposit failed on BNB Chain. ${loose.usdt >= parseEther(String(LEAST_IN)) ? "Your money is still in your refill wallet." : "Look at your balances before you go on."}`));
+    else if (end === "replaced" && pending === "deposit") say("command", replaced("deposit"));
     else if (!isOpen(end)) known("deposit");
     await notePayers(k, loose.usdt);
     const at = k.small.at(-1)?.at;
@@ -552,8 +591,8 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   const delay = () => {
     // Whoever does not answer for a while gets asked less: each network has only so many questions a day, and the way out needs some.
     if (blind) return blind <= 4 ? 10_000 : blind <= 10 ? 30_000 : blind <= 17 ? 60_000 : 300_000;
-    const under = Math.max(view.sent?.at ?? 0, view.step?.at ?? 0, view.open?.outputs ? view.open.at : 0);
-    if (under) return Date.now() / 1000 - under < 3600 ? 10_000 : 60_000;
+    const under = [view.sent, view.step, view.open?.outputs ? view.open : null].flatMap((s) => (s ? [ago(s.at, seconds())] : []));
+    if (under.length) return Math.min(...under) < 3600 ? 10_000 : 60_000;
     if (view.pool?.waiting.length) return Date.now() / 1000 - Math.max(...view.pool.waiting.map((n) => n.since)) < 3600 ? 60_000 : 300_000;
     if (view.pool?.ready.length) return 300_000;
     const open = Date.now() - began;
@@ -645,10 +684,13 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         input = attempt?.input ?? input;
         await (attempt ? insist(update(k, (k) => ({ ...k, attempt }))) : update(k, (k) => without(k, "attempt")));
       },
-    }).catch((e) => {
+    }).catch(async (e) => {
+      // The SDK makes no proof from a list that is not the one in the contract, and does not say why.
+      const why = /^The proof could not be made/.test(e.message) && (await pool.differs().catch(() => null)) ? new Error("0xbow's list of approved deposits and BNB Chain do not agree right now, so no proof can be made and nothing was sent. Your money is still in the pool. Try again in a minute.") : e;
       // The one before it is still open. What is said here goes when that one arrives.
-      throw view.open?.outputs ? new Pending("payment", readable(e)) : e;
+      throw view.open?.outputs ? new Pending("payment", readable(why)) : why;
     });
+    if (result.state === "open" && result.attempt.failed) throw new Pending("payment", "The payment was handed over, but it failed on BNB Chain, so nothing was paid. Your money is still in the pool. Try it again later, or pay another address instead. Only one of the two can go through.");
     if (result.state === "open") throw new Pending("payment", `The payment was handed over, but it has not shown up on BNB Chain yet. ${NAME} keeps looking. If it does not come, try the same one again: only one of the two can go through.`);
     payees.set(result.txHash, { to, usdt: result.received });
     // The page knows of this one, so no later command may take it for one of another tab. But what was counted before it is out of date.
@@ -850,10 +892,16 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           await pool.session.discoverNotes();
           return total(await notesOf(pool)) === 0n && (await believed(pool));
         };
+        /** Whoever wanted only the BNB back has to hear that it is still here. */
+        const only = has.bnb > 0n && has.usdt < CENT;
         // As long as the pool holds money, or nobody can say so, the BNB may be needed to get it out.
-        if ((registered || entered === me.address) && !(await empty().catch(() => false))) return;
+        if ((registered || entered === me.address) && !(await empty().catch(() => false))) {
+          if (only) throw new Error("The BNB stays in your refill wallet for now. The pool may still hold money of yours, and getting that out needs BNB. Try again in a few minutes.");
+          return;
+        }
         const rest = has.bnb - price * GAS_TO_SEND;
         if (rest > 0n) await out({ to, value: rest });
+        else if (only) throw new Error("The BNB that is left is too little to send, so it stays in your refill wallet.");
         await update(k, (k) => without(k, "step"));
       });
     },

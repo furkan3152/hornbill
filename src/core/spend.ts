@@ -37,6 +37,8 @@ export interface Attempt {
   txHash?: Hex;
   /** Nobody acted on it, so any other payment may go next. But its proof has left this device, so that one has to spend the same note. */
   turnedAway?: true;
+  /** BNB Chain has turned it down in every round, and its money is still in the pool. The relayer still has the proof, so it stays open all the same. */
+  failed?: true;
 }
 export type SpendStage = "quote" | "prove" | "send" | "wait";
 export type Relayed = { state: "done"; txHash: Hex; received: bigint } | { state: "open"; attempt: Attempt };
@@ -176,10 +178,12 @@ interface Asked {
   /** Also bring a little BNB, for a wallet that has none. */
   gas: boolean;
 }
-/** Asks the relayer for its terms. From here on 0xbow knows the receiver and the amount. */
+/** Asks the relayer for its terms. From here on 0xbow knows the receiver and the amount. They run out within a minute, so nothing is asked after them that can be asked before. */
 async function askTerms({ client, relayer, to, usdt, gas }: Asked) {
   const rate = (functionName: "previewDeposit" | "previewRedeem", n: bigint) => client.readContract({ address: PP_USDT, abi: shareAbi, functionName, args: [n] });
   const net = await rate("previewDeposit", usdt);
+  const arrives = await rate("previewRedeem", net);
+  if (arrives * 10n ** 18n < net * RATE_LEAST || arrives * 10n ** 18n > net * RATE_MOST || arrives * 1_000_000n < usdt * 999_990n || arrives * 1_000_000n > usdt * 1_000_010n) throw new Error(`The pool's price for one share looks wrong. ${STAYS}`);
   const said = await interactor(relayer)
     .getWithdrawalQuote(relayer, { asset: PP_USDT, amount: String(net), recipient: to, extraGas: gas, commit: true })
     .catch((cause) => {
@@ -187,10 +191,8 @@ async function askTerms({ client, relayer, to, usdt, gas }: Asked) {
     });
   const until = Date.now() + TERMS_MS;
   const { signed, shares, fee } = checkPayout(said as Parameters<typeof checkPayout>[0], { to, net, gas });
-  const [arrives, kept] = await Promise.all([rate("previewRedeem", net), rate("previewRedeem", fee)]);
-  // The same goes for the fee: whoever tells its worth may be the one who gets it.
-  const odd = (shares: bigint, worth: bigint) => worth * 10n ** 18n < shares * RATE_LEAST || worth * 10n ** 18n > shares * RATE_MOST;
-  if (odd(net, arrives) || odd(fee, kept) || arrives * 1_000_000n < usdt * 999_990n || arrives * 1_000_000n > usdt * 1_000_010n) throw new Error(`The pool's price for one share looks wrong. ${STAYS}`);
+  // At the same price. Nobody is asked for the worth of the fee: whoever tells it may be the one who gets it.
+  const kept = (fee * arrives) / net;
   const most = usdt / FEE_PART > FEE_FLOOR ? usdt / FEE_PART : FEE_FLOOR;
   if (kept > most) throw new Error(`The relayer asks for a fee of ${(Number(kept / 10n ** 14n) / 10_000).toFixed(2)} USDT, which is too much for this amount. ${STAYS} Try again when the network is quieter.`);
   return { signed, shares, expires: Math.min(until, signed.expiration) };
@@ -234,13 +236,13 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
   await assertRuns(client, `Nothing was sent. ${STAYS}`);
   rounds: for (let round = 1; ; round++) {
     onStage?.("quote");
-    const { signed, shares, expires } = await askTerms(o);
     await refresh(session);
+    // One that was turned away binds nobody either: another device may have paid the same from another note.
+    if (!repeats || repeats.turnedAway) await still?.();
+    const { signed, shares, expires } = await askTerms(o);
     // If the fee has risen since the same payment was tried, a little less stays behind: better than a try that nobody can repeat.
     const fee = BigInt(signed.feeAmount);
     const most = (value: bigint) => (usdt * (value - LEFT_IN - fee)) / ((shares - fee) * 10n ** 18n);
-    // One that was turned away binds nobody either: another device may have paid the same from another note.
-    if (!repeats || repeats.turnedAway) await still?.();
     const input = repeats ? await sameNote(session, repeats.input, again(repeats) ? shares : shares + LEFT_IN, most) : await pickNote(session, shares);
 
     let attempt: Attempt = {
@@ -279,7 +281,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
         await note(repeats ?? null);
         if (!late) throw e instanceof Error && e.constructor === Error ? e : new Error(`The proof could not be made, so nothing was sent. ${STAYS}`, { cause: e });
         if (round < ROUNDS) continue;
-        throw new Error(expires - started >= PROOF_MS ? `This device needs longer for the proof than the relayer waits, so nothing was sent. ${STAYS} Try again, or use a faster device.` : `The relayer's offer ran out before the proof was ready, so nothing was sent. ${STAYS} Check that your device's clock is right, then try again.`, { cause: e });
+        throw new Error(expires - started >= PROOF_MS ? `The proof took longer than the relayer waits, so nothing was sent. ${STAYS} Your connection or your device may be too slow for it. Try again, or use a faster one.` : `The relayer's offer ran out before the proof was ready, so nothing was sent. ${STAYS} Your connection may be too slow, or your device's clock may be wrong. Check both, then try again.`, { cause: e });
       }
       const words = e instanceof Error ? e.message : "";
       const [away, outdated] = [TURNED_AWAY.test(words), OUTDATED.test(words)];
@@ -304,7 +306,11 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
         await note(null);
         return found;
       }
-      if (round < ROUNDS && found?.state === "unspent" && attempt.txHash && (await client.getTransactionReceipt({ hash: attempt.txHash }).catch(() => null))?.status === "reverted") {
+      if (found?.state === "unspent" && attempt.txHash && (await client.getTransactionReceipt({ hash: attempt.txHash }).catch(() => null))?.status === "reverted") {
+        if (round === ROUNDS) {
+          await note((attempt = { ...attempt, failed: true }));
+          break;
+        }
         repeats = attempt;
         continue rounds;
       }

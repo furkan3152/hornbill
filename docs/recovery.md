@@ -79,6 +79,8 @@ Then the index may be down or wrong, and the script can read the pool's whole hi
 BSC_RPC_URL=https://bsc-mainnet.nodereal.io/v1/YOUR_KEY npm run recover
 ```
 
+In PowerShell on Windows it is `$env:BSC_RPC_URL="https://bsc-mainnet.nodereal.io/v1/YOUR_KEY"; npm run recover`. The script does not read the `.env` file of Overcoat's server. The node in there hears of your small wallet and this one of your refill wallet, so do not take the same one for both.
+
 NodeReal's [free plan](https://nodereal.io/pricing) should do. Its pages promise [old data](https://docs.nodereal.io/docs/archive-node) and [lists of 50,000 blocks](https://docs.nodereal.io/reference/eth-getlogs-bnb-chain). On our local copy, with that plan's written limits, it took six minutes. We have not tried a real account.
 
 BNB Chain does not say which deposits 0xbow has approved. So the first choice is missing when the script reads the pool this way. For a payment in private, start it again without that address.

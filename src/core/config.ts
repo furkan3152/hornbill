@@ -70,6 +70,8 @@ export const UNREAD = `${NAME} could not read the whole history of this small wa
 export const LINKED = "Make a new small wallet and refill that one.";
 /** Seconds after which a transaction that nobody has seen may be sent again. */
 export const LOST_AFTER = 600;
+/** Seconds since something was written down. When that time has not come yet, the clock was wrong then or is wrong now, so it counts as long ago. A minute is no matter. */
+export const ago = (at: number, now: number) => (at - now > 60 ? Infinity : now - at);
 
 /** Wei for one unit of gas. BNB Chain asked for 0.05 gwei in December 2026. Two hundred times that is no price but a mistake, or a lie. */
 export const GAS_PRICE_MOST = 10n ** 10n;

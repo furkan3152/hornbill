@@ -1,8 +1,8 @@
 /** The proof files, as the browser takes them from our server. */
 import { createHash } from "node:crypto";
 import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
-import { afterEach, expect, it, vi } from "vitest";
-import { CIRCUITS, circuitsAt } from "../src/core/circuits.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CIRCUITS, circuitsAt, loadAhead } from "../src/core/circuits.ts";
 
 const good = new Uint8Array([1, 2, 3]);
 const sha = createHash("sha256").update(good).digest("hex");
@@ -49,4 +49,27 @@ it("says in our own server's words when it gives out no more today, and in its o
     vi.stubGlobal("fetch", async () => new Response(page, { status: 503 }));
     await expect(getProvingKey("deposit")).rejects.toThrow("did not load");
   }
+});
+
+describe("the proof files that are loaded before they are needed", () => {
+  /** What is asked for when the wallet opens, and what after each thing it learns about the pool. */
+  function opened() {
+    const got: string[] = [];
+    const get = (kind: string) => async (name: string) => (got.push(`${name} ${kind}`), Promise.reject(new Error("no line")));
+    const watchers = new Set<() => void>();
+    let ready: object[] | null = null;
+    const files = { getWasm: get("wasm"), getProvingKey: get("zkey"), getVerificationKey: get("vkey") } as unknown as ReturnType<typeof circuitsAt>;
+    loadAhead(files, { watch: (fn: () => void) => (watchers.add(fn), () => void watchers.delete(fn)), view: () => ({ pool: ready && { ready } }) } as never);
+    const all = (...names: string[]) => names.flatMap((n) => ["wasm", "zkey", "vkey"].map((k) => `${n} ${k}`));
+    expect(got.splice(0)).toEqual(all("deposit", "ragequit"));
+    return { all, learns: (now: object[] | null) => ((ready = now), [...watchers].forEach((fn) => fn()), got.splice(0)) };
+  }
+  it("brings those of a payment before the relayer's minute begins, for whoever opens a wallet that can pay", () => {
+    const { all, learns } = opened();
+    expect([learns(null), learns([{}]), learns([{}])]).toEqual([[], all("transact_1x1"), []]);
+  });
+  it("does not tell our server when a deposit has been approved, which would name it", () => {
+    const { learns } = opened();
+    expect([learns(null), learns([]), learns([{}])]).toEqual([[], [], []]);
+  });
 });

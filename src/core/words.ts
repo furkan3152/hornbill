@@ -8,7 +8,7 @@ import { type Address, type Hex, type LocalAccount, type PublicClient, keccak256
 import { HDKey, english, generateMnemonic, hdKeyToAccount } from "viem/accounts";
 import { CHAIN_ID, GAS_PRICE_MOST } from "./config.ts";
 import { sealOf } from "./seal.ts";
-import { NoFee, type OnSent, type Send, type TxRequest, Unconfirmed, isNoFee, isOut, withGasMargin } from "./tx.ts";
+import { NoFee, type OnSent, type Send, type TxRequest, Unconfirmed, isNoFee, isOut, isUsedUp, withGasMargin } from "./tx.ts";
 
 const COUNT = 12;
 
@@ -99,8 +99,8 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
     const raw = await account.signTransaction({ ...call, type: "legacy", chainId: CHAIN_ID, nonce, gasPrice: fairPrice(price), gas: withGasMargin(estimate) });
     const hash = keccak256(raw);
     await onSent?.(hash, nonce);
-    let [taken, unpaid] = [false, false];
-    const offer = () => chain.sendRawTransaction({ serializedTransaction: raw }).then(() => void (taken = true), (e) => void ([taken, unpaid] = [isOut(e), isNoFee(e)]));
+    let [taken, usedUp, unpaid] = [false, false, false];
+    const offer = () => chain.sendRawTransaction({ serializedTransaction: raw }).then(() => void (taken = true), (e) => void ([taken, usedUp, unpaid] = [isOut(e), isUsedUp(e), isNoFee(e)]));
     await offer();
     for (let i = 0; i < LOOKS; i++) {
       const receipt = await chain.getTransactionReceipt({ hash }).catch(() => null);
@@ -115,6 +115,6 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
       if (!taken && !unpaid) await offer();
       await pause(LOOK_EVERY);
     }
-    throw new Unconfirmed(hash, nonce, taken);
+    throw new Unconfirmed(hash, nonce, taken && !usedUp);
   };
 }

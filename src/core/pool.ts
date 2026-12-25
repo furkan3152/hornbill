@@ -417,7 +417,7 @@ export interface Pool extends Omit<Keys, "secret"> {
   screening(): Screening | null;
   /** Why `latest` is older than the last look at the notes. Null when it is not. */
   missed(): unknown;
-  /** What to say when 0xbow's list of approved deposits is not the one in the contract. Asked only while money seems to wait for its approval. */
+  /** What to say when 0xbow's list of approved deposits is not the one in the contract. Asked only while money seems to wait for its approval, and when no proof could be made. */
   differs(): Promise<Error | null>;
 }
 

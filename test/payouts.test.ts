@@ -202,6 +202,30 @@ describe("the browser's question", () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 502 }));
     await expect(payees(all)).rejects.toThrow("could not be read");
   });
+  it("names a list that is longer than our server takes in pieces, all of it and in its order", async () => {
+    const { POST } = await import("../server/payouts.ts");
+    // The first of the first piece, and the first of the last.
+    chain.set(id(4500), receipt([spent(), moved(AAVE, OTHER, e(5))]));
+    chain.set(id(500), receipt([spent(), moved(AAVE, SMALL, e(20))]));
+    const node = globalThis.fetch;
+    const pieces: Hex[][] = [];
+    vi.stubGlobal("fetch", async (url: string, i: RequestInit) => {
+      if (url !== "/api/payouts") return node(url, i);
+      pieces.push(JSON.parse(String(i.body)).hashes);
+      // From another place each time: one visitor may have only so many looked up in a minute.
+      return POST(new Request("http://x/", { method: "POST", headers: { "x-client-ip": `1.2.3.${pieces.length}` }, body: i.body as string }));
+    });
+    const all = Array.from({ length: 4500 }, (_, n) => id(4500 - n));
+    const got = await payees(all);
+    expect(got.flatMap((who, i) => (who ? [[i, who]] : []))).toEqual([[0, { to: OTHER, usdt: e(5) }], [4000, { to: SMALL, usdt: e(20) }]]);
+    expect(got).toHaveLength(4500);
+    expect(pieces.flat()).toEqual(all);
+    expect(await payees(all.slice(-2000))).toHaveLength(2000);
+    expect(pieces.map((p) => p.length)).toEqual([2000, 2000, 500, 2000]);
+    // One piece that nobody answers leaves the whole list unread.
+    vi.stubGlobal("fetch", async (_: string, i: RequestInit) => (JSON.parse(String(i.body)).hashes.length < 2000 ? new Response("{}", { status: 502 }) : Response.json({ got: Array(2000).fill(null) })));
+    await expect(payees(all)).rejects.toThrow("The list of payments could not be read.");
+  });
   it("asks nobody when there is nothing to ask", async () => {
     expect(await payees([])).toEqual([]);
     expect(asked).toEqual([]);

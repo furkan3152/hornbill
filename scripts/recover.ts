@@ -1,10 +1,11 @@
 /**
  * The way to the money for the day when our page is gone: npm run recover.
- * It asks for the 12 words on the terminal, keeps them nowhere, and offers four
- * things: money out of the pool in private, everything out of it in public, away
- * with what the refill wallet holds, and the key that opens the account in 0xbow's
- * own app. Our server is never asked, the pool's relayer only for a payment
- * in private, and nobody hears the address of a small wallet. See docs/recovery.md.
+ * It asks for the 12 words on the terminal, keeps them nowhere, and offers up to
+ * five things: money out of the pool in private, everything out of it in public, only
+ * the refused part out in public, away with what the refill wallet holds, and the key
+ * that opens the account in 0xbow's own app. Our server is never asked, the pool's
+ * relayer only for a payment in private, and nobody hears the address of a small
+ * wallet. See docs/recovery.md.
  */
 import { access, readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
@@ -153,7 +154,7 @@ async function askWords(k: Keeper, { ask, say }: Talk) {
     // The keeper says how many there are.
     const wrong = words.length > 12 ? [] : words.flatMap((w, i) => (english.includes(w) ? [] : [i + 1]));
     if (wrong.length === 0 && (await k.keep(words.join(" ")))) return;
-    say(wrong.length ? `Not a word that wallets use: number ${wrong.join(" and ")}. Check the spelling.\n` : `${k.view().trouble}\n`);
+    say(wrong.length ? `${wrong.length > 1 ? "Not words that wallets use: numbers" : "Not a word that wallets use: number"} ${wrong.join(", ").replace(/, (\d+)$/, " and $1")}. Check the spelling.\n` : `${k.view().trouble}\n`);
   }
 }
 
@@ -194,7 +195,7 @@ export async function recover({ ask, say, atStop }: Talk, places: Places): Promi
       // The page looks again by itself. This does not.
       .replace(/\S+ keeps looking\.|It looks again in a few seconds\./, 'Leave this window open, and type "look" in a few minutes.')
       .replace("turn it into USDT.", lastStep());
-    const newest = !trouble || /^It was sent/.test(here) ? "It is" : /not confirmed|last step may still|whether it went out/.test(here) ? "If it went out, it is" : "";
+    const newest = !trouble || /^It was sent|gone through in place of/.test(here) ? "It is" : /not confirmed|last step may still|whether it went out/.test(here) ? "If it went out, it is" : "";
     return `${here}${newest && ` ${newest} the newest one on https://bscscan.com/address/${address}`}`;
   }
   /** What else may help when the pool could not be read. */
@@ -299,7 +300,7 @@ export async function recover({ ask, say, atStop }: Talk, places: Places): Promi
     const out = pool && held + loose.shares > 0n;
     const here = loose.usdt + loose.shares > CENT || (empty && loose.bnb > DUST);
     if (pool && !out && !here && !by && minutes < 2 && !under.length) return say("\nThere is nothing more to do here. If money is missing, see docs/recovery.md.");
-    if (open?.outputs) say(`A payment of ${formatEther(BigInt(open.usdt))} USDT out of it has not shown up yet.`);
+    if (open?.outputs) say(`A payment of ${formatEther(BigInt(open.usdt))} USDT out of it has ${open.failed ? "failed on BNB Chain" : "not shown up yet"}.`);
     if (pool?.waiting.length && alone()) say("This was read from BNB Chain alone, which does not say what 0xbow has approved. So the money in the pool can leave only in public here. For a payment in private, start again without BSC_RPC_URL.");
     else if (pool?.waiting.length) say("0xbow is still checking some of it. Until then that part can leave the pool only in public.");
     if (pool?.refused.length) say("0xbow has refused some of it. That part can leave the pool only in public.");
