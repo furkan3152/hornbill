@@ -20,10 +20,11 @@ import { type Crowd, type Deal, type Match, type Paid, crowd, deal, dice, matche
 import { type Count, MOST, type Rule, type Trace, byClock, bySize, count, lists, stand, traces } from "../src/core/guess.ts";
 import { LIVE, type PublicDeposit, type PublicRecord, type PublicSpend, fetchPublicRecord, parsePublicRecord } from "../src/core/record.ts";
 
-const [HOUR, DAY] = [3_600, 86_400];
+export const DAY = 86_400;
+const HOUR = 3_600;
 /** The made-up people refill in the last month of the record. */
 const MONTH = 30 * DAY;
-const PEOPLE = 60;
+export const PEOPLE = 60;
 /** How long they wait, in days, give or take a quarter. */
 const WAITS = [1 / 24, 1, 3, 5, 7, 14] as const;
 /** What they had put in, in USDT. */
@@ -52,7 +53,7 @@ export function toldToGo(then: Deal, paid: readonly Paid[]) {
 /** The suspects, the first one first, and in any order when they look just alike. Whoever could not have paid is none. */
 export const rank = (l: readonly Trace[], rule: Rule, roll: () => number) =>
   l.map((t) => ({ t, points: rule(t), any: roll() })).filter((x) => x.points > 0).sort((a, b) => b.points - a.points || a.any - b.any).map((x) => x.t);
-const place = (l: readonly Trace[], who: string) => l.findIndex((t) => t.who.includes(who)) + 1 || Infinity;
+export const place = (l: readonly Trace[], who: string) => l.findIndex((t) => t.who.includes(who)) + 1 || Infinity;
 
 /** The pool holds other coins too. */
 export function onlyUsdt(r: PublicRecord): PublicRecord {
@@ -107,12 +108,21 @@ export interface Case extends Plan, Record<List, number> {
   /** Whether everyone would see who paid, had this person taken out everything at once. */
   named: boolean;
 }
+/** The moment of the refill, and the deposit before it. `end`: the last day on which one of them refills. */
+export function lived({ person, days, putIn }: Plan, end: number) {
+  const time = Math.floor(end - MONTH + ((person + roller(person)()) / PEOPLE) * MONTH);
+  return { time, mine: deposit(putIn, Math.floor(time - days * DAY * (0.75 + roller(person, 10 * days)() / 2))) };
+}
+/** For somebody who has read these files: crosses out whoever broke our limits, and puts those last whom the app told to wait. */
+export function knowing(now: Deal, before: Deal, paid: readonly Paid[]): Rule {
+  const [go, ours, { both }] = [toldToGo(before, paid), like(now, paid[0]!.time), lists(now.waits)];
+  return (t) => (ours(t) ? both(t) * (t.who.some((w) => go.has(w)) ? 1 : 1e-6) : 0);
+}
 /** `look`: the wallets that have sent as many transactions as a refill wallet, if that is known. */
 export async function attack(record: PublicRecord, plan: Plan, look?: ReadonlySet<string>): Promise<Case[]> {
-  const { person, days, putIn, more = 0 } = plan;
+  const { person, days, more = 0 } = plan;
   const end = endOf(record);
-  const time = Math.floor(end - MONTH + ((person + roller(person)()) / PEOPLE) * MONTH);
-  const mine = deposit(putIn, Math.floor(time - days * DAY * (0.75 + roller(person, 10 * days)() / 2)));
+  const { time, mine } = lived(plan, end);
   const crowded = alikes(more, time, days, roller(person, more, 3));
   const full = { ...record, deposits: [mine, ...crowded.deposits, ...record.deposits], spends: [...crowded.spends, ...record.spends] };
   const then = until(full, time);
@@ -127,10 +137,9 @@ export async function attack(record: PublicRecord, plan: Plan, look?: ReadonlySe
     if (paid[0]!.shares + LEFT_IN > mine.shares) return [];
     const [l, seen] = [traces(d, paid), traces(before, paid)];
     const { time: clock, both } = lists(d.waits);
-    const [go, ours] = [toldToGo(before, paid), like(d, time)];
+    const ours = like(d, time);
     const at = (rule: Rule) => place(rank(l, rule, any), ME);
-    // Somebody who has read these files crosses out whoever broke our limits, and puts those last whom the app told to wait.
-    const rules: Rule = (t) => (ours(t) ? both(t) * (t.who.some((w) => go.has(w)) ? 1 : 1e-6) : 0);
+    const rules = knowing(d, before, paid);
     return [{
       ...plan, part: Math.floor((time - end + MONTH) / (5 * DAY)), usdt, named,
       shown: stand(seen.filter((t) => !itsMe(t)), seen.find(itsMe)!, lists(before.waits)).place,

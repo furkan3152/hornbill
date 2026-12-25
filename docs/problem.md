@@ -51,7 +51,7 @@ None of them speaks about Overcoat.
 
 **One step back is a ready-made function.** Nansen's guide for finding related wallets puts the [first funder](https://docs.nansen.ai/guides/templates/use-case-3-identifying-related-wallets-at-scale) in its highest class of confidence, on BNB Chain too. And on a mixer on BNB Chain, the rule "a direct transfer means the same owner" alone cut the crowd that a user could hide in [by 35 to 37% in three of four pools](https://arxiv.org/pdf/2201.09035).
 
-Among 29,283 posts that our search words found, 54 people say that whoever they pay can see what they own, and 25 that filling a second wallet ties both together. That is a count, not a survey. We found no complaint about it in 33,047 app reviews.
+Among 29,283 posts that our search words found, 54 people say that whoever they pay can see what they own, and 25 that filling a second wallet ties both together. That is a count, not a survey. We found no complaint about it in 33,047 app reviews. The posts and the reviews are not in this repo.
 
 ## What we measured on BNB Chain
 

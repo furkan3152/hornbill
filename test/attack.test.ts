@@ -1,6 +1,7 @@
 /** The attack on made-up users, among the real people of the pool's record of 23 December 2026. */
 import { expect, it } from "vitest";
 import { type Day, onAverage, right } from "../scripts/attack-days.ts";
+import { fits, once, priceAt, roundOnes, twice } from "../scripts/attack-more.ts";
 import { type Case, attack, inARow, letThrough, rank } from "../scripts/attack.ts";
 import { FAR, PP_USDT, REFILLS } from "../src/core/config.ts";
 import { deal } from "../src/core/crowd.ts";
@@ -121,3 +122,33 @@ it("gives the same numbers for the same record", async () => {
   expect(cases[0]).toMatchObject({ clock: 1, shown: 1, named: true });
   expect(await once()).toEqual(cases);
 });
+
+const sold = (from: string, usdt: number, time = NOW) => ({ from, asset: PP_USDT, shares: BigInt(Math.round((usdt / priceAt(time)) * 1e6)) * 10n ** 12n, time, commitment: from, takenBack: false });
+it("tells a round sum put in from any other by the price of a share on that day", () => {
+  expect(roundOnes([sold("fifty", 50), sold("thousand", 1_000, NOW - 40 * 24 * HOUR), sold("near", 499.8), sold("odd", 487.36), sold("ten", 10), sold("more", 1_050)])).toEqual(new Set(["fifty", "thousand"]));
+  // Of the 53 wallets few have put in such a sum, up to 1,000 USDT.
+  expect(roundOnes(record.deposits.filter((d) => d.asset === PP_USDT.toLowerCase() || d.asset === PP_USDT)).size).toBe(8);
+});
+
+it("finds the deposit that a refill and what went home later add up to, but for the rest that always stays", () => {
+  const [a, b, late] = [sold("a", 500), sold("b", 300), sold("c", 60)];
+  const n = (d: typeof a) => Number(d.shares) / 1e18;
+  expect(fits([a, b, late], 20, [7, n(a) - 20 - 1.5])).toEqual(new Set(["a"]));
+  for (const rest of [0.5, 2.5, 100]) expect(fits([a, b, late], 20, [n(a) - 20 - rest]).has("a")).toBe(false);
+});
+
+it("names our own person once everything has gone home, and by a round sum put in, but not by a part of it or by another sum", async () => {
+  const usdt = record.deposits.filter((d) => d.asset.toLowerCase() === PP_USDT.toLowerCase());
+  const only = { ...record, deposits: usdt, spends: record.spends.filter((s) => s.asset.toLowerCase() === PP_USDT.toLowerCase()), ragequits: record.ragequits.filter((s) => s.asset.toLowerCase() === PP_USDT.toLowerCase()) };
+  const people = [10, 30, 50].map((person) => ({ person, days: 14, putIn: 500 }));
+  const [even, odd] = await Promise.all([false, true].map(async (odd) => (await Promise.all(people.map((p) => once(only, p, { odd })))).flat().filter((x) => x.go)));
+  expect(even!.length).toBeGreaterThan(3);
+  expect(even!.every((x) => x.round === 1 && x.home === 1)).toBe(true);
+  // Without either of the two the rules alone leave more than one.
+  expect(even!.some((x) => x.rules > 1)).toBe(true);
+  expect(odd!.every((x) => x.round >= x.rules)).toBe(true);
+  expect(even!.some((x) => x.part > 1)).toBe(true);
+  // Two small wallets of one person fit the rules both times, whether the sums were equal or not.
+  const pairs = (await Promise.all([1, 9, 17, 25].map((person) => twice(only, person, 40, 1_000, 30)))).flat();
+  for (const equal of [true, false]) expect(pairs.some((x) => x.equal === equal && x.at === 1)).toBe(true);
+}, 60_000);

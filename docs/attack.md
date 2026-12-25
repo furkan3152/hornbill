@@ -102,7 +102,7 @@ So the app names a random day for the first refill of each small wallet: one of 
 
 **Several refills belong together for everybody.** 30 people took 20 USDT a week out of 250 to 1,000 USDT, the first after about a week. After the first refill 4.0 others were likely, after the fourth 2.8.
 
-**Two small wallets can be tied together too.** We gave one person two refills of the same size to two small wallets, about a month apart. Whoever guesses that both belong together asks which wallet could have sent both and fits our rules both times. In two samples of 53 and 33 such pairs the right one was found in 98% and in 100%. A week apart, two others were left on average. The app does not count this. It warns of it in its list of limits.
+**Two small wallets can be tied together too.** We gave 40 people with 500 or 1,000 USDT in two small wallets each, and one refill for each of them, about a month apart, both on a day on which the app says go. Whoever guesses that both belong together asks which wallet could have sent both and fits our rules both times. They named the right one first in 91% of 75 such pairs, and in four of five nobody else fitted at all. Another sum the second time does not help: 90% of 219 pairs. A week apart it was 34% and 32%, with two others left on average. The app does not count this. It warns of it in its list of limits.
 
 **How many refills pass in a row?** 60 people put money in, each on another day, and looked at the app once a day, for 30 days at most or until the record ended. From the day on which it first said go they refilled one small wallet once a week, until it said stop. The app knew only what the record held on that day. The first three numbers say for how many it had said go within 7, 14 and 30 days. The last says how many refills passed for these: the middle value, and in brackets the fewest and the most.
 
@@ -133,6 +133,10 @@ The script is a little strict here. It does not count our own person among those
 
 **Taking out everything at once** shows everyone who it was, in every case. So in private the app always leaves a rest: about 1 to 2 USDT of each deposit, even when you take out all you can.
 
+**That rest hides nothing once all the others are home.** The refill, what went home and 1 to 2 USDT then add up to your deposit. In the 1,227 refills that the app let through, whoever knows our rules and does this sum named the right wallet every time, also when the money went to an address that nobody had seen before, and in 96% when it went home in two halves. That names the small wallet as well. When only 40 to 90% of it went home, the sum misled them, and they were right in 12%. So leave a good part in the pool, or take home a small one.
+
+**A round sum put in gives you away too.** Only 8 of the 53 wallets had put in a multiple of 50 USDT, up to 1,000. In the same 1,227 cases, whoever knows our rules and looks at those first was right every time. When our people put in 7 to 23 USDT less than such a sum, this look was no help: 50% first and 93% among three in 1,172 cases, as by the rules alone. So the app names a sum that is not round, and another one each time.
+
 One small pool, one month: one standard error is up to 18 points in the first two tables, 11 in the one with 1,227 cases and 25 for somebody who knows our rules. 0% means that no case was found or that it rounds to nothing, not that it cannot happen.
 
 ## If more people like you came
@@ -151,7 +155,7 @@ Everybody who puts in a small sum hides the others who did.
 
 ## What it means for you
 
-Put in many times what you take at once, and refill on the day the app has picked, or on any later one on which it still says go. Take a new small wallet when the app says so, mostly after one refill. Do not rely on Overcoat where a good guess would already hurt you.
+Put in many times what you take at once, but no round sum, and refill on the day the app has picked, or on any later one on which it still says go. Take a new small wallet when the app says so, mostly after one refill. When money goes home, leave a good part in the pool. Do not rely on Overcoat where a good guess would already hurt you.
 
 ## Why round sums in USDT
 
@@ -165,8 +169,11 @@ IP addresses, what our server or 0xbow hears, the hour of the day, matching amou
 
 ```sh
 npm run attack                                # the pool's record of now, and the look of its wallets
-npm run attack -- test/fixtures/record.json   # the other numbers on this page
+npm run attack -- test/fixtures/record.json   # most of the other numbers on this page
 npm run attack:days                           # on which day to refill
+npm run attack:more -- test/fixtures/record.json   # round sums, money home, two small wallets
 ```
 
-The first two take about five minutes each on four cores, the last one about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts) and [scripts/attack-days.ts](../scripts/attack-days.ts). The code for the pauses and the extra transactions is not in this repo.
+The first two take about five minutes each on four cores, the last two about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts), [scripts/attack-days.ts](../scripts/attack-days.ts) and [scripts/attack-more.ts](../scripts/attack-more.ts).
+
+Some numbers on this page cannot be repeated from this repo. The pool's record of 24 December 2026 and the numbers of transactions on that day are not in it, because they hold real wallets, so the first command gives those of today. The code for the pauses, the extra transactions, the second set of people and the one longer run is not in it either.

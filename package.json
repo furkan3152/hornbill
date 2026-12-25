@@ -16,6 +16,7 @@
     "circuits": "tsx scripts/fetch-circuits.ts",
     "attack": "node scripts/attack.ts",
     "attack:days": "node scripts/attack-days.ts",
+    "attack:more": "node scripts/attack-more.ts",
     "measure": "tsx scripts/one-step-back.ts",
     "keys": "tsx scripts/keys.ts",
     "quantum": "vitest run test/fork-seal.test.ts -t \"every key\" --reporter=default",
