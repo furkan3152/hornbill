@@ -41,7 +41,7 @@ We drew 9,500 payments of 5 to 500 USDT on BNB Chain from 22 to 24 December 2026
 | **1. Twelve words** | Write them on paper | Makes a **refill wallet** in your browser, and its pool keys from the words by hashes alone. No wallet to connect, no prompts |
 | **2. Your small wallet** | Paste its address | Stops if it finds a payment between it and a wallet of yours that it knows, and leads you to a new account |
 | **3. Pay in** | Send USDT and a little BNB from any wallet app | Registers a second key instead of the one that locks your notes, then `prepareYieldDeposit`. 0xbow checks the money, often within an hour |
-| **4. Wait two to four weeks, or longer** | Nothing | Plays the attacker: lists everybody who could have sent this refill and says how many others could be taken for the sender. While that is fewer than 3, it asks you to wait. Then it picks the day at random, because whoever knows the app looks at the first day it says go. Meanwhile the pool lends the USDT out through Aave |
+| **4. Wait two to four weeks, or longer** | Nothing | Plays the attacker: lists everybody who could have sent this refill and says how many others could be taken for the sender. While that is fewer than 3, it asks you to wait. Then it picks the day at random, because whoever knows the app looks at the first day it says go. Meanwhile the pool lends the USDT out through Aave, and the interest on your part is yours |
 | **5. Refill** | Press once | The pool's relayer pays a round sum to the small wallet, with some BNB if it has none. `prepareYieldWithdrawRelay`. All refills of one small wallet belong together, so mostly it then asks for a new one. With 500 USDT or more in, that one mostly gets ready while you pay from this one |
 | **6. Take money out** | Press once | In private like a refill, or in public if the pool or its relayer is down. `prepareRageQuit` |
 
@@ -61,7 +61,7 @@ No contract of ours. The SDK is the published package, and five of its methods a
 
 The 0%, which is rounded, is what the app is built for: it advises against every refill where this attacker would guess right, and you decide. The lines below it are the honest test. Only 4 to 7 other people fit our rules today. And a refill wallet has sent four transactions and nothing else, which gives it away to anybody who counts. So Overcoat hides you from whoever looks one step back, and not yet from somebody who studies the whole pool. [All numbers](docs/attack.md)
 
-**On which day?** Somebody who knows the app looks for refills on the first day it says go, and was right in 95% of those. So the app picks a random day instead: one of 10 for the first pocket, and one of 21 while there is a filled pocket to pay from. In our test of first refills they were then right in about two of three cases with 10 days, and in about half with 21. We did not test later pockets, or the days that the app picks from an estimate while too few others are in.
+**On which day?** Somebody who knows the app looks for refills on the first day it says go, and was right in 95% of those. So the app picks a random day instead: one of 10 for the first small wallet, and one of 21 while there is a filled one to pay from. In our test of first refills they were then right in about two of three cases with 10 days, and in about half with 21. We did not test later small wallets, or the days that the app picks from an estimate while too few others are in.
 
 **How long?** That depends on how much you put in. For a refill of 20 from 500 USDT the app first said go within a week in 4 of 10 cases and within two weeks in 6 of 10. The random days come on top, so count on two to four weeks. It can take longer: in our longer test 3 in 10 had no go within 30 days. From 100 USDT it almost never said go for 20. For a refill of 5 it did, in 1 of 4 cases and in 9 of 10.
 
@@ -84,7 +84,7 @@ The pool, the check, the relayer and paying any address are 0xbow's work. New he
 - **Time and amount.** Put in many times what you take at once, and wait for the day the app names. At first it often cannot name one yet.
 - **The look of the refill wallet.** It has sent four transactions and nothing else, a few seconds apart. Only 4 of the pool's 53 wallets had sent exactly four on 24 December 2026, and whoever knows our rules and counts them named the right one first in 92% of the cases. Whoever has read our code and looks at the seconds in between as well was right every time: today nobody else in the pool fits all of that. We tried extra transactions, and they did not help. More people who start with a new wallet would.
 - **Repeating it.** All refills of one small wallet belong together for everybody, and whoever comes in later could not have sent the first. So most small wallets are good for one refill, and then the app asks you to take a new one. Take at once what you need for some weeks.
-- **Two pockets, one owner.** Equal sums can tie two small wallets together. When two equal refills lay about a month apart, almost no other wallet in the pool fitted our rules both times. The app does not count this.
+- **Two small wallets, one owner.** Equal sums can tie two small wallets together. When two equal refills lay about a month apart, almost no other wallet in the pool fitted our rules both times. The app does not count this.
 - **Whoever is asked.** Our server hears of the small wallet and every refill, and sees your IP address. It asks 0xbow for you, so 0xbow, which checks the deposit and runs the relayer, sees that address only when money goes home in private.
 - **The maths behind the pool.** The Ethereum Foundation [said on 6 December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that the curve under the pool's proofs should be treated as insecure. A break could let somebody take pooled money. So Overcoat takes 1,000 USDT at most, and you should put in less if losing it would hurt.
 
@@ -131,7 +131,7 @@ Overcoat needs no contract of its own. These are 0xbow's, as named by [its docum
 
 ## Run it
 
-Needs Node.js 22.18 or newer.
+Needs Node.js 22.18 or newer. The repo and the site still carry the project's first name, Hornbill.
 
 ```sh
 npm ci
@@ -139,7 +139,7 @@ npm run circuits   # the pool's proof files, 118 MB, checked against their SHA-2
 npm run dev        # http://localhost:5173
 ```
 
-The front page and the practice run work as they are. For the rest, copy `.env.example` to `.env` and set `BSC_RPC_URL` to an Alchemy endpoint for BNB Chain: with it the server reads the history of a small wallet. Without it the server asks a public node about the small wallet too, and cannot check its history at all. `npm run build && npm start` runs the production server, and [`render.yaml`](render.yaml) describes it for Render.
+The front page and the practice run work as they are. For the rest, copy `.env.example` to `.env` and set `BSC_RPC_URL` to an Alchemy endpoint for BNB Chain: with it the server reads the history of a small wallet. Without it the server asks a public node about the small wallet too, and cannot check its history at all. `npm run build && npm start` runs the production server on http://localhost:3000, and [`render.yaml`](render.yaml) describes it for Render.
 
 ## Check it
 

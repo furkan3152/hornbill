@@ -118,7 +118,7 @@ So this is for a smaller group: people who keep their savings in a wallet of the
 ## Measure again
 
 ```
-npm install
+npm ci
 npm run measure            # 500 wallets, about five minutes
 npm run measure -- 2000    # the full run, about ten minutes
 ```
