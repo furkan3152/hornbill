@@ -59,11 +59,15 @@ If the download of the proof files breaks off, type `npm run circuits` again. Th
 
 Take the first one while it works. The second one cannot be undone: after a refill it ties your small wallet to your savings wallet for good.
 
+A way out in public can break off before its last step. Then the money lies in the refill wallet as ppUSDT, shares of the pool. The third choice turns them into USDT before it sends, and what is still in the pool stays there.
+
 When the script cannot read the pool, it still offers the fourth. When proof files for the first are missing, it names them and leaves that choice out.
 
 It asks again before money leaves the pool or the wallet. Taking out one deposit in public took less than 0.00005 BNB on our copy (24 December 2026). If BNB is missing, send it from your savings wallet, never from a small one.
 
-When a payment in private has not shown up after half a minute, the script says so. It does not go on looking by itself: leave the window open and type `look` a few minutes later. If the payment does not come, make the same one again there. Only one of the two can go through.
+When a payment in private has not shown up after half a minute, the script says so. It does not go on looking by itself: leave the window open and type `look` a few minutes later. If the payment does not come, make the same one again in that window. There, only one of the two can go through.
+
+**Once that window is closed, both can go through.** A script that is started again knows nothing of an earlier payment. So look at the address that it went to first, and pay again only when nothing has arrived there after some minutes.
 
 The script never asks Overcoat's server, and the relayer only for a payment in private. It reads free public nodes, access points to BNB Chain, and 0xbow's public index, a list of what happened in the pool.
 
@@ -76,6 +80,8 @@ BSC_RPC_URL=https://bsc-mainnet.nodereal.io/v1/YOUR_KEY npm run recover
 ```
 
 NodeReal's [free plan](https://nodereal.io/pricing) should do. Its pages promise [old data](https://docs.nodereal.io/docs/archive-node) and [lists of 50,000 blocks](https://docs.nodereal.io/reference/eth-getlogs-bnb-chain). On our local copy, with that plan's written limits, it took six minutes. We have not tried a real account.
+
+BNB Chain does not say which deposits 0xbow has approved. So the first choice is missing when the script reads the pool this way. For a payment in private, start it again without that address.
 
 ## 4. What nobody can bring back
 

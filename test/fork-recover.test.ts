@@ -144,7 +144,7 @@ it("says what a public exit shows after a refill, goes on where it was interrupt
   const first = await sit(free, [words, "2", "yes", ""]);
   expect(first).toContain("In the pool: 29.9");
   expect(first).toContain("follow it from your small wallet back to your savings wallet");
-  expect(first).toContain("One step is left: turn it into USDT. The refill wallet has too little BNB for the network fee. Send a little more to it from your savings wallet, never from a small one.");
+  expect(first).toContain("One step is left: choice 2 turns it into USDT. The refill wallet has too little BNB for the network fee. Send a little more to it from your savings wallet, never from a small one.");
   await w.client.setBalance({ address, value: parseEther("0.001") });
   const heard = Object.values(w.fork.heard).flat();
   const then = await sit(free, [words, "2", "3", big.address, "yes"]);

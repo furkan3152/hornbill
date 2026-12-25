@@ -9,16 +9,18 @@
 import { access, readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { type Address, type Hex, type Log, type PublicClient, formatEther, getAddress, isAddress, parseEventLogs } from "viem";
+import { type Address, type Hex, type Log, type PublicClient, decodeFunctionData, erc20Abi, formatEther, getAddress, isAddress, parseEventLogs } from "viem";
 import { english } from "viem/accounts";
 import { poolAbi } from "../src/core/abi.ts";
-import { ASP_URL, PUBLIC_NODES, RELAYER_URL, mostHome } from "../src/core/config.ts";
+import { ASP_URL, PUBLIC_NODES, RELAYER_URL, USDT, mostHome } from "../src/core/config.ts";
+import type { PoolNote, PoolNotes } from "../src/core/flows.ts";
 import { readHistory } from "../src/core/history.ts";
 import { type Keeper, createKeeper } from "../src/core/keeper.ts";
 import { corrected, insides, openKeys, openPool, readRegistration } from "../src/core/pool.ts";
 import { accountKeyOf } from "../src/core/seal.ts";
 import { connect } from "../src/core/tools.ts";
-import { accountOf } from "../src/core/words.ts";
+import type { Send } from "../src/core/tx.ts";
+import { type RefillWallet, accountOf, wordsIn } from "../src/core/words.ts";
 import { readable } from "../src/readable.ts";
 import { inMemory } from "../src/shelf.ts";
 import { storeOn } from "../src/store.ts";
@@ -38,6 +40,8 @@ export interface Talk {
   /** `hidden`: what is typed must not show. */
   ask(question: string, hidden?: boolean): Promise<string>;
   say(line: string): void;
+  /** Hears what has to be said to somebody who stops, at whatever moment. */
+  atStop?(last: () => string | null): void;
 }
 
 const FILES = new URL("../public/circuits/", import.meta.url);
@@ -57,8 +61,15 @@ const NOBODY = "http://127.0.0.1:9";
 function keeper({ own, nodes, index, relayer = NOBODY, files = FILES }: Places, say: Talk["say"]) {
   const bytes = async (name: string, file: string) => new Uint8Array(await readFile(new URL(`${name}/${file}`, files)));
   const circuits = { getWasm: (n: string) => bytes(n, "wasm"), getProvingKey: (n: string) => bytes(n, "zkey"), getVerificationKey: (n: string) => bytes(n, "vkey.json") };
-  /** While a payment in private is made. Only then is the chain asked about a payment. */
+  /** While a payment in private is made. */
   let paying = false;
+  /** The USDT that this window has sent away. A balance does not tell: another window may do that too. */
+  let went = 0n;
+  const send = (account: RefillWallet): Send => async (tx, onSent) => {
+    const hash = await tools.send(account)(tx, onSent);
+    if (tx.to === USDT) went = decodeFunctionData({ abi: erc20Abi, data: tx.data as Hex }).args![1] as bigint;
+    return hash;
+  };
   // Who was paid and who paid in is nobody's business, so nobody is asked about it.
   const never = async () => Promise.reject(new Error("Nobody is asked about payments here."));
   // There are no refills here. What leaves in private goes home.
@@ -86,15 +97,19 @@ function keeper({ own, nodes, index, relayer = NOBODY, files = FILES }: Places, 
   // It has to listen from the first list on: the SDK asks about a note as soon as it finds one.
   const heard = { ...tools.client, getLogs: async (q: never) => heed(await tools.client.getLogs(q)) } as unknown as PublicClient;
   let history: Promise<PublicClient | void> | null = null;
+  let alone = false;
   const k = createKeeper({
     ...tools,
-    client: { ...tools.client, getLogs: never, getTransactionReceipt: (q: { hash: Hex }) => (paying ? tools.client.getTransactionReceipt(q) : never()) } as PublicClient,
+    send,
+    // The chain is asked only about what this window has sent or paid, however long ago. The nodes that hear of it know the refill wallet.
+    client: { ...tools.client, getLogs: never, getTransactionReceipt: (q: { hash: Hex }) => (paying || ways.isHome(q.hash) ? tools.client.getTransactionReceipt(q) : never()) } as PublicClient,
     async open(account) {
       if (own && !history) {
         say("Reading the pool's whole history from BNB Chain. This can take several minutes.");
         history = readHistory(heard, (percent) => say(`${percent}% read.`)).catch(() => say("The node in BSC_RPC_URL did not give out old lists, so the pool's public index is asked."));
       }
       const read = await history;
+      alone = !!read;
       const client = read ?? heard;
       // A list of the public exits in one block goes to the nodes that know the refill wallet, and most of those give out
       // no lists. The newest one can be that short by chance, so the block before it is asked for as well.
@@ -102,7 +117,7 @@ function keeper({ own, nodes, index, relayer = NOBODY, files = FILES }: Places, 
         const fromBlock = q.fromBlock === q.toBlock ? q.fromBlock - 1n : q.fromBlock;
         return (await client.getLogs({ ...q, fromBlock } as never)).filter((l) => l.blockNumber! >= q.fromBlock);
       };
-      const pool = await openPool({ account, client: { ...client, getLogs } as unknown as PublicClient, ways, send: tools.send(account), circuits, services, exitOnly: !!read && !paying });
+      const pool = await openPool({ account, client: { ...client, getLogs } as unknown as PublicClient, ways, send: send(account), circuits, services, exitOnly: !!read && !paying });
       // An exit of a moment ago is not in the index yet, and the SDK waits until the chain can no longer take it back.
       // So the lists that passed here count too.
       corrected(pool.session, { unread: new Map(), takenOut: () => takenOut, nullifierOf: insides.get(pool.session)!.nullifierOf });
@@ -114,9 +129,17 @@ function keeper({ own, nodes, index, relayer = NOBODY, files = FILES }: Places, 
     k,
     ways,
     client: tools.client,
+    /** The pool was read from BNB Chain, so nobody was asked what 0xbow has approved or refused. */
+    alone: () => alone,
     async pay(to: string, usdt: number) {
       paying = true;
       return k.home(to, usdt, true).finally(() => (paying = false));
+    },
+    /** The USDT goes first, so it may be gone also when a later step fails. */
+    async back(to: string) {
+      went = 0n;
+      const done = await k.back(to, true);
+      return { done, went };
     },
   };
 }
@@ -126,8 +149,9 @@ async function askWords(k: Keeper, { ask, say }: Talk) {
   for (;;) {
     say("Type the 12 words of your refill wallet. Nothing shows while you type.");
     const words: string[] = [];
-    while (words.length < 12) words.push(...((await ask(`${words.length} of 12: `, true)).normalize("NFKD").toLowerCase().match(/[a-z]+/g) ?? []));
-    const wrong = words.flatMap((w, i) => (english.includes(w) ? [] : [i + 1]));
+    while (words.length < 12) words.push(...wordsIn(await ask(`${words.length} of 12: `, true)));
+    // The keeper says how many there are.
+    const wrong = words.length > 12 ? [] : words.flatMap((w, i) => (english.includes(w) ? [] : [i + 1]));
     if (wrong.length === 0 && (await k.keep(words.join(" ")))) return;
     say(wrong.length ? `Not a word that wallets use: number ${wrong.join(" and ")}. Check the spelling.\n` : `${k.view().trouble}\n`);
   }
@@ -137,23 +161,41 @@ const PROVING = "Making the proof on this computer.";
 const DOING: Record<string, string> = { proof: PROVING, leave: "Taking the money out of the pool.", allow: "Allowing the pool's contract to take the shares.", redeem: "Turning the shares into USDT.", quote: "Asking the relayer for its terms.", prove: PROVING, send: "Handing the payment to the relayer.", wait: "Waiting for BNB Chain." };
 /** Less than this is what a deposit and the last fee leave behind. */
 const [CENT, DUST] = [10n ** 16n, 2n * 10n ** 13n];
+const inPool = (p: PoolNotes) => [...p.ready, ...p.waiting, ...p.refused];
+const inside = (p: PoolNotes) => inPool(p).reduce((s, n) => s + n.shares, 0n);
 const cut = (x: bigint, digits: number) => formatEther(x - (x % 10n ** BigInt(18 - digits)));
 
 /** The whole conversation. Ends when the person has nothing more to do here. */
-export async function recover({ ask, say }: Talk, places: Places): Promise<void> {
-  const { k, ways, client, pay } = keeper(places, say);
+export async function recover({ ask, say, atStop }: Talk, places: Places): Promise<void> {
+  const { k, ways, client, alone, pay, back } = keeper(places, say);
   let last: string | undefined;
+  /** Where a payment goes that nobody has seen arrive yet. One that takes its place adds an address: either of the two may arrive. */
+  let under: Address[] = [];
   k.watch(() => {
-    const step = k.view().job?.step;
+    const { job, open } = k.view();
+    under = open?.outputs ? [...new Set([...under, open.to])] : [];
+    const step = job?.step;
     if (step && step !== last && DOING[step]) say(DOING[step]);
     last = step;
   });
+  /** Whoever starts again finds nothing of it here, and could pay twice. */
+  const mayArrive = () => (under.length ? `The payment to ${under.join(" or ")} may still arrive. Look there before you pay again.` : null);
+  atStop?.(mayArrive);
   const yes = async () => (await ask('Type "yes" to go on: ')).trim().toLowerCase() === "yes";
+  /** The choice that turns the shares in the wallet into USDT and leaves the rest where it is. */
+  const lastStep = () => {
+    const { pool } = k.view();
+    return pool && !inside(pool) ? "choice 2 turns it into USDT." : "choice 3 turns it into USDT and sends it to an address that you type.";
+  };
   function trouble() {
     const { address, trouble } = k.view();
-    // The page looks again by itself. This does not.
-    const here = trouble!.replace(/\S+ keeps looking\.|It looks again in a few seconds\./, 'Leave this window open, and type "look" in a few minutes.');
-    return `${here}${/not confirmed|last step may still/.test(here) ? ` It is the newest one on https://bscscan.com/address/${address}` : ""}`;
+    // The look after a command takes its words away once it knows how the step has ended.
+    const here = (trouble ?? "This step has gone through by now, or another one of this wallet has taken its place. Look at it before you go on.")
+      // The page looks again by itself. This does not.
+      .replace(/\S+ keeps looking\.|It looks again in a few seconds\./, 'Leave this window open, and type "look" in a few minutes.')
+      .replace("turn it into USDT.", lastStep());
+    const newest = !trouble || /^It was sent/.test(here) ? "It is" : /not confirmed|last step may still|whether it went out/.test(here) ? "If it went out, it is" : "";
+    return `${here}${newest && ` ${newest} the newest one on https://bscscan.com/address/${address}`}`;
   }
   /** What else may help when the pool could not be read. */
   function instead() {
@@ -179,7 +221,11 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     if (!Number.isInteger(usdt) || usdt < 1 || usdt > most) return say(`At most ${most} at once, and at least 1. About 1 to 2 USDT of each deposit stay behind: a payment that empties a deposit shows whose it was.`);
     say(`\n${usdt} USDT go out of the pool to\n${to}\nNobody can take that back. Compare the address with the one in your wallet app.`);
     if (!(await yes())) return;
-    say((await pay(to, usdt)) ? "Done." : trouble());
+    if (await pay(to, usdt)) return say("Done.");
+    const { trouble: why, open } = k.view();
+    // The look after it knows more than these words, and whoever pays again now pays twice.
+    if (open || (why && !/handed over/.test(why))) return say(trouble());
+    say(`BNB Chain shows by now what became of your last payment. Look at the address that it went to before you go on.${/Nothing else/.test(why ?? "") ? " Nothing else was sent." : ""}`);
   }
 
   async function showKey() {
@@ -193,11 +239,11 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     if (sealed) say("\nThe app will say that this account can spend but not receive in private yet, and ask for its owner wallet. Do not connect it there: that would write the key to your payments on the chain, for good.");
   }
 
-  async function takeOut(notes: Hex[], which: "all" | "refused" = "all") {
+  async function takeOut(notes: PoolNote[], which: "all" | "refused" = "all") {
     if (notes.length) {
       say("\nEveryone will see how much this refill wallet takes out of the pool, and when. It stays visible for ever.");
       // The rest that a payment left over is named in the public record of that payment.
-      const rests = notes.filter((n) => !ways.isHome(n)).length;
+      const rests = notes.filter((n) => n.time !== n.since || !ways.isHome(n.commitment)).length;
       if (!rests) say("No refill was paid from this money, so it shows none of your small wallets.");
       else say(`Some of this money is the rest after ${rests > 1 ? `payments from ${rests} deposits. Each deposit names the last payment from it. So everyone will also see that this refill wallet made those payments, and so all addresses that got these payments get tied to each other.` : "a payment. So everyone will also see that this refill wallet made that payment."} If it was a refill, they can follow it from your small wallet back to your savings wallet.`);
       if (!(await yes())) return;
@@ -206,18 +252,26 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
   }
 
   /** `empty`: whether the pool is. As long as it may hold money, the BNB stays here to get it out. */
-  async function sendAway(had: bigint, empty: boolean) {
+  async function sendAway(shares: bigint, empty: boolean) {
     say("\nNot to a small wallet: everyone would see that it belongs to this refill wallet.");
     const to = await askAddress();
     if (!to) return;
-    say(`\n${empty ? "Everything" : "The USDT"} in the refill wallet goes to\n${to}\nEveryone can see that, and nobody can take it back. Compare the address with the one in your wallet app, and be sure that it is no small wallet.`);
+    say(`\n${empty ? "Everything" : "The USDT"} in the refill wallet goes to\n${to}\n${shares ? "The shares are turned into USDT first. " : ""}Everyone can see that, and nobody can take it back. Compare the address with the one in your wallet app, and be sure that it is no small wallet.`);
     if (!(await yes())) return;
     // Nobody was asked whom the pool has paid, so only the person can know.
-    const all = await k.back(to, true);
-    const { usdt, shares, bnb } = k.view().loose!;
-    if (all) return say(!empty ? "The USDT is sent. The BNB stays here, because getting money out of the pool needs it." : bnb > DUST ? 'The USDT is sent. The BNB stays here, because the pool\'s public index does not yet bear out that nothing of yours is left in the pool. Type "look" in a few minutes and send it then. If it stays like this, docs/recovery.md tells how to read the chain itself.' : "Done.");
-    // The USDT goes first, so it may have arrived all the same.
-    say(`${had - usdt - shares > CENT ? "The USDT is sent. " : ""}${trouble()}`);
+    const { done, went } = await back(to);
+    const why = done ? "" : trouble();
+    const sent = went > CENT && !/been sent/.test(why) ? "The USDT is sent. " : "";
+    if (!done) return say(`${sent}${why}`);
+    say(!empty ? `${sent}The BNB stays here, because getting money out of the pool needs it.` : k.view().loose!.bnb > DUST ? `${sent}The BNB stays here, because the pool's public index does not yet bear out that nothing of yours is left in the pool. Type "look" in a few minutes and send it then. If it stays like this, docs/recovery.md tells how to read the chain itself.` : "Done.");
+  }
+
+  /** How many minutes old the numbers may be. Both sides are asked: the node for lists, and the ones that know the refill wallet. A clock that is late does not hide one that is behind the other. */
+  async function age(): Promise<number> {
+    const newest = () => client.getBlock().then((b) => [Number(b.timestamp)], () => []);
+    // Not at once, or both would go to the same side.
+    const times = [...(await newest()), ...(await ways.atHome(newest))];
+    return Math.round((Math.max(Date.now() / 1000, ...times) - Math.min(...times)) / 60);
   }
 
   await askWords(k, { ask, say });
@@ -233,18 +287,21 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     const { address, loose, pool, rate, open, by } = k.view();
     say(`\nRefill wallet ${address}`);
     if (!loose) return say(trouble());
-    const notes = pool ? [...pool.ready, ...pool.waiting, ...pool.refused] : [];
-    const inside = notes.reduce((s, n) => s + n.shares, 0n);
+    const notes = pool ? inPool(pool) : [];
+    const held = pool ? inside(pool) : 0n;
     say(`In the wallet: ${cut(loose.usdt, 2)} USDT, ${cut(loose.bnb, 6)} BNB${loose.shares ? `, ${cut(loose.shares, 2)} ppUSDT (shares of the pool, one step away from USDT)` : ""}`);
-    say(`In the pool: ${pool ? `${cut((inside * rate!) / 10n ** 18n, 2)} USDT` : `could not be read. ${trouble()} ${instead()}`}`);
+    say(`In the pool: ${pool ? `${cut((held * rate!) / 10n ** 18n, 2)} USDT` : `could not be read. ${trouble()} ${instead()}`}`);
     if (pool && by) say(`${trouble()}${by === "look" ? " Until then these numbers may be old." : ""}`);
+    const minutes = by ? 0 : await age();
+    if (minutes > 1) say(`These numbers may be ${minutes} minutes old, without the money that came later: a node is behind BNB Chain, or the clock of this computer is wrong. Type "look" in a few minutes.`);
 
-    const empty = !!pool && !inside;
-    const out = pool && inside + loose.shares > 0n;
+    const empty = !!pool && !held;
+    const out = pool && held + loose.shares > 0n;
     const here = loose.usdt + loose.shares > CENT || (empty && loose.bnb > DUST);
-    if (pool && !out && !here) return say("\nThere is nothing more to do here. If money is missing, see docs/recovery.md.");
+    if (pool && !out && !here && !by && minutes < 2 && !under.length) return say("\nThere is nothing more to do here. If money is missing, see docs/recovery.md.");
     if (open?.outputs) say(`A payment of ${formatEther(BigInt(open.usdt))} USDT out of it has not shown up yet.`);
-    if (pool?.waiting.length) say("0xbow is still checking some of it. Until then that part can leave the pool only in public.");
+    if (pool?.waiting.length && alone()) say("This was read from BNB Chain alone, which does not say what 0xbow has approved. So the money in the pool can leave only in public here. For a payment in private, start again without BSC_RPC_URL.");
+    else if (pool?.waiting.length) say("0xbow is still checking some of it. Until then that part can leave the pool only in public.");
     if (pool?.refused.length) say("0xbow has refused some of it. That part can leave the pool only in public.");
     let most = pool && places.relayer ? mostHome(pool.ready, rate!) : 0;
     const lacks = most ? await missing(IN_PRIVATE, places.files) : [];
@@ -254,28 +311,39 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     }
     say("");
     if (most) say("1  Take money out of the pool in private, to an address you type");
-    if (out) say(inside ? "2  Take everything out of the pool into the refill wallet, for everyone to see" : "2  Turn the shares into USDT");
-    if (here) say(`3  Send ${empty ? "everything" : "the USDT"} in the refill wallet to another address, for everyone to see`);
+    if (out) say(held ? "2  Take everything out of the pool into the refill wallet, for everyone to see" : "2  Turn the shares into USDT");
+    if (here) say(`3  ${loose.shares ? "Turn the shares into USDT and send" : "Send"} ${empty ? "everything" : "the USDT"} in the refill wallet to another address, for everyone to see`);
     say("4  Show the key that opens this account in 0xbow's own app");
     // The rest can stay in, so that nobody sees what was paid from it.
     const only = pool && pool.refused.length > 0 && pool.refused.length < notes.length;
     if (only) say("5  Take only the refused part out of the pool into the refill wallet, for everyone to see");
     const pick = (await ask('Type the number, "look" to look again, or only Enter to stop: ')).trim();
     if (pick === "1" && most) await payHome(most);
-    else if (pick === "2" && out) await takeOut(notes.map((n) => n.commitment));
-    else if (pick === "5" && only) await takeOut(pool.refused.map((n) => n.commitment), "refused");
-    else if (pick === "3" && here) await sendAway(loose.usdt + loose.shares, empty);
+    else if (pick === "2" && out) await takeOut(notes);
+    else if (pick === "5" && only) await takeOut(pool.refused, "refused");
+    else if (pick === "3" && here) await sendAway(loose.shares, empty);
     else if (pick === "4") await showKey().catch((e) => say(readable(e)));
-    else if (!pick) return;
-    else await k.look();
+    else if (pick) await k.look();
+    else return void (mayArrive() && say(`\n${mayArrive()}`));
   }
 }
 
 /** This terminal. It shows what is typed only while a question is open whose answer may show. */
 export function terminal(): Talk {
   let shown = false;
-  const rl = createInterface({ input: process.stdin, output: new Writable({ write: (text, _, done) => (shown && process.stdout.write(text), done()) }), terminal: true, historySize: 0 });
-  for (const end of ["SIGINT", "close"]) rl.on(end, () => process.exit(130));
+  const output = new Writable({ write: (text, _, done) => (shown && process.stdout.write(text), done()) });
+  // Without the width of the window a question that wraps would be drawn in the wrong place.
+  Object.defineProperty(output, "columns", { get: () => process.stdout.columns });
+  const rl = createInterface({ input: process.stdin, output, terminal: true, historySize: 0 });
+  let last: () => string | null = () => null;
+  for (const end of ["SIGINT", "close"])
+    rl.on(end, () => {
+      const words = last();
+      if (words) console.log(`\n${words}`);
+      process.exit(130);
+    });
+  // Ctrl-Z would give the keyboard back to a terminal that shows what is typed.
+  rl.on("SIGTSTP", () => {});
   // Pasted words may arrive as several lines at once.
   const early: string[] = [];
   let answer: ((line: string) => void) | null = null;
@@ -286,9 +354,12 @@ export function terminal(): Talk {
   });
   return {
     say: (line) => console.log(line),
+    atStop: (words) => void (last = words),
     async ask(question, hidden = false) {
       if (!hidden) {
         early.length = 0;
+        // Drawn without the question before it. Otherwise this one would begin as many lines higher as that one took.
+        rl.setPrompt("");
         rl.write(null, { ctrl: true, name: "u" });
         shown = true;
         rl.setPrompt(question);

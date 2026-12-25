@@ -4,7 +4,7 @@
  * Files that already match are kept, so this is cheap to run before every build.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
 import { pieces } from "../server/capped.ts";
 import { CIRCUITS } from "../src/core/circuits.ts";
@@ -35,22 +35,31 @@ export async function download(url: string): Promise<Uint8Array> {
   }
 }
 
-async function get(name: string, file: string, cid: string, sha: string) {
-  const path = `public/circuits/${name}/${file}`;
+const AGAIN = 'then type "npm run circuits" again.';
+/** Under its own name a file is always whole: recover.ts looks at the name alone. */
+async function save(path: string, bytes: Uint8Array) {
+  const part = `${path}.part`;
+  try {
+    await writeFile(part, bytes);
+    await rename(part, path);
+  } catch (e) {
+    await rm(part, { force: true });
+    if (!["ENOSPC", "EDQUOT"].includes((e as { code?: string }).code ?? "")) throw e;
+    throw new Error(`The disk is full, so ${path} could not be saved. Free some space, ${AGAIN}`, { cause: e });
+  }
+  console.log(`${path} ${(bytes.length / 1e6).toFixed(1)} MB`);
+}
+
+export async function get(path: string, cid: string, sha: string) {
   const have = await readFile(path).catch(() => null);
   if (have && digest(have) === sha) return;
+  if (have) await rm(path);
   for (let attempt = 0; attempt < 9; attempt++) {
-    try {
-      const bytes = await download(`${GATEWAYS[attempt % GATEWAYS.length]}/${cid}`);
-      if (digest(bytes) !== sha) throw new Error("checksum mismatch");
-      await writeFile(path, bytes);
-      console.log(`${path} ${(bytes.length / 1e6).toFixed(1)} MB`);
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 1000 * attempt));
-    }
+    const bytes = await download(`${GATEWAYS[attempt % GATEWAYS.length]}/${cid}`).catch(() => null);
+    if (bytes && digest(bytes) === sha) return save(path, bytes);
+    await new Promise((r) => setTimeout(r, 1000 * attempt));
   }
-  throw new Error(`could not download ${path}`);
+  throw new Error(`${path} could not be downloaded. Check your connection, ${AGAIN}`);
 }
 
 if (process.argv[1]?.endsWith("fetch-circuits.ts")) {
@@ -58,10 +67,15 @@ if (process.argv[1]?.endsWith("fetch-circuits.ts")) {
     CIRCUITS.map(async (name) => {
       const m = manifest[name];
       if (!m) throw new Error(`SDK has no circuit ${name}`);
-      await mkdir(`public/circuits/${name}`, { recursive: true });
-      await get(name, "wasm", m.wasm!, m.wasmSha256!);
-      await get(name, "zkey", m.provingKey!, m.provingKeySha256!);
-      await get(name, "vkey.json", m.verificationKey!, m.verificationKeySha256!);
+      const dir = `public/circuits/${name}`;
+      await mkdir(dir, { recursive: true });
+      await get(`${dir}/wasm`, m.wasm!, m.wasmSha256!);
+      await get(`${dir}/zkey`, m.provingKey!, m.provingKeySha256!);
+      await get(`${dir}/vkey.json`, m.verificationKey!, m.verificationKeySha256!);
     }),
-  );
+  ).catch((e: Error) => {
+    // The others would go on loading.
+    console.error(e.message);
+    process.exit(1);
+  });
 }

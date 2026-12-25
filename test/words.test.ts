@@ -2,7 +2,8 @@ import { type Hex, keccak256, parseEther, parseTransaction } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Unconfirmed } from "../src/core/tx.ts";
-import { accountOf, makeWords, quiz, readWords, sender } from "../src/core/words.ts";
+import { readable } from "../src/readable.ts";
+import { accountOf, makeWords, quiz, readWords, sender, wordsIn } from "../src/core/words.ts";
 
 const KNOWN = "test test test test test test test test test test test junk";
 
@@ -24,6 +25,8 @@ describe("the twelve words", () => {
     for (const typed of [KNOWN.replaceAll(" ", "\u200b "), KNOWN.replaceAll(" ", "\u200b"), `\ufeff${KNOWN.replaceAll("t", "t\u00ad")}`, KNOWN.replaceAll("test", "- test"), KNOWN.replaceAll("test", "• TEST"), KNOWN.replaceAll(" ", " / ")]) expect(readWords(typed)).toBe(KNOWN);
     const turkish = "legal winner thank year wave sausage worth useful legal winner thank yellow";
     for (const i of ["İ", "ı"]) expect(readWords(turkish.replaceAll("i", i))).toBe(turkish);
+    // One by one, for the terminal: a letter of another alphabet stays in its word, so that the word keeps its place.
+    expect(wordsIn("1. LEGAL w\u00adınner,\tthаnk")).toEqual(["legal", "winner", "thаnk"]);
     expect(() => readWords("test test junk")).toThrow("These are 3 words. There should be 12.");
     expect(() => readWords("")).toThrow("Type the 12 words.");
     expect(() => readWords(KNOWN.replace("junk", "junc"))).toThrow("“junc” is not one of the words that wallets use. Check its spelling.");
@@ -135,6 +138,36 @@ describe("what the refill wallet sends", () => {
     const e = await run(sender(account, chain({ send: lost, receipt: () => null }) as never)({ to })).catch((x) => x);
     expect(e).toBeInstanceOf(Unconfirmed);
     expect(e.hash).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+  describe("while the line is broken", () => {
+    const gone = () => { throw new TypeError("Failed to fetch"); };
+    it("offers the same signed bytes again until a node has them", async () => {
+      // The line comes back at the fourth try, and then the chain needs a moment.
+      let [tries, landed] = [0, Infinity];
+      const c = chain({ send: async (raw) => (++tries < 4 ? gone() : ((landed = c.getTransactionReceipt.mock.calls.length + 3), keccak256(raw))), receipt: (n) => (n < landed ? null : { status: "success" }) });
+      expect(await run(sender(account, c as never)({ to }))).toBe(keccak256(c.raws[0]!));
+      expect([c.raws.length, new Set(c.raws).size]).toEqual([4, 1]);
+    });
+    it("takes the word of a node that has it already, and does not offer it again", async () => {
+      for (const word of ["already known", "nonce too low: next nonce 8, tx nonce 7", "Transaction already imported", "known transaction: 0x12", "AlreadyKnown"]) {
+        const c = chain({ send: async () => { throw new Error(c.raws.length < 2 ? "timeout" : word); }, receipt: () => null });
+        const e = await run(sender(account, c as never)({ to })).catch((x) => x);
+        expect([word, c.raws.length, e.message]).toEqual([word, 2, "It was sent, but BNB Chain has not confirmed it yet. Look at the transaction before you try again."]);
+      }
+    });
+    it("does not say that it was sent when no node ever took it", async () => {
+      const c = chain({ send: async () => gone(), receipt: () => null });
+      const e = await run(sender(account, c as never)({ to })).catch((x) => x);
+      expect(e).toBeInstanceOf(Unconfirmed);
+      expect(e).toMatchObject({ count: 7, hash: keccak256(c.raws[0]!), taken: false, message: "BNB Chain has not said that it took this step, so nobody knows whether it went out. Give it a few minutes before you try again." });
+      expect(new Set(c.raws).size).toBe(1);
+      expect(readable(e)).toBe(e.message);
+    });
+    it("hears also later that the wallet cannot pay", async () => {
+      const c = chain({ send: async () => { throw new Error(c.raws.length < 3 ? "timeout" : "insufficient funds for gas * price + value"); }, receipt: () => null });
+      await expect(run(sender(account, c as never)({ to }))).rejects.toThrow("too little BNB for the network fee");
+      expect(c.raws).toHaveLength(3);
+    });
   });
   it("says at once that it never went out when the chain refuses it", async () => {
     const poor = async () => { throw new Error("insufficient funds for gas * price + value: balance 0"); };

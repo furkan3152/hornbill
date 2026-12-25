@@ -27,14 +27,20 @@ export class NoFee extends Error {
 /** Also in the words of a node or a library. */
 export const isNoFee = (e: unknown) => e instanceof NoFee || /insufficient funds/i.test(String((e as Error | null)?.message));
 
-/** The transaction went out, but nobody has seen it succeed or fail yet. */
+/** A node that says this has the transaction already, or a block that is newer than it. */
+export const isOut = (e: unknown) => /already ?(known|imported|exists)|known transaction|nonce (is )?too low/i.test(String((e as Error | null)?.message));
+
+/** The transaction was signed and offered, but nobody has seen it succeed or fail yet. */
 export class Unconfirmed extends Error {
   readonly hash: Hex;
   /** How many transactions the wallet had made before it. Left out when it has succeeded and only its details could not be read. */
   readonly count?: number;
-  constructor(hash: Hex, count?: number) {
-    super("It was sent, but BNB Chain has not confirmed it yet. Look at the transaction before you try again.");
+  /** False when no node ever said that it has it. It may have gone out all the same. */
+  readonly taken: boolean;
+  constructor(hash: Hex, count?: number, taken = true) {
+    super(taken ? "It was sent, but BNB Chain has not confirmed it yet. Look at the transaction before you try again." : "BNB Chain has not said that it took this step, so nobody knows whether it went out. Give it a few minutes before you try again.");
     this.hash = hash;
     this.count = count;
+    this.taken = taken;
   }
 }
