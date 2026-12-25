@@ -136,7 +136,10 @@ it("asks no node about a small wallet that the browser asks about the refill wal
 it("asks another free node when the first one gives no answer or none in time, but not after a no about the question itself", async () => {
   await drain("1.1.1.1");
   const q = call("eth_call", [{ to: USDT }, "latest"]);
-  for (const bad of [() => new Response("<html>", { status: 502 }), () => new Response("slow down", { status: 429 }), () => Promise.reject(new TypeError("fetch failed"))]) {
+  const busy = { jsonrpc: "2.0", id: 1, error: { code: -32005, message: "limit exceeded" } };
+  const none = [() => new Response("<html>", { status: 502 }), () => new Response("slow down", { status: 429 }), () => Promise.reject(new TypeError("fetch failed"))];
+  // Some are busy or put a page of their own in the way, and call it an answer.
+  for (const bad of [...none, () => new Response("<html>"), () => Response.json(null), () => new Response(""), () => Response.json(busy), () => Response.json(busy, { status: 429 })]) {
     urls = [];
     free = () => (urls.length === 1 ? bad() : good());
     expect(await (await ask("rpc", q, "1.1.1.1")).json()).toEqual({ jsonrpc: "2.0", id: 1, result: "0x1" });

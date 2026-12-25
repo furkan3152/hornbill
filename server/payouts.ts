@@ -25,6 +25,8 @@ const BATCH = 50;
 /** One receipt has about 10,000 characters. */
 const MAX_ANSWER = 5_000_000;
 const TIMEOUT_MS = 20_000;
+/** For a free node as long as another one can still be asked. */
+const FREE_MS = 8_000;
 const HASH = /^0x[0-9a-f]{64}$/;
 
 /** What the page gets for one payment: the receiver, if it had one, and the amount. */
@@ -43,22 +45,29 @@ function read(hash: Hex | undefined, receipt: { transactionHash?: unknown; statu
 }
 
 async function lookUp(who: string, hashes: Hex[], left: AbortSignal) {
-  const calls = hashes.map((hash, id) => ({ jsonrpc: "2.0", id, method: "eth_getTransactionReceipt", params: [hash] }));
   const signal = AbortSignal.any([left, AbortSignal.timeout(TIMEOUT_MS)]);
   const units = hashes.length * UNITS;
   const paid = overspent(who, units) ? undefined : process.env.BSC_RPC_URL;
   for (const node of paid ? [paid, ...FREE] : FREE) {
-    const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal, redirect: "error" });
-    const res = await (node === paid ? counted(coming, who, units, left) : coming.catch(() => null));
-    if (!res) continue;
-    const text = await capped(res, MAX_ANSWER, signal);
-    if (node === paid ? isDrained(res.status, text) : !res.ok) continue;
-    if (!res.ok) return;
-    for (const a of JSON.parse(text) as { id: number; result?: object }[]) {
-      const got = read(hashes[a.id], a.result);
-      if (got) known.set(hashes[a.id]!, got);
+    const open = hashes.filter((h) => !known.has(h));
+    if (!open.length) return;
+    const calls = open.map((hash, id) => ({ jsonrpc: "2.0", id, method: "eth_getTransactionReceipt", params: [hash] }));
+    // One that hangs must leave time for the next.
+    const limit = node === paid || node === FREE.at(-1) ? signal : AbortSignal.any([signal, AbortSignal.timeout(FREE_MS)]);
+    try {
+      const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal: limit, redirect: "error" });
+      const res = await (node === paid ? counted(coming, who, units, left) : coming);
+      const text = await capped(res, MAX_ANSWER, limit);
+      const all = (res.ok ? JSON.parse(text) : null) as ({ id: number; result?: object } | null)[] | null;
+      for (const a of Array.isArray(all) ? all : []) {
+        const hash = open[a?.id ?? -1];
+        const got = read(hash, a?.result);
+        if (got) known.set(hash!, got);
+      }
+      if (node === paid && !isDrained(res.status, text)) return;
+    } catch (e) {
+      if (node === paid) throw e;
     }
-    return;
   }
 }
 

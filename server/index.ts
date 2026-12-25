@@ -1,7 +1,7 @@
 /**
  * The production server: the built page, the proof files and the endpoints
  * under /api. No framework, nothing stored, no request logged by this code.
- * `npm run build && npm start`
+ * `npm run build && npm start`, and at Render `node server/index.ts`: see render.yaml
  */
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -213,5 +213,6 @@ if (process.argv[1] === import.meta.filename) {
     setInterval(() => server.closeIdleConnections(), 200).unref();
     setTimeout(() => server.closeAllConnections(), 20_000).unref();
   };
-  for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, stop);
+  // Not once: npm passes on what its whole group has heard already, and a second signal without a listener ends the program at once.
+  for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, stop);
 }

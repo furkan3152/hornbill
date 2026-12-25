@@ -147,7 +147,7 @@ export async function POST(req: Request): Promise<Response> {
     const res = await (node === paid ? counted(coming, who, units, req.signal, !!spent) : coming);
     if (!res.body || Number(res.headers.get("content-length") ?? 0) > MAX_ANSWER) throw new Error("no usable answer");
     const isNone = (text: string) => {
-      if (node !== paid) return unsure(node) && (search ? !res.ok || text.includes('"error"') : !res.ok && !refusal(text));
+      if (node !== paid) return unsure(node) && (isMute(res.status, text) || (search ? !res.ok || text.includes('"error"') : !res.ok && !refusal(text)));
       // Nobody else knows the pool's past, so a minute more changes nothing.
       if (search && isOver(res.status, text)) no = OVER;
       return isDrained(res.status, text);
@@ -203,6 +203,9 @@ export async function POST(req: Request): Promise<Response> {
     return fail(502, "BNB Chain did not answer");
   }
 }
+
+/** A free node that is busy, or a page that stands in its way, has said nothing about the question, whatever the status. */
+const isMute = (status: number, text: string) => status === 429 || !/^\s*[[{]/.test(text) || /"code"\s*:\s*(429|-32005|-32016)\b/.test(text);
 
 /** Some nodes refuse with an HTTP error and a JSON-RPC code. The app acts on the code; the node's own words stay here. */
 function refusal(text: string) {

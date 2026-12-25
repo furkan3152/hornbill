@@ -140,6 +140,55 @@ describe("many visitors", () => {
       expect(asked.map((a) => a.url)).toEqual([secret, free, spare]);
     }
   });
+  it("asks the next free node for whatever the one before gave no usable answer to, and only for that", async () => {
+    vi.stubEnv("BSC_RPC_URL", "");
+    const [free, spare] = ["https://bsc-mainnet.public.blastapi.io", "https://bsc-dataseed1.ninicoin.io"];
+    const good = node;
+    const no = { code: -32005, message: "limit exceeded" };
+    const bad: (() => Response)[] = [
+      () => new Response("no", { status: 500 }), () => new Response("<html>"), () => Response.json(null), () => Response.json({ id: null, error: no }), () => Response.json([null]),
+      () => Response.json([{ id: 0, error: no }]), () => Response.json([{ id: 0, result: null }]), () => new Response("x".repeat(6_000_000)), () => new Response(null, { status: 204 }), () => { throw new TypeError("fetch failed"); },
+    ];
+    for (const [i, first] of bad.entries()) {
+      asked = [];
+      chain.set(id(i), receipt([spent(), moved(AAVE, SMALL, e(20))]));
+      node = (body) => (asked.length === 1 ? first() : good(body));
+      expect([i, await (await ask([id(i)], "7.7.7.7")).json()]).toEqual([i, { got: [[SMALL, String(e(20))]] }]);
+      expect(asked.map((a) => a.url)).toEqual([free, spare]);
+    }
+    // It knew one of the two.
+    [asked, node] = [[], (body) => (asked.length === 1 ? Response.json([{ id: 0, result: { transactionHash: id(50), ...chain.get(id(50)) } }, { id: 1, error: no }]) : good(body))];
+    for (const n of [50, 51]) chain.set(id(n), receipt([spent(), moved(AAVE, SMALL, e(n))]));
+    expect(await (await ask([id(50), id(51)], "7.7.7.7")).json()).toEqual({ got: [[SMALL, String(e(50))], [SMALL, String(e(51))]] });
+    expect(asked.map((a) => a.body.map((c: { params: unknown[] }) => c.params[0]))).toEqual([[id(50), id(51)], [id(51)]]);
+  });
+  it("gives a free node that never answers eight seconds, and the last one all the time that is left", async () => {
+    vi.stubEnv("BSC_RPC_URL", "");
+    const waits: [number, AbortController][] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => (waits.push([ms, new AbortController()]), waits.at(-1)![1].signal));
+    const late = (n: number) => waits[n]![1].abort(new Error("too late"));
+    const hangs = (i: RequestInit) => new Promise<Response>((_, no) => i.signal!.addEventListener("abort", () => no(i.signal!.reason)));
+    const breaksOff = () => new Response(new ReadableStream({ start: (to) => to.enqueue(new TextEncoder().encode("[")) }));
+    for (const [i, first] of [hangs, breaksOff].entries()) {
+      [asked, waits.length] = [[], 0];
+      chain.set(id(i), receipt([spent(), moved(AAVE, SMALL, e(20))]));
+      vi.stubGlobal("fetch", async (url: string, o: RequestInit) => {
+        asked.push({ url, body: JSON.parse(String(o.body)) });
+        return asked.length === 1 ? (setTimeout(late, 20, 1), first(o)) : node(asked[1]!.body);
+      });
+      expect(await (await ask([id(i)], "7.7.7.7")).json()).toEqual({ got: [[SMALL, String(e(20))]] });
+      expect([asked.length, waits.map(([ms]) => ms)]).toEqual([2, [20_000, 8_000]]);
+    }
+    vi.restoreAllMocks();
+  });
+  it("asks no other node when the paid one fails for another reason than its budget: it may only be down for a moment", async () => {
+    chain.set(id(1), receipt([spent(), moved(AAVE, SMALL, e(20))]));
+    for (const bad of [() => new Response("no", { status: 503 }), () => new Response("<html>"), () => Response.json([{ id: 0, result: null }]), () => { throw new TypeError("fetch failed"); }]) {
+      [asked, node] = [[], bad];
+      expect(await (await ask([id(1)], "7.7.7.7")).json()).toEqual({ got: [null] });
+      expect(asked.map((a) => a.url)).toEqual([secret]);
+    }
+  });
 });
 
 describe("the browser's question", () => {

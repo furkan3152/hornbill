@@ -313,7 +313,8 @@ it("is started with what .env says, if there is one, and what is set already win
   expect([await start(), await start("http://set.already/")]).toEqual(["http://from.the.file/v2/key", "http://set.already/"]);
 });
 
-it("still answers whoever is waiting when it is told to stop, maybe about a payment, takes nobody new, and leaves no copies behind", async () => {
+// Whoever starts it through npm passes the same signal on, so it can come twice.
+it.each(["once", "twice"])("still answers whoever is waiting when it is told to stop %s, maybe about a payment, takes nobody new, and leaves no copies behind", async (often) => {
   const root = await mkdtemp(join(tmpdir(), "start-test-"));
   await cp("server", join(root, "server"), { recursive: true });
   await cp("src", join(root, "src"), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith(".ts") });
@@ -323,7 +324,8 @@ it("still answers whoever is waiting when it is told to stop, maybe about a paym
   await writeFile(join(root, "dist/index.html"), "front page ".repeat(1000));
   let reply = () => {};
   answer = (...a) => (reply = () => plain(...a));
-  const web = spawn(process.execPath, ["--import", "tsx", "server/index.ts"], { cwd: root, env: { PATH: process.env.PATH, TMPDIR: join(root, "tmp"), PORT: "0", BSC_RPC_URL: at(node) } });
+  const [, how] = /startCommand: node (.+)/.exec(await readFile("render.yaml", "utf8"))!;
+  const web = spawn(process.execPath, how!.split(" "), { cwd: root, env: { PATH: process.env.PATH, TMPDIR: join(root, "tmp"), PORT: "0", BSC_RPC_URL: at(node) } });
   const ended = new Promise((r) => web.on("exit", (code, signal) => r([code, signal])));
   const text = await new Promise<string>((r) => web.stdout.on("data", (d) => r(String(d))));
   url = /http:\S+/.exec(text)![0].replace("localhost", "127.0.0.1");
@@ -332,6 +334,9 @@ it("still answers whoever is waiting when it is told to stop, maybe about a paym
   await vi.waitFor(() => expect(seen).toHaveLength(1));
   web.kill("SIGTERM");
   await vi.waitFor(() => expect(ask("/")).rejects.toThrow("ECONNREFUSED"));
+  if (often === "twice") web.kill("SIGTERM");
+  // Time enough to die of it.
+  await wait(100);
   reply();
   expect((await waiting).status).toBe(200);
   expect(await ended).toEqual([0, null]);
