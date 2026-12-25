@@ -1,9 +1,9 @@
 /** Who got a payment out of the pool: read from its transaction, for everybody's payments at once, so that nobody learns whose is whose. */
-import { type Hex, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseEther, toHex } from "viem";
+import { type Address, type Hex, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseEther, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { poolAbi } from "../src/core/abi.ts";
-import { POOL, PP_USDT, PP_USDT_ZAP, USDC, USDT } from "../src/core/config.ts";
-import { payees } from "../src/core/payout.ts";
+import { POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDC, USDT } from "../src/core/config.ts";
+import { payee, payees } from "../src/core/payout.ts";
 
 const AAVE = "0x00000000000000000000000000000000000000a5";
 const SMALL = getAddress("0x00000000000000000000000000000000000b0b02");
@@ -62,6 +62,7 @@ describe("the server's answer about everybody's payments", () => {
     chain.set(id(1), receipt([moved(AAVE, SMALL, e(20))]));
     chain.set(id(2), receipt([spent(USDT), moved(AAVE, SMALL, e(20))]));
     chain.set(id(3), receipt([spent(PP_USDT, OTHER), moved(AAVE, SMALL, e(20))]));
+    // It failed, so nobody got anything.
     chain.set(id(4), receipt([spent(), moved(AAVE, SMALL, e(20))], "0x0"));
     chain.set(id(5), { logs: "odd" });
     const all = [1, 2, 3, 4, 5, 6].map(id);
@@ -93,6 +94,38 @@ describe("the server's answer about everybody's payments", () => {
   });
 });
 
+describe("many visitors", () => {
+  const load = async () => (await import("../server/payouts.ts")).POST;
+  const ask = async (hashes: unknown, ip: string) => (await load())(new Request("http://x/", { method: "POST", headers: { "x-client-ip": ip }, body: JSON.stringify({ hashes }) }));
+  const junk = (n: number) => Array.from({ length: 1000 }, (_, i) => id(n * 1000 + i));
+  const looked = () => asked.flatMap((a) => a.body).length;
+  it("lets nobody use up the questions of the others with numbers of their own", async () => {
+    chain.set(id(1), receipt([spent(), moved(AAVE, SMALL, e(20))]));
+    for (const n of [1, 2, 3, 4, 5]) expect((await ask(junk(n), "6.6.6.6")).status).toBe(200);
+    // More payments than the pool has had so far.
+    expect(looked()).toBe(500);
+    expect(await (await ask([id(1)], "7.7.7.7")).json()).toEqual({ got: [[SMALL, String(e(20))]] });
+    for (const n of [6, 7, 8]) await ask(junk(n), `8.8.8.${n}`);
+    chain.set(id(2), receipt([spent(), moved(AAVE, SMALL, e(30))]));
+    expect(await (await ask([id(2)], "7.7.7.8")).json()).toEqual({ got: [[SMALL, String(e(30))]] });
+    // For all together there is a limit as well.
+    for (let n = 9; n < 25; n++) await ask(junk(n), `8.8.8.${n}`);
+    expect(looked()).toBeGreaterThan(1900);
+    expect(looked()).toBeLessThanOrEqual(2000);
+  });
+  it("still tells what it knows when the day's budget for the node is used up, and asks no more", async () => {
+    chain.set(id(1), receipt([spent(), moved(AAVE, SMALL, e(20))]));
+    await ask([id(1)], "7.7.7.7");
+    const { overspent, pay } = await import("../server/budget.ts");
+    while (!overspent("6.6.6.6", 20)) pay("6.6.6.6", 20_000);
+    asked = [];
+    const r = await ask([id(1), id(2)], "6.6.6.6");
+    expect([r.status, await r.json(), asked]).toEqual([200, { got: [[SMALL, String(e(20))], null] }, []]);
+    await ask([id(2)], "7.7.7.7");
+    expect(looked()).toBe(1);
+  });
+});
+
 describe("the browser's question", () => {
   it("names the whole list and reads the answer with care", async () => {
     let said: unknown = { got: [[SMALL, "20"], [null, "0"], null] };
@@ -107,5 +140,26 @@ describe("the browser's question", () => {
   it("asks nobody when there is nothing to ask", async () => {
     expect(await payees([])).toEqual([]);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("the one who got a payment", () => {
+  const hop = (from: string, to: string, value: bigint, token: string = USDT) => moved(from, to, value, token) as never;
+  it("is never one of the contracts that the money passes through, whatever they hold", () => {
+    for (const via of [PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, ...Object.values(POOL)] as Address[]) {
+      for (const logs of [[hop(AAVE, via, 100n), hop(via, SMALL, 20n)], [hop(via, SMALL, 20n), hop(AAVE, via, 100n)]]) expect([via, payee(logs)]).toEqual([via, { to: SMALL, usdt: 20n }]);
+      expect(payee([hop(AAVE, via, 100n)])).toEqual({ to: null, usdt: 0n });
+    }
+  });
+  it("is the one who got the most when there are several, in whatever order they stand", () => {
+    for (const logs of [[hop(AAVE, OTHER, 1n), hop(AAVE, SMALL, 20n)], [hop(AAVE, SMALL, 20n), hop(AAVE, OTHER, 1n)]]) expect(payee(logs)).toEqual({ to: SMALL, usdt: 20n });
+    expect(payee([hop(AAVE, OTHER, 99n, PP_USDT), hop(AAVE, SMALL, 20n)])).toEqual({ to: SMALL, usdt: 20n });
+    expect(payee([])).toEqual({ to: null, usdt: 0n });
+  });
+  it("is not known when the server says no, also when it says so in no words or with a list", async () => {
+    for (const answer of [() => new Response("bad gateway", { status: 502 }), () => Response.json({ got: [[SMALL, "5"]] }, { status: 500 })]) {
+      vi.stubGlobal("fetch", async () => answer());
+      await expect(payees([toHex(1, { size: 32 })])).rejects.toThrow("The list of payments could not be read.");
+    }
   });
 });

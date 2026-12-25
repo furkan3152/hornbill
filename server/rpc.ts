@@ -5,7 +5,9 @@
  * paid for, so only what the app needs passes, and every call is counted.
  */
 import { POOL, PP_USDT, PUBLIC_NODES } from "../src/core/config.ts";
-import { Limiter } from "./limit.ts";
+import { counted, overspent } from "./budget.ts";
+import { capped, pieces } from "./capped.ts";
+import { Limiter, type Limits, take, waitFor } from "./limit.ts";
 
 const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
 /** Without a key of our own: the endpoint above refuses log queries, and this one knows the last hour. */
@@ -17,13 +19,15 @@ const TIMEOUT_MS = 25_000;
 /** So the pool's whole past fits into a few lists for somebody who has to read it from the chain. See src/core/history.ts. */
 const MAX_BLOCKS = 5_000_000n;
 const MINUTE = 60_000;
-/** A plain call counts 1. */
-const perVisitor = new Limiter(1000, MINUTE);
-const everybody = new Limiter(6000, MINUTE);
-const MAX_OPEN = 48;
-const MAX_OPEN_EACH = 16;
-const open = new Map<string, number>();
-let openNow = 0;
+/** A plain call counts 1. A page that is opened asks for about 40, so the first share is there for whoever comes, whatever the others do. */
+const often: Limits[] = [
+  { each: new Limiter(300, MINUTE), all: new Limiter(3600, MINUTE) },
+  { each: new Limiter(700, MINUTE), all: new Limiter(2400, MINUTE) },
+];
+/** How many questions may be open at one time. */
+const places: Limits = { each: new Limiter(16, Infinity), all: new Limiter(48, Infinity) };
+/** Searches for logs take the node longest, and a page has at most two of them open. So some places are always left for the quick questions. */
+const logPlaces: Limits = { each: new Limiter(4, Infinity), all: new Limiter(32, Infinity) };
 
 type Params = unknown[];
 const matches = (re: RegExp) => (v: unknown): v is string => typeof v === "string" && re.test(v);
@@ -59,33 +63,24 @@ function logs(p: Params) {
   return [{ address: f.address, topics, fromBlock: f.fromBlock, toBlock: f.toBlock }];
 }
 
-const READS = new Map<string, { weight: number; check: (p: Params) => Params | null }>([
-  ["eth_chainId", { weight: 1, check: none }],
-  ["eth_blockNumber", { weight: 1, check: none }],
-  ["eth_gasPrice", { weight: 1, check: none }],
-  ["eth_maxPriorityFeePerGas", { weight: 1, check: none }],
-  ["eth_call", { weight: 1, check: tx }],
-  ["eth_estimateGas", { weight: 3, check: tx }],
-  ["eth_getBalance", { weight: 1, check: atBlock }],
-  ["eth_getCode", { weight: 1, check: atBlock }],
-  ["eth_getTransactionCount", { weight: 1, check: atBlock }],
-  ["eth_getTransactionByHash", { weight: 1, check: hashOnly }],
-  ["eth_getTransactionReceipt", { weight: 1, check: hashOnly }],
-  ["eth_getBlockByNumber", { weight: 3, check: blockOf }],
-  ["eth_getLogs", { weight: 3, check: logs }],
+/** What may be asked, and what the node takes for it. */
+const READS = new Map<string, { weight: number; units: number; check: (p: Params) => Params | null }>([
+  ["eth_chainId", { weight: 1, units: 0, check: none }],
+  ["eth_blockNumber", { weight: 1, units: 10, check: none }],
+  ["eth_gasPrice", { weight: 1, units: 20, check: none }],
+  ["eth_maxPriorityFeePerGas", { weight: 1, units: 10, check: none }],
+  ["eth_call", { weight: 1, units: 26, check: tx }],
+  ["eth_estimateGas", { weight: 3, units: 20, check: tx }],
+  ["eth_getBalance", { weight: 1, units: 20, check: atBlock }],
+  ["eth_getCode", { weight: 1, units: 20, check: atBlock }],
+  ["eth_getTransactionCount", { weight: 1, units: 20, check: atBlock }],
+  ["eth_getTransactionByHash", { weight: 1, units: 20, check: hashOnly }],
+  ["eth_getTransactionReceipt", { weight: 1, units: 20, check: hashOnly }],
+  ["eth_getBlockByNumber", { weight: 3, units: 20, check: blockOf }],
+  ["eth_getLogs", { weight: 3, units: 60, check: logs }],
 ]);
 
 const fail = (status: number, message: string, headers?: HeadersInit) => Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message } }, { status, headers });
-
-/** Hands the answer on as it arrives, and stops when it gets too long. */
-async function* capped(body: ReadableStream<Uint8Array>) {
-  let size = 0;
-  for await (const part of body) {
-    size += part.length;
-    if (size > MAX_ANSWER) throw new Error("answer too long");
-    yield part;
-  }
-}
 
 export async function POST(req: Request): Promise<Response> {
   const text = await req.text();
@@ -100,6 +95,7 @@ export async function POST(req: Request): Promise<Response> {
   if (asked.length === 0 || asked.length > MAX_BATCH) return fail(403, `Send 1 to ${MAX_BATCH} calls at once`);
   const calls: { jsonrpc: string; id: string | number | null; method: string; params: Params | null }[] = [];
   let weight = 0;
+  let units = 0;
   let wrong = false;
   for (const c of asked) {
     const method = c?.method;
@@ -108,6 +104,7 @@ export async function POST(req: Request): Promise<Response> {
     const params = Array.isArray(c.params ?? []) ? read.check((c.params ?? []) as Params) : null;
     wrong ||= params === null;
     weight += read.weight;
+    units += read.units;
     // Built from the checked fields only: some nodes read a second "Method" key as the method.
     calls.push({ jsonrpc: "2.0", id: typeof c.id === "number" || (typeof c.id === "string" && c.id.length < 65) ? c.id : null, method, params });
   }
@@ -117,37 +114,38 @@ export async function POST(req: Request): Promise<Response> {
   };
 
   const who = req.headers.get("x-client-ip") || "unknown";
-  for (const [limit, key] of [[perVisitor, who], [everybody, "all"]] as const) if (!limit.take(key, weight)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(limit.wait) });
+  const search = calls.some((c) => c.method === "eth_getLogs");
+  const needed = search ? [places, logPlaces] : [places];
+  if (needed.some((p) => waitFor([p], who))) return fail(429, "Too many requests at once.", { "retry-after": "1" });
+  if (!take(often, who, weight)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(waitFor(often, who, weight)) });
   if (wrong) return answer({ code: -32602, message: "These parameters do not pass here" });
-
-  const mine = open.get(who) ?? 0;
-  if (openNow >= MAX_OPEN || mine >= MAX_OPEN_EACH) return fail(429, "Too many requests at once.", { "retry-after": "1" });
-  open.set(who, mine + 1);
-  openNow++;
+  // Without a time to come back at: viem would wait that long, and everything else on the page with it.
+  const spent = overspent(who, units);
+  // Free nodes know little of the past, and enough for everything else.
+  if (spent && search) return fail(429, spent);
+  for (const p of needed) take([p], who);
   let held = true;
   const release = () => {
-    if (!held) return;
+    if (held) for (const p of needed) take([p], who, -1);
     held = false;
-    openNow--;
-    const n = open.get(who)! - 1;
-    if (n) open.set(who, n);
-    else open.delete(who);
   };
 
-  const upstream = process.env.BSC_RPC_URL || (calls.some((c) => c.method === "eth_getLogs") ? PUBLIC_LOGS_RPC : PUBLIC_RPC);
+  const paid = spent ? undefined : process.env.BSC_RPC_URL;
+  const upstream = paid || (search ? PUBLIC_LOGS_RPC : PUBLIC_RPC);
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]);
   // Covers an answer nobody reads to the end.
   signal.addEventListener("abort", release);
   try {
-    const res = await fetch(upstream, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Array.isArray(json) ? calls : calls[0]), signal, redirect: "error" });
+    const coming = fetch(upstream, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Array.isArray(json) ? calls : calls[0]), signal, redirect: "error" });
+    const res = await (paid ? counted(coming, who, units, req.signal) : coming);
     if (!res.body || Number(res.headers.get("content-length") ?? 0) > MAX_ANSWER) throw new Error("no usable answer");
     if (!res.ok) {
-      const error = await refusal(res.body);
+      const error = await refusal(res, signal);
       release();
       if (error) return answer(error);
       return res.status === 429 ? fail(429, "BNB Chain is busy. Wait a moment.", { "retry-after": "2" }) : fail(502, "BNB Chain did not answer");
     }
-    const parts = capped(res.body as ReadableStream<Uint8Array>);
+    const parts = pieces(res.body as ReadableStream<Uint8Array>, MAX_ANSWER, signal);
     const out = new ReadableStream<Uint8Array>({
       async pull(to) {
         try {
@@ -174,11 +172,10 @@ export async function POST(req: Request): Promise<Response> {
 }
 
 /** Some nodes refuse with an HTTP error and a JSON-RPC code. The app acts on the code; the node's own words stay here. */
-async function refusal(body: ReadableStream<Uint8Array>) {
-  const parts: Uint8Array[] = [];
-  for await (const part of capped(body)) parts.push(part);
+async function refusal(res: Response, limit: AbortSignal) {
+  const text = await capped(res, MAX_ANSWER, limit);
   try {
-    const { error } = JSON.parse(Buffer.concat(parts).toString()) as { error?: { code?: unknown; data?: unknown } };
+    const { error } = JSON.parse(text) as { error?: { code?: unknown; data?: unknown } };
     if (typeof error?.code !== "number" || error.code === 429) return null;
     return { code: error.code, message: "BNB Chain refused this request", ...(isData(error.data) ? { data: error.data } : {}) };
   } catch {

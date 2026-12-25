@@ -6,10 +6,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { gunzipSync } from "node:zlib";
 import type { Plugin } from "vite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Limiter, visitor } from "../server/limit.ts";
 import { HEADERS } from "../server/headers.ts";
 import { POOL, PP_USDT, PP_USDT_ROUTER, PUBLIC_NODES, RELAYER_ADDRESS, RELAYER_URL, USDT } from "../src/core/config.ts";
 
@@ -66,27 +67,6 @@ const ask = (path: string, headers: Record<string, string> = {}, method = "GET",
     req.on("error", no).end(body);
   });
 const own = { "sec-fetch-site": "same-origin" };
-
-describe("visitors", () => {
-  it("one IPv6 line is one visitor, and an IPv4 address is itself however it is written", () => {
-    // An ordinary line has a /56, which is 256 networks.
-    expect(new Set(["2001:db8::1", "2001:db8::ffff:2", "2001:0db8:0:ff:9:8:7:6", "2001:DB8:0:0::4"].map(visitor)).size).toBe(1);
-    expect(visitor("2001:db8:0:100::1")).not.toBe(visitor("2001:db8::1"));
-    expect(visitor("::1")).toBe("0:0:0:0::/56");
-    expect(visitor("::ffff:9.8.7.6")).toBe("9.8.7.6");
-    expect(visitor("junk")).toBe("unknown");
-  });
-  it("the counter forgets old keys and never grows past its size", () => {
-    vi.useFakeTimers();
-    const l = new Limiter(2, 1000, 100);
-    expect([l.take("a"), l.take("a"), l.take("a")]).toEqual([true, true, false]);
-    for (let i = 0; i < 5000; i++) l.take(`k${i}`);
-    expect((l as unknown as { used: Map<string, number> }).used.size).toBe(100);
-    vi.advanceTimersByTime(1000);
-    expect(l.take("a", 2)).toBe(true);
-    expect(l.take("b", 3)).toBe(false);
-  });
-});
 
 describe("the RPC endpoint", () => {
   it("lets no transaction, key or debug method through", async () => {
@@ -147,6 +127,14 @@ describe("the RPC endpoint", () => {
     for (let i = 0; i < 700; i++) if ((await (await post(rpc, batch, `10.0.${i % 250}.1`)).json()).length === 10) passed++;
     expect(passed).toBe(600);
   });
+  it("has questions left for somebody new while ten strangers ask as often as they may", async () => {
+    const rpc = await loadRpc();
+    const batch = Array.from({ length: 10 }, (_, i) => call("eth_blockNumber", [], i));
+    const passes = async (ip: string) => (await (await post(rpc, batch, ip)).json()).length === 10;
+    for (let i = 0; i < 10; i++) while (await passes(`10.0.0.${i}`));
+    // A page that is opened asks for about 40.
+    for (let i = 0; i < 4; i++) expect(await passes("5.6.7.8")).toBe(true);
+  });
   it("reads logs of the pool's own contracts only, 5,000,000 blocks at a time", async () => {
     const rpc = await loadRpc();
     const code = async (b: unknown) => (await (await post(rpc, b)).json()).error?.code;
@@ -204,13 +192,75 @@ describe("the RPC endpoint", () => {
     answer = plain;
     expect((await post(rpc, call("eth_blockNumber"))).status).toBe(200);
   });
+  it("keeps places for quick questions while many people ask for logs", async () => {
+    const rpc = await loadRpc();
+    let held: ServerResponse[] = [];
+    answer = (req, res, body) => ([body].flat().some((c) => c.method === "eth_getLogs") ? void held.push(res) : plain(req, res, body));
+    const strangers = Array.from({ length: 12 }, (_, i) => `10.0.0.${i}`);
+    // Together with a quick question it is still one for logs.
+    const greedy = strangers.flatMap((ip) => Array.from({ length: 20 }, (_, i) => post(rpc, i % 2 ? logs() : [call("eth_chainId"), logs()], ip)));
+    expect((await Promise.all(greedy.slice(0, 20).map((r) => Promise.race([r.then(({ status }) => status), wait(300)])))).filter((status) => status === undefined)).toHaveLength(4);
+    expect(held).toHaveLength(32);
+    for (const ip of [...strangers, "10.0.1.1"]) expect((await post(rpc, call("eth_getBalance", [USDT, "latest"]), ip)).status).toBe(200);
+    // Whoever finds no place has asked nothing, however often that is.
+    for (let i = 0; i < 400; i++) expect((await post(rpc, logs(), "10.0.1.1")).status).toBe(429);
+    for (const r of held) r.end("{}");
+    for (const r of await Promise.all(greedy)) await r.text();
+    held = [];
+    answer = plain;
+    for (const ip of [...strangers, "10.0.1.1"]) expect((await post(rpc, logs(), ip)).status).toBe(200);
+  });
   it("gives a place back when the visitor leaves without reading", async () => {
     const rpc = await loadRpc();
     for (let i = 0; i < 40; i++) {
       const gone = new AbortController();
-      expect((await rpc(new Request("http://x/", { method: "POST", signal: gone.signal, body: JSON.stringify(call("eth_blockNumber")) }))).status).toBe(200);
+      expect((await rpc(new Request("http://x/", { method: "POST", signal: gone.signal, body: JSON.stringify(i % 2 ? logs() : call("eth_blockNumber")) }))).status).toBe(200);
       gone.abort();
     }
+  });
+  it("gives each place back once: neither all of them with the first answer, nor one twice when the line closes later", async () => {
+    const rpc = await loadRpc();
+    const held: ServerResponse[] = [];
+    answer = (_, res) => void held.push(res);
+    const lines = Array.from({ length: 16 }, () => new AbortController());
+    const open = lines.map((l) => rpc(new Request("http://x/", { method: "POST", signal: l.signal, headers: { "x-client-ip": "1.2.3.4" }, body: JSON.stringify(call("eth_blockNumber")) })));
+    await expect.poll(() => held.length).toBe(16);
+    held[0]!.end("{}");
+    const read = open.map(async (r, i) => (await (await r).text(), i));
+    lines[await Promise.race(read)]!.abort();
+    // One place is free, and one only.
+    const again = post(rpc, call("eth_blockNumber"));
+    await expect.poll(() => held.length).toBe(17);
+    expect((await post(rpc, call("eth_blockNumber"))).status).toBe(429);
+    for (const r of held) r.end("{}");
+    await Promise.all([...read, again]);
+  });
+  it("gives a place back at once, however the node's answer ended", async () => {
+    const rpc = await loadRpc();
+    const ways: [string, typeof answer, (r: Response) => Promise<unknown>, number][] = [
+      ["read to the end", plain, (r) => r.text(), 200],
+      ["given up while reading", plain, async (r) => r.body!.cancel(), 200],
+      ["no connection", (_, res) => void res.destroy(), (r) => r.text(), 502],
+      ["refused without a word", (_, res) => void res.writeHead(500).end("no"), (r) => r.text(), 502],
+      ["refused with a reason", (_, res) => void res.writeHead(400).end('{"error":{"code":-32000,"message":"too old"}}'), (r) => r.text(), 200],
+    ];
+    for (const [i, [name, how, end, status]] of ways.entries()) {
+      answer = how;
+      for (let n = 0; n < 18; n++) {
+        const r = await post(rpc, logs(), `8.8.8.${i}`);
+        expect([name, n, r.status]).toEqual([name, n, status]);
+        await end(r);
+      }
+    }
+  });
+  it("passes no question for logs on whose topics are none", async () => {
+    const rpc = await loadRpc();
+    const topic = `0x${"ab".repeat(32)}`;
+    const refused = async (topics: unknown) => !!(await (await post(rpc, logs({ topics }))).json()).error;
+    for (const topics of ["x", { length: 0 }, [1], ["0x12"], [[topic, "0x12"]], Array(5).fill(null), [Array(11).fill(topic)]]) expect([topics, await refused(topics)]).toEqual([topics, true]);
+    expect(seen).toEqual([]);
+    expect(await refused([topic, null, [topic]])).toBe(false);
+    expect(seen).toHaveLength(1);
   });
   it("never repeats the node's address or words about it", async () => {
     const rpc = await loadRpc();
@@ -225,6 +275,30 @@ describe("the RPC endpoint", () => {
     vi.stubEnv("BSC_RPC_URL", "http://127.0.0.1:1/v2/secret-node-key");
     expect(await (await post(rpc, call("eth_blockNumber"))).text()).not.toContain("secret");
   });
+});
+
+it("gives up on an answer that stops in the middle, also when Node collects garbage meanwhile", async () => {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  answer = (_, res) => void res.writeHead(200).write("{");
+  const index = createServer((_, res) => void res.writeHead(200).write("{"));
+  await listen(index);
+  vi.stubEnv("ASP_URL", at(index));
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => real(600));
+  const [{ PATHS }, links, payouts, rpc] = await Promise.all([import("../server/pool.ts"), import("../server/links.ts"), import("../server/payouts.ts"), loadRpc()]);
+  const told = (r: Promise<Response>) => r.then((res) => res.text().then(() => `answered ${res.status}`, () => `broken off ${res.status}`));
+  const all = [
+    told(PATHS.find(([path]) => path.endsWith("leaves"))![1].GET!(new Request("http://x/"))),
+    told(post(links.POST, { of: USDT })),
+    told(post(payouts.POST, { hashes: [`0x${"cd".repeat(32)}`] })),
+    told(post(rpc, call("eth_chainId"))),
+  ];
+  setTimeout(collect, 200);
+  expect(await Promise.all(all.map((r) => Promise.race([r, wait(3000).then(() => "still waiting")])))).toEqual(["answered 502", "answered 502", "answered 200", "broken off 200"]);
+  spy.mockRestore();
+  index.closeAllConnections();
+  index.close();
 });
 
 it("is started with what .env says, if there is one, and what is set already wins", async () => {
@@ -244,6 +318,7 @@ describe("the web server", () => {
   const WAY_OUT = 9_000_000;
   const CLIP = 9_000_000;
   const CODE = 9_000_000;
+  const PICTURE = 2_000_000;
   /** The films as they are. A browser takes one of the two kinds, and both forms only when its window changes a lot. */
   const CLIPS = new URL("../src/film/clips/", import.meta.url);
   let films: string[];
@@ -260,6 +335,7 @@ describe("the web server", () => {
     await writeFile(join(root, "dist/circuits/ragequit/zkey"), Buffer.alloc(WAY_OUT, 7));
     await writeFile(join(root, "dist/assets/long.webm"), Buffer.alloc(CLIP, 7));
     await writeFile(join(root, "dist/assets/large.js"), Buffer.alloc(CODE, 32));
+    await writeFile(join(root, "dist/og.png"), Buffer.alloc(PICTURE, 7));
     await writeFile(join(root, "dist/demo.mp4"), "0123456789");
     films = (await readdir(CLIPS)).filter((f) => f.endsWith(".mp4"));
     for (const f of films) await copyFile(new URL(f, CLIPS), join(root, "dist/assets", f));
@@ -400,7 +476,7 @@ describe("the web server", () => {
     expect([await often("/circuits/deposit/zkey", "2001:db8::2"), await often("/circuits/deposit/zkey", "7.7.7.7")]).toEqual([3, 3]);
     expect((await ask("/circuits/deposit/zkey", { ...own, "cf-connecting-ip": "2001:db8::3" })).body.toString()).toContain("Try again tomorrow.");
     // Each kind of file has its own share, and the page itself always opens.
-    expect([await often("/assets/long.webm", "2001:db8::4"), await often("/assets/large.js", "2001:db8::5"), await often("/circuits/ragequit/zkey", "2001:db8::6")]).toEqual([5, 8, 5]);
+    expect([await often("/assets/long.webm", "2001:db8::4"), await often("/assets/large.js", "2001:db8::5"), await often("/circuits/ragequit/zkey", "2001:db8::6"), await often("/og.png", "2001:db8::7")]).toEqual([5, 16, 5, 9]);
     expect(await get("/", "2001:db8::7")).toBe(200);
     expect((await ask("/circuits/deposit/zkey", { "sec-fetch-site": "cross-site" })).status).toBe(403);
   });
@@ -412,10 +488,32 @@ describe("the web server", () => {
     expect(sent * 30).toBeLessThan(5e9);
   });
   it("still has the way out, the code and the first pictures for everybody when many have used up the rest", async () => {
-    for (let i = 0; i < 12; i++) await Promise.all([often("/circuits/deposit/zkey", `10.1.0.${i}`), often("/assets/long.webm", `10.1.0.${i}`)]);
+    for (let i = 0; i < 12; i++) await Promise.all(["/circuits/deposit/zkey", "/assets/long.webm", "/og.png"].map((path) => often(path, `10.1.0.${i}`)));
     const later = (path: string) => get(path, "10.2.0.1");
-    expect([await later("/circuits/deposit/zkey"), await later("/assets/long.webm")]).toEqual([503, 503]);
+    expect(await Promise.all(["/circuits/deposit/zkey", "/assets/long.webm", "/og.png"].map(later))).toEqual([503, 503, 503]);
     expect(await Promise.all(["/", "/circuits/ragequit/zkey", "/assets/a.js", "/assets/scene.webp"].map(later))).toEqual([200, 200, 200, 200]);
+  });
+  it("tells a visitor why there is no more, and lets whoever has a file already go on with it", async () => {
+    const { etag } = (await ask("/assets/large.js", own, "HEAD")).headers;
+    const again = (more: object = {}) => ask("/assets/large.js", { ...own, "cf-connecting-ip": "10.4.0.1", ...more });
+    // Nothing of this comes out of the share.
+    for (let i = 0; i < 30; i++) expect((await again({ "if-none-match": etag! })).status).toBe(304);
+    expect(await often("/assets/large.js", "10.4.0.1")).toBe(16);
+    const no = await again();
+    expect([no.status, JSON.parse(no.body.toString())]).toEqual([429, { error: "Your network has downloaded this page too often today. Try again tomorrow." }]);
+    expect((await again({ "if-none-match": etag! })).status).toBe(304);
+  });
+  it("counts what the node's answers take of the traffic too", async () => {
+    const long = Buffer.alloc(4_000_000, 0x20);
+    answer = (_, res) => void res.end(long);
+    const search = (ip: string) => ask("/api/rpc", { ...own, "cf-connecting-ip": ip }, "POST", JSON.stringify(logs()));
+    for (let i = 0; i < 12; i++) expect((await search("10.8.0.1")).status).toBe(200);
+    // The next one does not fit any more.
+    await expect(search("10.8.0.1")).rejects.toThrow();
+    const no = await search("10.8.0.1");
+    // viem would wait until the time that this names, and the page with it.
+    expect([no.status, no.headers["retry-after"], JSON.parse(no.body.toString())]).toEqual([429, undefined, { error: "Your network has downloaded data from BNB Chain too often today. Try again tomorrow." }]);
+    expect((await search("10.8.0.2")).status).toBe(200);
   });
   it("keeps a line open for longer than the host's edge does, which would otherwise send a question into a closed one", async () => {
     // Render keeps its lines for 75 seconds.

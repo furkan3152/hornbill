@@ -12,13 +12,14 @@ import { extname, join, relative } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import { Limiter, type Limits, take, visitor } from "./limit.ts";
+import { Limiter, visitor } from "./limit.ts";
 import * as links from "./links.ts";
 import * as payouts from "./payouts.ts";
 import { NAME } from "../src/name.ts";
 import { PATHS } from "./pool.ts";
 import * as rpc from "./rpc.ts";
 import { HEADERS } from "./headers.ts";
+import { type Share, answers, sent, shareOf, usedUp } from "./traffic.ts";
 
 type Run = (r: Request) => Promise<Response>;
 const API = new Map<string, Record<string, Run>>([
@@ -27,6 +28,8 @@ const API = new Map<string, Record<string, Run>>([
   ["/api/payouts", { POST: payouts.POST }],
   ...PATHS,
 ]);
+/** These have limits of their own for what they send. */
+const LIMITED = new Set(PATHS.map(([path]) => path));
 const MAX_BODY = 200_000;
 const OURS = `Only ${NAME}'s own page can use this.`;
 const TYPES: Record<string, string> = {
@@ -41,23 +44,6 @@ const requests = new Limiter(1200, 60_000);
 const coming = new Map<IncomingMessage, string>();
 const MAX_COMING = 400;
 const MAX_COMING_EACH = 16;
-/**
- * How many MB of files one visitor and all together may download in a day. The host
- * gives 5 GB a month for nothing, and whatever else its owner runs there shares them.
- */
-const share = (what: string, each: number, all: number) => ({ what, each: new Limiter(each * 1e6, 24 * 3_600_000), all: new Limiter(all * 1e6, 24 * 3_600_000) });
-/**
- * A long visit loads 2.2 MB of them, and 3.7 MB when the window changes from wide to
- * narrow. So there is enough for ten people behind one address. Used up every day, they
- * take 3.6 of the 5 GB. Without them the page shows still pictures.
- */
-const films = share("the films", 50, 120);
-const proofs = share("the proof files", 150, 600);
-/** The way out of the pool has a share of its own, so other downloads cannot use it up. */
-const wayOut = share("the files for the way out", 50, 400);
-const rest = share("this page", 80, 800);
-/** The front page is short and always opens. */
-const shareOf = (path: string, { type }: File) => type.startsWith("text/html") ? null : type.startsWith("video/") ? films : !path.startsWith("/circuits/") ? rest : path.startsWith("/circuits/ragequit/") ? wayOut : proofs;
 
 interface File {
   at: string;
@@ -110,6 +96,9 @@ function fromOurPage(req: IncomingMessage): boolean {
   }
 }
 
+/** Counts what is really sent, so asking and hanging up costs others nothing. */
+const meter = (from: Share | null, who: string) => new Transform({ transform: (part: Buffer, _, next) => next(sent(from, who, part.length) ? null : new Error("limit"), part) });
+
 const takesGzip = (req: IncomingMessage) => /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(String(req.headers["accept-encoding"] ?? ""));
 
 function say(res: ServerResponse, status: number, error: string, more: Record<string, string | number> = {}) {
@@ -126,6 +115,11 @@ export async function api(path: string, req: IncomingMessage, res: ServerRespons
   const who = whois(req);
   if (!requests.take(who)) return say(res, 429, "Too many requests. Wait a minute.", { "retry-after": requests.wait, connection: "close" });
   if ([...coming.values()].filter((w) => w === who).length >= MAX_COMING_EACH) return say(res, 429, "Too many requests at once.", { "retry-after": 1, connection: "close" });
+  const from = LIMITED.has(path) ? null : answers;
+  // With room for an ordinary answer, so nobody gets half of one again and again.
+  const no = from && usedUp(from, who, 100_000);
+  // Without a time to come back at: viem would wait that long, and everything else on the page with it.
+  if (no) return say(res, no.status, no.error, { connection: "close" });
   // The oldest makes room: an honest one is whole within a moment.
   const [oldest] = coming.keys();
   if (coming.size >= MAX_COMING) coming.delete(oldest!.destroy());
@@ -148,7 +142,7 @@ export async function api(path: string, req: IncomingMessage, res: ServerRespons
   const r = await run(new Request(new URL(req.url!, "http://localhost"), { method: req.method, headers, signal: gone.signal, ...(req.method === "POST" ? { body: Buffer.concat(parts) } : {}) }));
   res.writeHead(r.status, { ...Object.fromEntries(r.headers), "content-type": "application/json", "cache-control": "no-store" });
   if (!r.body) return void res.end();
-  await pipeline(Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]), res);
+  await pipeline(Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]), meter(from, who), res);
 }
 
 async function file(files: Map<string, File>, path: string, req: IncomingMessage, res: ServerResponse) {
@@ -172,14 +166,13 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   const length = end - start + 1;
   if (asked && length < 1) return void res.writeHead(416, { "content-range": `bytes */${size}` }).end();
   const who = whois(req);
-  const from = shareOf(path, f);
-  if (from && !from.each.room(who, length)) return say(res, 429, `Your network has downloaded ${from.what} too often today. Try again tomorrow.`, { "retry-after": from.each.wait });
-  if (from && !from.all.room("all", length)) return say(res, 503, `Many people have downloaded ${from.what} today. Try again tomorrow.`, { "retry-after": from.all.wait });
+  const from = shareOf(path, f.type);
+  const no = from && usedUp(from, who, length);
+  if (no) return say(res, no.status, no.error, { "retry-after": no.wait });
   res.writeHead(asked ? 206 : 200, { ...head, "content-length": length, ...(film && { "accept-ranges": "bytes" }), ...(asked && { "content-range": `bytes ${start}-${end}/${size}` }), ...(packed && { "content-encoding": "gzip" }) });
   if (req.method === "HEAD" || !length) return void res.end();
-  // Counts what is really sent, so asking and hanging up costs others nothing. Closes the file too when the visitor leaves halfway.
-  const meter = new Transform({ transform: (part: Buffer, _, next) => next(!from || take([from], who, part.length) ? null : new Error("limit"), part) });
-  await pipeline(createReadStream(at, { start, end }), meter, res);
+  // Closes the file too when the visitor leaves halfway.
+  await pipeline(createReadStream(at, { start, end }), meter(from, who), res);
 }
 
 export async function app(root: string) {
@@ -209,5 +202,6 @@ export async function app(root: string) {
 if (process.argv[1] === import.meta.filename) {
   const { server, compressed } = await app(join(import.meta.dirname, "../dist"));
   compressed.catch((e: Error) => console.error(`No compressed copies: ${e.name}`));
-  server.listen(Number(process.env.PORT ?? 3000), "0.0.0.0", () => console.log(`${NAME} is up`));
+  const port = Number(process.env.PORT ?? 3000);
+  server.listen(port, "0.0.0.0", () => console.log(`${NAME} is up on http://localhost:${port}`));
 }

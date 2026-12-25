@@ -5,13 +5,17 @@
  * the body, which our code writes to no log.
  */
 import { USDC, USDT } from "../src/core/config.ts";
+import { counted, overspent } from "./budget.ts";
 import { capped } from "./capped.ts";
-import { Limiter } from "./limit.ts";
+import { Limiter, type Limits, take, waitFor } from "./limit.ts";
 
 const MINUTE = 60_000;
-/** Each question is two searches of the node's index, which cost far more than a plain read. */
-const perVisitor = new Limiter(20, MINUTE);
-const everybody = new Limiter(200, MINUTE);
+/** Each question is two searches of the node's index, which cost far more than a plain read. The first share is there for whoever comes, whatever the others do. */
+const often: Limits[] = [
+  { each: new Limiter(5, MINUTE), all: new Limiter(100, MINUTE) },
+  { each: new Limiter(15, MINUTE), all: new Limiter(100, MINUTE) },
+];
+const UNITS = 2 * 120;
 /** The most the node hands out at once. A personal wallet has fewer; for a busy one the answer says that it is not complete. */
 const PAGE = "0x3e8";
 const MAX_ANSWER = 4_000_000;
@@ -57,17 +61,21 @@ export async function POST(req: Request): Promise<Response> {
   const of = asked?.of;
   if (typeof of !== "string" || !ADDRESS.test(of)) return fail(400, "Send one address.");
   const who = req.headers.get("x-client-ip") || "unknown";
-  for (const [limit, key] of [[perVisitor, who], [everybody, "all"]] as const) if (!limit.take(key)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(limit.wait) });
+  if (!take(often, who)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(waitFor(often, who)) });
   const node = process.env.BSC_RPC_URL;
   if (!node) return fail(501, NO_KEY);
+  const spent = overspent(who, UNITS);
+  if (spent) return fail(429, spent);
 
   // BNB sent for fees ties two wallets together as well as USDT does, so it asks for both, also when a contract passed them on.
   const search = { fromBlock: "0x0", toBlock: "latest", category: ["external", "internal", "erc20"], excludeZeroValue: true, maxCount: PAGE, order: "desc", withMetadata: true };
   const calls = [{ toAddress: of }, { fromAddress: of }].map((side, id) => ({ jsonrpc: "2.0", id, method: "alchemy_getAssetTransfers", params: [{ ...search, ...side }] }));
+  const signal = AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]);
   try {
-    const res = await fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal: AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]), redirect: "error" });
+    const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal, redirect: "error" });
+    const res = await counted(coming, who, UNITS, req.signal);
     if (!res.ok) throw new Error("refused");
-    const text = await capped(res, MAX_ANSWER);
+    const text = await capped(res, MAX_ANSWER, signal);
     const answers = JSON.parse(text) as { id?: unknown; result?: { transfers?: Row[]; pageKey?: unknown } }[];
     if (!Array.isArray(answers) || answers.length !== calls.length) throw new Error("not both answers");
     const others = new Set<string>();

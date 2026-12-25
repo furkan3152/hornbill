@@ -7,13 +7,19 @@ import { type Hex, type Log, parseEventLogs } from "viem";
 import { poolAbi } from "../src/core/abi.ts";
 import { POOL, PP_USDT } from "../src/core/config.ts";
 import { payee } from "../src/core/payout.ts";
+import { counted, overspent } from "./budget.ts";
 import { capped } from "./capped.ts";
-import { Limiter } from "./limit.ts";
+import { Limiter, type Limits, take } from "./limit.ts";
 
 const MINUTE = 60_000;
 const perVisitor = new Limiter(30, MINUTE);
-/** Each payment is looked up once and then known, so more than this is somebody sending numbers of their own. */
-const lookups = new Limiter(2000, MINUTE);
+/** Each payment is looked up once and then known, so more than this is somebody sending numbers of their own. The first share is there for whoever comes, whatever the others do. */
+const lookups: Limits[] = [
+  { each: new Limiter(200, MINUTE), all: new Limiter(1200, MINUTE) },
+  { each: new Limiter(300, MINUTE), all: new Limiter(800, MINUTE) },
+];
+/** What the node takes for one of them. */
+const UNITS = 20;
 const MOST = 2000;
 const BATCH = 50;
 /** One receipt has about 10,000 characters. */
@@ -38,11 +44,13 @@ function read(receipt: { status?: unknown; logs?: unknown } | null | undefined):
   return [to, String(usdt)];
 }
 
-async function lookUp(node: string, hashes: Hex[], left: AbortSignal) {
+async function lookUp(who: string, hashes: Hex[], left: AbortSignal) {
   const calls = hashes.map((hash, id) => ({ jsonrpc: "2.0", id, method: "eth_getTransactionReceipt", params: [hash] }));
-  const res = await fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal: AbortSignal.any([left, AbortSignal.timeout(TIMEOUT_MS)]), redirect: "error" });
+  const signal = AbortSignal.any([left, AbortSignal.timeout(TIMEOUT_MS)]);
+  const coming = fetch(process.env.BSC_RPC_URL || PUBLIC_RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal, redirect: "error" });
+  const res = await counted(coming, who, hashes.length * UNITS, left);
   if (!res.ok) return;
-  for (const a of JSON.parse(await capped(res, MAX_ANSWER)) as { id: number; result?: object }[]) {
+  for (const a of JSON.parse(await capped(res, MAX_ANSWER, signal)) as { id: number; result?: object }[]) {
     const got = read(a.result);
     if (got && hashes[a.id]) known.set(hashes[a.id]!, got);
   }
@@ -53,14 +61,15 @@ const fail = (status: number, error: string, headers?: HeadersInit) => Response.
 export async function POST(req: Request): Promise<Response> {
   const { hashes } = ((await req.json().catch(() => null)) ?? {}) as { hashes?: unknown };
   if (!Array.isArray(hashes) || hashes.length === 0 || hashes.length > MOST || !hashes.every((h) => typeof h === "string" && HASH.test(h))) return fail(400, "Send a list of transactions.");
-  if (!perVisitor.take(req.headers.get("x-client-ip") || "unknown")) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(perVisitor.wait) });
+  const who = req.headers.get("x-client-ip") || "unknown";
+  if (!perVisitor.take(who)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(perVisitor.wait) });
   const fresh = [...new Set(hashes as Hex[])].filter((h) => !known.has(h));
   const parts: Hex[][] = [];
   for (let i = 0; i < fresh.length; i += BATCH) {
     const part = fresh.slice(i, i + BATCH);
-    if (lookups.take("all", part.length)) parts.push(part);
+    if (!overspent(who, part.length * UNITS) && take(lookups, who, part.length)) parts.push(part);
   }
-  // What the node does not answer stays unknown. Its own words can name its address, which holds the key.
-  await Promise.all(parts.map((p) => lookUp(process.env.BSC_RPC_URL || PUBLIC_RPC, p, req.signal).catch(() => {})));
+  // What nobody looks up now, or the node does not answer, stays unknown, and what is known is told all the same. The node's own words can name its address, which holds the key.
+  await Promise.all(parts.map((p) => lookUp(who, p, req.signal).catch(() => {})));
   return Response.json({ got: (hashes as Hex[]).map((h) => known.get(h) ?? null) });
 }

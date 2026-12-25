@@ -1,7 +1,7 @@
 /** Counts what each visitor uses, and says who one visitor is. */
 import { isIP } from "node:net";
 
-/** At most `max` per key in each window. It remembers a fixed number of keys, so strangers cannot fill the memory. */
+/** At most `max` per key in each window, or at one time when the window never ends. It remembers a fixed number of keys, so strangers cannot fill the memory. */
 export class Limiter {
   private start = 0;
   private used = new Map<string, number>();
@@ -44,6 +44,8 @@ export interface Limits {
 export const take = (from: Limits[], who: string, n = 1) => from.some(({ each, all }) => all.room("all", n) && each.take(who, n) && all.take("all", n));
 /** Seconds until one of them has enough. */
 export const waitFor = (from: Limits[], who: string, n = 1) => Math.min(...from.map(({ each, all }) => Math.max(each.room(who, n) ? 0 : each.wait, all.room("all", n) ? 0 : all.wait)));
+/** Whether this visitor alone has used up too much, and not all together. */
+export const own = (from: Limits[], who: string, n = 1) => !from.some(({ each }) => each.room(who, n));
 
 /** One IPv6 line usually has a whole /56, so that counts as one visitor. */
 export function visitor(ip: string): string {

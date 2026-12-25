@@ -94,7 +94,7 @@ async function fetched({ url, body, ms = TIMEOUT_MS, read = (text) => text, list
       const res = await fetch(url, { redirect: "error", signal, ...(body !== undefined && { method: "POST", headers: { "content-type": "application/json" }, body }) });
       // It may have taken the payment before the line broke, and only had enough of us by now.
       if (tries > 1 && res.status === 429) throw new Error("refused after a broken line");
-      const text = read(await capped(res, MAX_ANSWER));
+      const text = read(await capped(res, MAX_ANSWER, signal));
       const plain = Buffer.from(text);
       return { status: res.status, body: plain, ...(plain.length >= 1000 && { packed: await promisify(gzip)(plain) }), ...(list && res.status === 200 && tagged(text)) };
     } catch (e) {
