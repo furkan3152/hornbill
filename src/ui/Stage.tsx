@@ -19,11 +19,12 @@ export function Stage({ scene, next, onEnded, children }: { scene: Shown; /** Wi
   const heard = useRef(onEnded);
   heard.current = onEnded;
   const [held, setHeld] = useState(false);
+  /** Something moves that could be held. */
   const [moves, setMoves] = useState(false);
   useEffect(() => {
     // Without a film the page is as useful as with it.
     try {
-      film.current = new Film(host.current!, CLIPS, (name) => heard.current(name as SceneName));
+      film.current = new Film(host.current!, CLIPS, (name) => heard.current(name as SceneName), setMoves);
     } catch (e) {
       console.error(e);
     }
@@ -33,7 +34,6 @@ export function Stage({ scene, next, onEnded, children }: { scene: Shown; /** Wi
       f?.aside(side);
     };
     size();
-    setMoves(!!f && !f.still);
     addEventListener("resize", size);
     const free = f && heed((back) => f.back(back));
     return () => {

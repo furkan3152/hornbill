@@ -4,10 +4,10 @@ import { CLIPS } from "../src/film/clips.ts";
 import { type Clip, Film } from "../src/film/player.ts";
 import { heed, waits } from "../src/film/turn.ts";
 
-/** What was last drawn on the canvas, and how much of it was the new clip. */
-let drawn = { src: "", grown: 0 };
+/** What was last drawn on the canvas, how much of it was the new clip, and for which window. */
+let drawn = { src: "", grown: 0, cols: 0 };
 vi.mock("../src/film/ink.ts", () => ({
-  inkOn: async () => ({ gone: false, keep: () => {}, end: () => {}, draw: (v: Video, _: unknown, grown: number) => void (drawn = { src: v.src, grown }) }),
+  inkOn: async () => ({ gone: false, keep: () => {}, end: () => {}, draw: (v: Video, f: { cols: number }, grown = 1) => void (drawn = { src: v.src, grown, cols: f.cols }) }),
 }));
 
 class Thing {
@@ -35,6 +35,8 @@ class Thing {
 }
 class Video extends Thing {
   paused = true;
+  /** Its first picture is here. */
+  readyState = 2;
   ended = false;
   loop = false;
   currentTime = 0;
@@ -42,7 +44,7 @@ class Video extends Thing {
   private next: ((now: number, m: { mediaTime: number }) => void) | null = null;
   canPlayType = () => "probably";
   addEventListener = (what: string, f: () => void) => void this.hears.set(what, f);
-  requestVideoFrameCallback = (f: typeof this.next) => void (this.next = f);
+  requestVideoFrameCallback? = (f: typeof this.next) => void (this.next = f);
   play = async () => {
     if (this.ended) this.currentTime = 0;
     this.paused = this.ended = false;
@@ -77,6 +79,9 @@ let asked: string[];
 /** What the server answers for a clip instead of the clip. */
 let fails: Record<string, number | "the line breaks" | "nothing">;
 let calm: boolean;
+/** The device asks for less motion from now on, or no longer does. */
+let turned: (e: { matches: boolean }) => void;
+let moves: boolean[];
 let resized: () => void;
 let doc: { hidden: boolean };
 const listeners = new Map<string, () => void>();
@@ -89,7 +94,7 @@ const seen = () => {
   if (!canvas.hidden) return drawn.src;
   return (videos().at(-1) ?? img).src;
 };
-const open = () => (film = new Film(host as never, clips, (name) => over.push(name)));
+const open = () => (film = new Film(host as never, clips, (name) => over.push(name), (yes) => moves.push(yes)));
 /** Asks for a clip, and lets its first picture come. */
 async function show(...args: Parameters<Film["show"]>) {
   film.show(...args);
@@ -99,14 +104,14 @@ async function show(...args: Parameters<Film["show"]>) {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [over, asked, fails, calm, drawn] = [[], [], {}, false, { src: "", grown: 0 }];
+  [over, asked, fails, calm, drawn, moves] = [[], [], {}, false, { src: "", grown: 0, cols: 0 }, []];
   host = Object.assign(new Thing(), { clientWidth: 1440, clientHeight: 790 });
   doc = { hidden: false };
   listeners.clear();
   const listen = (what: string, f: () => void) => void listeners.set(what, f);
   vi.stubGlobal("document", Object.assign(doc, { createElement: (kind: string) => (kind === "video" ? new Video() : new Thing()), addEventListener: listen }));
   vi.stubGlobal("Image", Thing);
-  vi.stubGlobal("matchMedia", () => ({ matches: calm }));
+  vi.stubGlobal("matchMedia", () => ({ matches: calm, addEventListener: (_: string, f: typeof turned) => void (turned = f) }));
   vi.stubGlobal("devicePixelRatio", 1);
   vi.stubGlobal("addEventListener", listen);
   vi.stubGlobal("ResizeObserver", class { constructor(f: () => void) { resized = f; } observe() {} disconnect() {} });
@@ -131,6 +136,22 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it("has a mirrored copy of the still picture beside it, for a window that is a little wider, and the clip lies on the picture", async () => {
+  // This browser cannot draw the inks, so the clip shows as it is.
+  Object.assign(host, { clientWidth: 1500, clientHeight: 800 });
+  film.end();
+  open();
+  film.show("usual", true);
+  resized();
+  await settle();
+  const [img, edge] = host.kids[0]!.kids as (Thing & { style: Record<string, string> })[];
+  expect([edge!.className, edge!.src]).toEqual(["edge", img!.src]);
+  expect(edge!.style.left).toBe(img!.style.width);
+  expect(edge!.style.width).toBe(img!.style.width);
+  expect((videos().at(-1) as unknown as typeof img)!.style.width).toBe(img!.style.width);
+  expect(parseFloat((host.kids[0] as typeof img)!.style.width!)).toBeGreaterThan(parseFloat(img!.style.width!));
 });
 
 describe("a clip that does not come", () => {
@@ -328,7 +349,7 @@ describe("a clip that comes", () => {
     await show("usual", true);
     film.hold(true);
     await show("covered", true);
-    expect(drawn).toEqual({ src: "covered.mp4", grown: 1 });
+    expect(drawn).toMatchObject({ src: "covered.mp4", grown: 1 });
     expect(videos().every((v) => v.paused)).toBe(true);
   });
 });
@@ -414,4 +435,62 @@ it("changes nothing by itself for whoever wants nothing to move", async () => {
 
 it("shows no name tags when days were to go by, because that part of the clip never plays then", () => {
   for (const form of ["wide", "phone"] as const) expect(CLIPS.days[form]).toEqual({ ...CLIPS.later[form], still: CLIPS.later[form].first });
+});
+
+it("draws the picture anew when the window changes while the film is held, or it would be stretched", async () => {
+  await show("usual", true);
+  film.hold(true);
+  const before = drawn.cols;
+  host.clientWidth = 1000;
+  drawn.src = "";
+  resized();
+  expect(drawn.src).toContain("usual");
+  expect(drawn.cols).toBeLessThan(before);
+});
+
+it("stands still as soon as the device asks for less motion, and stays so", async () => {
+  await show("usual", true);
+  calm = true;
+  turned({ matches: true });
+  await settle();
+  expect(seen()).toBe("usual, still");
+  await show("covered", false);
+  expect(seen()).toBe("covered, still");
+  expect(film.still).toBe(true);
+  await wait(60);
+  expect(over).toEqual([]);
+});
+
+it("says when something moves and when nothing can, so that no button offers to stop a still picture", async () => {
+  fails = { usual: 404 };
+  await show("usual", false);
+  expect(moves).not.toContain(true);
+  await wait(31);
+  await show("covered", true);
+  expect(moves.at(-1)).toBe(true);
+  calm = true;
+  turned({ matches: true });
+  expect(moves.at(-1)).toBe(false);
+});
+
+it("waits for the first picture of a clip in a browser that does not say when it is there", async () => {
+  const frames: ((now: number) => void)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (f: (now: number) => void) => frames.push(f));
+  const next = () => frames.splice(0).forEach((f) => f(performance.now()));
+  Object.assign(doc, {
+    createElement: () => {
+      const v = Object.assign(new Video(), { readyState: 0 });
+      delete v.requestVideoFrameCallback;
+      return v;
+    },
+  });
+  film.hold(true);
+  film.show("usual", true);
+  await settle();
+  next();
+  next();
+  expect(drawn.src).toBe("");
+  videos()[0]!.readyState = 2;
+  next();
+  expect(drawn.src).toBe("usual.mp4");
 });

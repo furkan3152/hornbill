@@ -3,16 +3,20 @@ import { type FormEvent, useMemo, useState } from "react";
 import { encode } from "uqr";
 import type { Address } from "viem";
 import { LEAST_IN, MOST_IN, PLAY, playSmall } from "../core/config.ts";
-import type { Job } from "../core/keeper.ts";
+import type { Job, View } from "../core/keeper.ts";
 import type { Pocket } from "../core/pocket.ts";
 import type { Question } from "../core/words.ts";
 import { NAME } from "../name.ts";
 import type { Place } from "./Journey.tsx";
 import { CENT, Copy, Panel, Path, Pays, SAYS, Whole, amount, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
 
+/** Two words that have changed places can open another wallet, one time in eighteen without any other sign. */
+const Empty = () => <p className="notice">Nothing here or in the pool. Expected money? Compare your 12 words with your paper.</p>;
+const isEmpty = (v: View) => v.payments?.length === 0 && !!v.pool && !inside(v).length && !!v.loose && v.loose.usdt + v.loose.bnb + v.loose.shares === 0n;
+
 const Trouble = ({ v }: Pick<Place, "v">) => v.trouble && <p className="error" role="alert">{v.trouble}</p>;
 
-export function Words({ keeper, v, play, fresh: words, gone, onClose }: Place & { /** There was a wallet, and this browser no longer has it. */ gone?: boolean; onClose: () => void }) {
+export function Words({ keeper, v, play, fresh: words, gone, onTyped, onClose }: Place & { /** There was a wallet, and this browser no longer has it. */ gone?: boolean; onTyped: (yes: boolean) => void; onClose: () => void }) {
   const [way, setMode] = useState<"new" | "quiz" | "old">("new");
   /** New words would take the place of those that hold the money, also when this comes out while they are on the screen. */
   const lost = v.damaged || !!gone;
@@ -22,7 +26,7 @@ export function Words({ keeper, v, play, fresh: words, gone, onClose }: Place & 
   const [typed, setTyped] = useState("");
   /** Making the wallet out of the words takes a phone a moment. */
   const [busy, setBusy] = useState(false);
-  const keep = async (words: string) => (setBusy(true), await keeper.keep(words), setBusy(false));
+  const keep = async (words: string) => (onTyped(mode === "old"), setBusy(true), await keeper.keep(words), setBusy(false));
   const q = asked[0];
   if (mode === "old")
     return (
@@ -77,7 +81,7 @@ export function Words({ keeper, v, play, fresh: words, gone, onClose }: Place & 
   );
 }
 
-export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose }: Place & { onTied: (yes: boolean) => void; onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
+export function Small({ keeper, v, play, typed, onTied, onDone, onOut, onWords, onClose }: Place & { /** Its words were typed in. */ typed?: boolean; onTied: (yes: boolean) => void; onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
   const [at, setAt] = useState("");
   const [big, setBig] = useState("");
   const [found, setFound] = useState<Pocket | null>(null);
@@ -85,7 +89,8 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
   const reset = () => (setFound(null), onTied(false));
   const check = (at: string, big = "") =>
     void run("Looking at its payments", async () => {
-      reset();
+      // One that is wrong is put right where it stands, so its field stays too.
+      setFound((f) => (f?.link === "apart" ? f : null));
       if (play) await new Promise((r) => setTimeout(r, 700));
       const p = await keeper.check(at, big);
       if (p.link === "new" || (p.link === "apart" && big.trim())) return void ((await keeper.use(at, big)) && onDone());
@@ -108,7 +113,7 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
     );
   return (
     <Panel title={v.small.length ? "A new small wallet" : "Where should the refills go?"} step="small" onClose={close}>
-      {!v.small.length && <Path at={1} />}
+      {typed && !found && !v.small.length && isEmpty(v) ? <Empty /> : !v.small.length && <Path at={1} />}
       <p>{v.small.length ? "Spend what is left on the old one, and never pay from one to the other." : "Into the small wallet you pay with. Everybody you pay can look it up, so it must have no tie to your savings."} {!play ? "Make a new one in your wallet app, then paste its address." : v.small.length ? "In real life you make the new one in your wallet app now." : "Which one do you take?"}</p>
       {play && status}
       {play ? (
@@ -119,13 +124,13 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
       ) : (
         <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); check(at, big); }}>
           <label>Address of the small wallet
-            <input value={at} onChange={(e) => { setAt(e.target.value); reset(); }} placeholder="0x…" spellCheck={false} autoComplete="off" />
+            <input value={at} onChange={(e) => { setAt(e.target.value); setBig(""); reset(); }} placeholder="0x…" spellCheck={false} autoComplete="off" />
           </label>
           {last && !at && <p className="hint">Your last payment went to {short(last)}. <button type="button" className="link" onClick={() => setAt(last)}>Take that one again</button></p>}
           {found?.link === "apart" && (
-            <label>It has had payments before. To see whether one was with your savings wallet, paste that address too
+            <label>It has had payments before. Was one with your savings wallet? Paste its address too
               <input value={big} onChange={(e) => setBig(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
-              <small>This address stays on your device. A new small wallet is still the safer choice.</small>
+              <small>It stays on your device. A new small wallet is still safer.</small>
             </label>
           )}
           {found?.link === "unknown" && <p className="error" role="alert">Its history could not be read in full, so {NAME} cannot tell whether it is tied to your other wallets. Try again in a minute.</p>}
@@ -177,7 +182,7 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
                 </div>
                 <Code address={v.address!} />
               </div>
-              <p className="hint">It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest.</p>
+              <p className="hint">{more ? "Take the address from here every time, never from your payment history." : "It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest."}</p>
             </>
           )}
           <ul className="arrive">

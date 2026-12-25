@@ -5,9 +5,10 @@ import type { Address, Hex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAY } from "../src/core/config.ts";
 import { EMPTY, type View } from "../src/core/keeper.ts";
+import { Home } from "../src/ui/Home.tsx";
 import { Out } from "../src/ui/Out.tsx";
-import { isTest, keys } from "../src/ui/bits.tsx";
-import { Fill, Words } from "../src/ui/steps.tsx";
+import { isTest, keys, whole } from "../src/ui/bits.tsx";
+import { Fill, Small, Words } from "../src/ui/steps.tsx";
 
 const e = (n: number) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
 const SMALL: Address = "0x2222222222222222222222222222222222222222";
@@ -73,7 +74,41 @@ describe("paying in", () => {
   });
 });
 
+describe("after 12 words that somebody typed", () => {
+  const nothingIn = { small: [], loose: { usdt: 0n, bnb: 0n, shares: 0n }, pool: { ready: [], waiting: [], refused: [] } };
+  const said = "Compare your 12 words with your paper.";
+  it("an empty wallet is named, for two words that changed places can open another one", () => {
+    // This is the first page after them, because a browser that gets other words forgets the small wallet.
+    expect(show(Small, { v: view(nothingIn), typed: true }).text).toContain(said);
+    expect(show(Small, { v: view(nothingIn) }).text).not.toContain(said);
+  });
+  it("and one that something is in, or was, is not", () => {
+    for (const p of [{ loose: { usdt: e(5), bnb: 0n, shares: 0n } }, { loose: { usdt: 0n, bnb: e(0.001), shares: 0n } }, { pool: view().pool }, { payments: [paid(SMALL)] }, { payments: null }, { pool: null }]) expect(show(Small, { v: view({ ...nothingIn, ...p }), typed: true }).text).not.toContain(said);
+  });
+});
+
+it("names no sum in the pool when nobody could count it", () => {
+  const pool = { ready: [], waiting: [], refused: [] };
+  const home = (p: Partial<View>) => show(Home as FunctionComponent<any>, { v: view(p), size: 20 } as never).text;
+  expect(home({ pool, payments: null, unread: true })).toContain("In the pool not known");
+  expect(home({ pool, payments: [paid(SMALL)] })).toContain("In the pool 0.00 USDT");
+  // What the list does show is there.
+  expect(home({ payments: null, unread: true })).toContain("In the pool 500.00 USDT");
+});
+
 describe("taking money out", () => {
+  it("stays open in public when the pool looks empty and nobody could check that", () => {
+    const empty = { pool: { ready: [], waiting: [], refused: [] }, loose: { usdt: 0n, bnb: e(0.001), shares: 0n } };
+    const { text } = show(Out, { v: view({ ...empty, payments: null, unread: true }) });
+    expect(text).toContain("Take it out in public");
+    expect(text).toContain("the pool’s whole past is read from BNB Chain");
+    expect(show(Out, { v: view({ ...empty, payments: null, unread: true }), first: "words" }).text).toContain("What is still in the pool could not be read.");
+    expect(show(Out, { v: view({ ...empty, payments: [paid(SMALL)] }), first: "public" }).text).toContain("Nothing of yours is in the pool.");
+  });
+  it("never reads another sum out of the field than the one that was typed", () => {
+    expect([whole("12"), whole(" 70 ")]).toEqual([12, 70]);
+    for (const typed of ["12.5", "12,5", "1e2", "", "-3", "0x10", "1 0"]) expect(whole(typed), typed).toBeNaN();
+  });
   const sum = (v: View) => /value="(\d+)" ?[^>]*inputMode|inputMode="numeric" value="(\d+)"/i.exec(show(Out, { v, first: "private" }).html)?.slice(1).find(Boolean);
   it("in private says what is easy to match, and never fills in nearly all", () => {
     expect(show(Out, { v: view(), first: "private" }).text).toContain("is easy to match to you.");
@@ -93,6 +128,17 @@ describe("taking money out", () => {
     // A payment home is one too. Which of the two an unknown address is, nobody here can say.
     for (const l of [[paid(HOME, 498)], [paid(SMALL), paid(HOME, 70)], [paid(null)]]) expect(notice(l)).toContain("the one that paid your small wallet, or the address that got your money in private. That");
     expect(notice(null)).toContain("if it has paid your small wallet, that it was the one that paid it. That");
+  });
+  it("in public ties together what the deposits have paid, because each names its last payment", () => {
+    const rest = { ...note(30), time: 20 };
+    const other: Address = "0x3333333333333333333333333333333333333333";
+    const says = (ready: NonNullable<View["pool"]>["ready"], payments: View["payments"]) => /What it shows: .*? I have read/.exec(show(Out, { v: view({ small: [SMALL, other].map((at) => ({ at, since: 1 })), pool: { ready, waiting: [], refused: [] }, payments }), first: "public" }).text)![0];
+    const TIED = "Each deposit names the last wallet it paid, so these get tied to each other. That can never be taken back.";
+    expect(says([rest, rest, note(50)], [paid(SMALL), paid(other)])).toContain(`the one that paid your small wallets. ${TIED}`);
+    expect(says([rest, rest], [paid(SMALL), paid(HOME, 30)])).toContain(`the one that paid your small wallets, or the addresses that got your money in private. ${TIED}`);
+    expect(says([rest, rest], null)).toContain(TIED);
+    // One deposit has paid, or all of them the same wallet.
+    for (const [ready, l] of [[[rest, note(50)], [paid(SMALL), paid(other)]], [[rest, rest], [paid(SMALL), paid(SMALL)]]] as const) expect(says([...ready], [...l])).not.toContain("tied");
   });
 });
 

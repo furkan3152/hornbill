@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { PLAY, mostHome } from "../core/config.ts";
 import type { Place } from "./Journey.tsx";
-import { CENT, Choices, SAYS, Sheet, Tabs, amount, cents, inside, outside, same } from "./bits.tsx";
+import { CENT, Choices, SAYS, Sheet, Tabs, amount, cents, inside, outside, same, whole } from "./bits.tsx";
 import { firstSize, underWay } from "./now.ts";
 
 const ONE = 10n ** 18n;
@@ -12,7 +12,7 @@ export type Exit = "private" | "public" | "back" | "words";
 export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place & { /** Where it opens. */ first?: Exit; /** What went back, in a sentence. */ onBack: (said: string) => void; onClose: () => void; onForgot: () => void }) {
   const { ready, waiting, refused } = v.pool ?? NONE;
   /** Nobody could say what is in the pool. The way out in public finds it all the same. */
-  const unread = !v.pool;
+  const unread = !v.pool || (v.unread && inside(v).length === 0);
   const none = !unread && inside(v).length === 0;
   const loose = v.loose!;
   const open = underWay(v);
@@ -44,6 +44,8 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
   const paid = (v.payments ?? []).length > 0;
   /** What a payment has left of a deposit names that payment. */
   const names = refusedOnly ? refused.some((n) => n.time !== n.since) : !v.payments || paid;
+  /** Several of them name several payments, and so tie together whoever got those. */
+  const ties = (refusedOnly ? refused : inside(v)).filter((n) => n.time !== n.since).length > 1 && new Set(v.payments?.map((p) => p.to?.toLowerCase())).size !== 1;
   const elsewhere = v.payments?.some((p) => !p.to || !v.small.some((w) => same(w.at, p.to!)));
   /** This browser may not know all small wallets: another device can have filled one. */
   const unsure = !play && (!v.payments || v.payments.some((p) => p.to && same(p.to, to.trim())));
@@ -64,7 +66,7 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
       {!v.job && v.by === "command" && <p className="error">{v.trouble}</p>}
     </div>
   );
-  const n = Number(sum);
+  const n = whole(sum);
   const screens: Record<Exit, ReactNode> = {
     private: most < 1 && !busy ? <p>{unread ? "What you have in the pool could not be read, so it cannot pay anything right now." : waiting.length ? "0xbow is still checking your money. After that it can come out in private." : "There is not enough in the pool for a payment in private."}</p> : (
       <form className="stack" onSubmit={go(() => keeper.home(play ? PLAY.home : to, n, sure, v.open), onClose)}>
@@ -72,18 +74,18 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
         {open && !busy && <p className="notice">Your last payment has not shown up. This one takes its place, so only one of the two goes through.</p>}
         {address("To which address")}
         <label>How much, in whole USDT
-          <input value={sum} inputMode="numeric" onChange={(e) => setSum(e.target.value.replace(/\D/g, ""))} disabled={busy} />
+          <input value={sum} inputMode="numeric" onChange={(e) => setSum(e.target.value)} disabled={busy} />
           <small>{`At most ${most} at once: 1 to 2 USDT of each deposit can only come out in public. Nearly all you put in, or any sum soon after, is easy to match to you.`}</small>
         </label>
         {state}
-        <div className="row"><button className="go" disabled={busy || missing || (unsure && !sure) || !(n >= 1 && n <= most)}>{`Take out ${sum || 0} USDT`}</button></div>
+        <div className="row"><button className="go" disabled={busy || missing || (unsure && !sure) || !(n >= 1 && n <= most)}>{n > 0 ? `Take out ${n} USDT` : "Take out"}</button></div>
       </form>
     ),
     public: none && !busy ? <p>Nothing of yours is in the pool.</p> : (
       <form className="stack" onSubmit={go(() => keeper.exit(refusedOnly ? "refused" : "all"), () => setWay("back"))}>
         {both && <Choices legend="What to take out" name="what" options={[{ value: 0, label: "The refused deposit" }, { value: 1, label: "Everything" }]} value={all ? 1 : 0} onChange={(x) => (setAll(!!x), setRead(false))} disabled={busy} />}
         <p>{refusedOnly ? "0xbow refused this deposit. This brings it back into your refill wallet." : `This works even when 0xbow does not answer${unread ? ". Then the pool’s whole past is read from BNB Chain, which can take a few minutes" : ""}. It brings everything back into your refill wallet.`}</p>
-        <p className="notice"><b>What it shows:</b> that your refill wallet put this money in and took it out again{!names ? "." : `, and also${paid ? "" : ", if it has paid your small wallet,"} that it was the one that paid ${!paid ? "it" : `your small wallet${elsewhere ? ", or the address that got your money in private" : ""}`}. That can never be taken back.`}</p>
+        <p className="notice"><b>What it shows:</b> that your refill wallet put this money in and took it out again{!names ? "." : `, and also${paid ? "" : ", if it has paid your small wallet,"} that it was the one that paid ${!paid ? "it" : `your small wallet${ties ? "s" : ""}${elsewhere ? `, or the address${ties ? "es" : ""} that got your money in private` : ""}`}.${ties ? " Each deposit names the last wallet it paid, so these get tied to each other." : ""} That can never be taken back.`}</p>
         <label className="agree"><input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} disabled={busy} /><span>I have read what this shows.</span></label>
         {state}
         <div className="row"><button className="go" disabled={busy || !read}>Take it out in public</button></div>

@@ -37,13 +37,16 @@ const DISSOLVE = 480;
 const LENGTH = 8;
 /** After so many milliseconds a computer that was too slow gets another chance, and so does a server that had no clip. One that takes longer to load is given up. */
 const REST = 30_000;
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+const LESS = "(prefers-reduced-motion: reduce)";
+const calm = () => matchMedia(LESS).matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
 export class Film {
   private way: Way = calm() ? "still" : "ink";
   private held = false;
   private box = document.createElement("div");
   private img = new Image();
+  /** The same picture in a mirror, for a window that is a little wider. */
+  private edge = new Image();
   private canvas = document.createElement("canvas");
   private ink: Promise<Ink | null>;
   private want: Wish | null = null;
@@ -70,17 +73,27 @@ export class Film {
   private host: HTMLElement;
   private clips: Record<string, Clip>;
   private ended: (name: string) => void;
+  private moving: (yes: boolean) => void;
+  /** The ink, once it is here. */
+  private pen: Ink | null = null;
 
-  /** ended hears when a clip that was to play once is over, or would have been if it had come. Where nothing is to move it hears nothing. */
-  constructor(host: HTMLElement, clips: Record<string, Clip>, ended: (name: string) => void) {
-    [this.host, this.clips, this.ended] = [host, clips, ended];
+  /** ended hears when a clip that was to play once is over, or would have been if it had come. Where nothing is to move it hears nothing. moving hears whether there is anything that could be held. */
+  constructor(host: HTMLElement, clips: Record<string, Clip>, ended: (name: string) => void, moving: (yes: boolean) => void = () => {}) {
+    [this.host, this.clips, this.ended, this.moving] = [host, clips, ended, moving];
     this.box.className = "reel";
-    this.img.alt = "";
+    this.img.alt = this.edge.alt = "";
+    this.edge.className = "edge";
     this.canvas.hidden = true;
-    this.box.append(this.img, this.canvas);
+    this.box.append(this.img, this.edge, this.canvas);
     host.append(this.box);
     this.ink = this.way === "ink" ? inkOn(this.canvas).catch(() => null) : Promise.resolve(null);
     const { signal } = this.over;
+    // Somebody may ask for less motion while the film runs. Older browsers cannot tell.
+    matchMedia(LESS).addEventListener?.("change", ({ matches }) => {
+      if (!matches || this.way === "still") return;
+      this.turnTo("still");
+      if (this.want && this.place) this.stand();
+    }, { signal });
     const sizes = new ResizeObserver(() => this.lay());
     sizes.observe(host);
     signal.addEventListener("abort", () => sizes.disconnect());
@@ -109,7 +122,7 @@ export class Film {
       if (this.on) this.on.loop = loop;
       return this.wait();
     }
-    if (this.fell && performance.now() - this.fell > REST) {
+    if (this.fell && !calm() && performance.now() - this.fell > REST) {
       this.fell = 0;
       this.way = "half";
     }
@@ -196,7 +209,7 @@ export class Film {
     this.stands = false;
     this.wait();
     if (this.way === "still") return this.stand();
-    if (!before) this.img.src = this.cut(name).first;
+    if (!before) this.img.src = this.edge.src = this.cut(name).first;
     const video = document.createElement("video");
     Object.assign(video, { muted: true, playsInline: true, preload: "auto", disableRemotePlayback: true });
     let rounds = 0;
@@ -209,9 +222,11 @@ export class Film {
     try {
       const [url, ink] = await Promise.all([this.file(name), this.ink]);
       if (turn !== this.turn) return;
-      if (!ink) this.way = "plain";
+      this.pen = ink;
+      if (!ink && this.way !== "plain") this.turnTo("plain");
       video.loop = this.want!.loop;
       video.src = url;
+      video.style.width = this.img.style.width;
       this.box.insertBefore(video, this.canvas);
       video.addEventListener("ended", over);
       // The file is there and is no film.
@@ -221,6 +236,7 @@ export class Film {
       // A clip that gives way before it has grown to its full size never removes the one below it.
       for (const v of this.box.querySelectorAll("video")) if (v !== video && v !== before) v.remove();
       this.on = video;
+      this.moving(true);
       this.roll(video, before, ink, this.clips[name]!.until, over);
     } catch {
       // Without the clip the page is as useful as with it.
@@ -265,7 +281,8 @@ export class Film {
     };
     const ask = () => {
       if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback((now, m) => each(now, m.mediaTime));
-      else requestAnimationFrame((now) => each(now, Math.floor((video as HTMLVideoElement).currentTime * RATE) / RATE));
+      // This one does not wait for a picture. Without one the clip before would stay.
+      else requestAnimationFrame((now) => ((video as HTMLVideoElement).readyState >= 2 ? each(now, Math.floor((video as HTMLVideoElement).currentTime * RATE) / RATE) : this.on === video && ask()));
     };
     ask();
   }
@@ -273,7 +290,7 @@ export class Film {
   private turnTo(way: Way, patience?: number) {
     this.way = way;
     this.pace = new Pace(patience);
-    if (way === "plain") this.canvas.hidden = true;
+    if (way === "plain") [this.canvas.hidden, this.box.className] = [true, "reel plain"];
   }
 
   /** This computer is too slow. */
@@ -289,13 +306,14 @@ export class Film {
     this.on = null;
     const old = this.box.querySelectorAll("video");
     old.forEach((v) => v.pause());
-    this.img.src = this.cut(this.want!.name).still;
+    this.img.src = this.edge.src = this.cut(this.want!.name).still;
     const clear = () => {
       old.forEach((v) => v.remove());
       if (!this.on) this.canvas.hidden = true;
     };
     void this.img.decode().then(clear, clear);
     this.stands = !calm();
+    this.moving(false);
     this.wait();
   }
 
@@ -325,9 +343,14 @@ export class Film {
     const u = f.k / dpr;
     const px = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, `${v * u}px`]));
     Object.assign(this.box.style, px({ width: Math.max(f.frame.w, f.x + f.cols), height: f.frame.h, left: -f.x, top: -f.y }));
-    Object.assign(this.img.style, px({ width: f.frame.w }));
+    for (const x of [this.img, this.edge, ...this.box.querySelectorAll("video")]) Object.assign(x.style, px({ width: f.frame.w }));
+    Object.assign(this.edge.style, px({ left: f.frame.w }));
     Object.assign(this.canvas.style, px({ width: f.cols, height: f.rows, left: f.x, top: f.y }));
-    if (old === f.frame) return;
+    if (old === f.frame) {
+      // A film that is held draws nothing by itself, and what it drew last would be stretched.
+      if (this.on?.paused && !this.canvas.hidden && this.pen && !this.pen.gone) this.pen.draw(this.on, f, 1);
+      return;
+    }
     // The other file of the same scene, or the first one of all.
     this.box.querySelectorAll("video").forEach((v) => (v.pause(), v.remove()));
     this.on = null;

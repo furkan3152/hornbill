@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LINKED, MOST_IN, REFILLS } from "../src/core/config.ts";
 import type { Count } from "../src/core/guess.ts";
 import { EMPTY, type View } from "../src/core/keeper.ts";
-import { type Act, type Moment, type Now, firstSize, gaveElsewhere, read, sayNow } from "../src/ui/now.ts";
+import { type Act, type Moment, type Now, firstSize, gaveElsewhere, read, sayNow, toFill } from "../src/ui/now.ts";
 
 const e = (n: number) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
 const T = 1_798_000_000;
@@ -72,12 +72,33 @@ describe("the same becomes the next step when nothing can be paid out", () => {
     }
   });
   it("does not advise to pay in again what 0xbow has just refused", () => {
-    const back = { ...pool({}), denied: e(50) };
+    const back = { ...pool({}), denied: [e(50)] };
     const n = say({ pool: back, loose: loose(50.3) });
-    expect(n).toMatchObject({ title: "0xbow refused this money", next: "back", also: expect.arrayContaining(["fill"]) });
-    expect(say({ pool: { ...pool({ ready: 300 }), denied: e(50) }, loose: loose(50.3) }).asides).toMatchObject([{ act: "back" }]);
+    expect(n).toMatchObject({ title: "0xbow may refuse this money", next: "back", also: expect.arrayContaining(["fill"]) });
+    // Money of the same size may be other money, so it is no more than a guess.
+    expect(n.text).toContain("If it is the same money");
+    const more = say({ pool: { ...pool({ ready: 300 }), denied: [e(50)] }, loose: loose(50.3) });
+    expect(more.asides).toMatchObject([{ act: "back" }]);
+    // So there is a way in for it as well, unless it could not go in anyway.
+    expect(more.also).toContain("fill");
+    expect(say({ pool: { ...pool({ ready: MOST_IN }), denied: [e(50)] }, loose: loose(50.3) }).also).not.toContain("fill");
+    expect(say({ sealed: false, pool: { ...pool({ ready: 300 }), denied: [e(50)] }, loose: loose(50.3) }).also).not.toContain("fill");
     // Other money, or more of it.
     for (const usdt of [20, 80]) expect(say({ pool: back, loose: loose(usdt) })).toMatchObject({ title: "Not in the pool yet", next: "fill" });
+    // Refused again, or others refused before it: the last one is still known, and the last few together.
+    for (const usdt of [50, 70, 80, 150]) expect(say({ pool: { ...pool({}), denied: [e(50), e(20), e(80)] }, loose: loose(usdt) }), String(usdt)).toMatchObject({ next: "back" });
+  });
+  it("opens the page for paying in by itself for somebody new, and not for money that 0xbow has refused", () => {
+    const none = { ready: [], waiting: [], refused: [] };
+    const starts = (p: Partial<View>) => toFill(view(p));
+    expect(starts({ pool: none })).toBe(true);
+    expect(starts({ pool: none, loose: loose(30) })).toBe(true);
+    // The first deposit, refused and taken out again.
+    expect(starts({ pool: { ...none, denied: [e(30)] }, loose: loose(30) })).toBe(false);
+    expect(say({ pool: { ...none, denied: [e(30)] }, loose: loose(30) }).next).toBe("back");
+    // Once that has gone home, somebody may begin anew.
+    expect(starts({ pool: { ...none, denied: [e(30)] } })).toBe(true);
+    for (const p of [{ pool: pool({ ready: 30 }) }, { pool: none, sealed: false }, { pool: none, payments: null }, { pool: none, payments: [paidOut(SMALL)] }, { pool: none, sent: { hash: HASH, count: 1, commitment: HASH, at: T - 60 } }] as Partial<View>[]) expect(starts(p)).toBe(false);
   });
   it("counts no deposit twice while it is on its way", () => {
     const sent = { hash: HASH, count: 1, commitment: HASH, at: T - 60 } as const;
@@ -141,6 +162,8 @@ it("lets days go by in the practice run as long as there is money to wait with",
 
 it("says when the counting cannot begin", () => {
   expect(say({ counts: null, payments: null, unread: true }).text).toContain("could not be read");
+  // Nobody can say then that nothing is left either.
+  expect(say({ pool: pool({}), counts: null, payments: null, unread: true })).toMatchObject({ title: "Your money could not be counted", next: "out" });
   expect(say({ counts: null, payments: null }).text).toBeUndefined();
 });
 
@@ -174,6 +197,15 @@ it("in every state there is a way to the money, and one to pay as long as there 
                         n++;
                       }
   expect(n).toBe(5 * 2 * 2 * 4 * 3 * 3 * 3 * 4 * 2 * 3 * 2);
+});
+
+it("names the fee that was really paid, and none when nobody can read it", () => {
+  const came = { came: { usdt: 20 } };
+  const paid = (fee: number, to = SMALL) => [paidOut(SMALL, 9), { ...paidOut(to, 0), shares: (e(20 + fee) * 1000n) / 1006n + 1n }] as View["payments"];
+  const text = (p: Partial<View>) => say({ rate: e(1.006), ...p }, came).text;
+  expect(text({ payments: paid(0.0479) })).toBe("Whoever looks one step back now finds the pool, not your savings. The fee was 0.05 USDT.");
+  expect(text({ payments: paid(0.499) })).toContain("The fee was 0.50 USDT.");
+  for (const payments of [null, paid(0.05, OLD), []]) expect(text({ payments })).toBe("Whoever looks one step back now finds the pool, not your savings.");
 });
 
 describe("the words fit the state", () => {
@@ -295,4 +327,12 @@ describe("a sum that another wallet of the same person got", () => {
     expect(REFILLS.filter((r) => gaveElsewhere(v, r))).toEqual([20]);
     expect(REFILLS.some((r) => gaveElsewhere(view({ payments: null }), r))).toBe(false);
   });
+});
+
+it("says why there is not enough for a refill: one payment never takes from two deposits", () => {
+  const two = { ready: [note(30), note(45)], waiting: [], refused: [] };
+  expect(say({ pool: two }, { size: 50 })).toMatchObject({ title: "Not enough for this one", text: expect.stringContaining("never takes from two") });
+  const text = say({ pool: pool({ ready: 45 }) }, { size: 50 }).text;
+  expect(text).toContain("Too little is left for 50 USDT.");
+  expect(text).not.toContain("two of them");
 });

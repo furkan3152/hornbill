@@ -11,6 +11,8 @@ export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const amount = (wei: bigint, digits = 2) => Number(formatEther(wei)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 /** What is safe to promise: rounded down to the cent. */
 export const cents = (wei: bigint) => amount((wei / 10n ** 16n) * 10n ** 16n);
+/** A whole number as it was typed, and none when it is anything else: half a sum would become ten times as much without its point. */
+export const whole = (typed: string) => (/^\s*\d+\s*$/.test(typed) ? Number(typed) : NaN);
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export const CENT = 10n ** 16n;
 export const inside = (v: View) => (v.pool ? [...v.pool.ready, ...v.pool.waiting, ...v.pool.refused] : []);

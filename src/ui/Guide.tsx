@@ -13,7 +13,7 @@ const leaves = (onBreak: () => void): Leaf[] => [
     points: [
       "An exchange hides your savings from whoever you pay, and it is fast. But it knows your name and every refill. If that is fine with you, use it.",
       `And the pool alone? It pays out even when anybody can tell that it was you. ${NAME} asks you to wait until they cannot tell at a glance.`,
-      "Paying people straight from the pool works too, in 0xbow’s own app. But most apps want a wallet to pay with, and this fills an ordinary one of yours, mostly a new one.",
+      "Paying straight from the pool works too, in 0xbow’s own app. But most apps want a wallet to pay with, and this fills yours.",
       "A refill costs about 0.05 USDT, and so does paying in. The first one often takes two to four weeks, even with 500 USDT in, and longer when few people come in. The next small wallet mostly gets ready while you pay from this one.",
     ],
   },

@@ -132,7 +132,7 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
         {refills && gaveElsewhere(v, size) && <p className="hint">Another address of yours got {size} USDT too. Equal sums can tie the two together.</p>}
         <dl className="places">
           <div><dt>{meanwhile ? "In the new small wallet" : "In your small wallet"}</dt><dd>{v.holds ? `${cents(v.holds.usdt)} USDT` : "…"}</dd></div>
-          <div><dt>In the pool</dt><dd>{`${cents(worth)} USDT`}</dd></div>
+          <div><dt>In the pool</dt><dd>{v.unread && worth === 0n ? "not known" : `${cents(worth)} USDT`}</dd></div>
         </dl>
         <nav className="ways" aria-label="Your wallet">
           {/* Each step is a button of its own, so that a press that began on one never ends on another when a new count comes in. */}

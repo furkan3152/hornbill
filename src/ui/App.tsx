@@ -54,8 +54,8 @@ export function App() {
   /** What played once is over. */
   const ended = () => (going ? setOwn(IDLE) : setTale("covered"));
 
-  /** Puts the keyboard on a button that is there again. */
-  const focus = (id: string) => setTimeout(() => document.getElementById(id)?.focus());
+  /** Puts the keyboard on a button that is there again, a moment later: the page may still have to draw it. */
+  const focus = (id: string) => setTimeout(() => document.getElementById(id)?.focus(), 60);
   const start = () =>
     void run("Opening", async () => {
       const [On, keeper] = await Promise.all([loadJourney(), openKeeper()]);

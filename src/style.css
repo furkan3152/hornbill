@@ -45,7 +45,9 @@ button:disabled { cursor: default; }
 .reel { position: absolute; overflow: hidden; }
 .reel > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .reel > * { image-rendering: pixelated; }
-.reel > img { -webkit-box-reflect: right; }
+.reel > .edge { transform: scaleX(-1); }
+/* Firefox shows the still picture there. */
+.reel.plain > video { -webkit-box-reflect: right; }
 .hold { position: absolute; left: calc(var(--p) * 5); bottom: calc(var(--p) * 5); width: 44px; height: 44px; opacity: 0.75; display: grid; place-items: center; }
 .hold::before { content: ""; width: calc(var(--p) * 7); height: calc(var(--p) * 8); background: linear-gradient(90deg, var(--cream) calc(var(--p) * 2), #0000 0 calc(var(--p) * 5), var(--cream) 0); }
 .hold.on::before { background: var(--cream); clip-path: polygon(0 0, 28% 0, 28% 13%, 57% 13%, 57% 25%, 86% 25%, 86% 38%, 100% 38%, 100% 62%, 86% 62%, 86% 75%, 57% 75%, 57% 88%, 28% 88%, 28% 100%, 0 100%); }

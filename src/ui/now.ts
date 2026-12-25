@@ -54,6 +54,9 @@ const stuck = (v: View) => !!v.pool?.refused.some((n) => same(n.commitment, unde
 /** The one that this page is about until it shows up, or is tried again as it was. */
 export const awaited = (v: View) => (passedOver(v) ? null : underWay(v));
 
+/** Nothing of theirs has been in yet, so the page is the one for paying in. Money that 0xbow has refused once is no reason to begin anew. */
+export const toFill = (v: View) => v.sealed !== false && !inside(v).length && !v.sent && v.payments?.length === 0 && !(v.pool?.denied && v.loose!.usdt >= BigInt(LEAST_IN) * ONE);
+
 /** Whether the pool has paid such a sum to another address than this one. Equal sums can tie the two together. */
 export const gaveElsewhere = (v: View, usdt: number, at: Address | null = current(v) ?? null) => (v.payments ?? []).some((p) => !(at && p.to && same(p.to, at)) && p.usdt > BigInt(usdt) * ONE - CENT && p.usdt < BigInt(usdt) * ONE + CENT);
 /** The sum that is chosen before anybody has chosen one: the usual one, or else one that no other address got. */
@@ -114,7 +117,7 @@ const usdtOf = (notes: readonly { shares: bigint }[], rate: bigint) => (notes.re
 export function sayNow(v: View, m: Moment): Now {
   const { size, now, came, skipping, play } = m;
   const { c, reach, high, smaller, day, paid, meanwhile, early, going, empty, spent, from, draw, named, days } = read(v, m);
-  const { waiting, refused } = v.pool!;
+  const { ready, waiting, refused } = v.pool!;
   const rate = v.rate ?? ONE;
   const loose = v.loose!.usdt;
   const say = (title: string, text?: string, next?: Act, also: Act[] = [], plain = false): Now => ({ title, text, next, plain, also: [...also, ...(paid || (came && !came.home) ? (["see"] as const) : []), "out" as const].filter((a) => a !== next), asides: [] });
@@ -122,7 +125,12 @@ export function sayNow(v: View, m: Moment): Now {
   if (skipping) return say("Days go by");
   if (going) return say("On its way", v.job ? `${SAYS[v.job.step]}…` : "");
   if (came?.home) return say(`${came.usdt} USDT are out`, "They have arrived at the address you gave.", "on");
-  if (came) return say(`${came.usdt} USDT arrived`, "Whoever looks one step back now finds the pool, not your savings. The fee was about 0.05 USDT.", "see", [play ? "pass" : "on"]);
+  if (came) {
+    const last = v.payments?.at(-1);
+    // What left the pool for it, less what arrived, to the nearest cent.
+    const fee = last?.to && same(last.to, v.small.at(-1)?.at ?? "") ? (last.shares * rate) / ONE - last.usdt + CENT / 2n : 0n;
+    return say(`${came.usdt} USDT arrived`, `Whoever looks one step back now finds the pool, not your savings.${fee >= CENT ? ` The fee was ${cents(fee)} USDT.` : ""}`, "see", [play ? "pass" : "on"]);
+  }
   if (v.trouble?.endsWith(LINKED)) return say("Tied to your other wallets", undefined, "small");
   // Until this deposit is out, nobody knows whether the payment can still go through, so no other can begin.
   if (stuck(v)) return { ...say("0xbow refused this deposit", "Your last payment came from it, and has not shown up. Take the money out in public first.", "refused"), tx: underWay(v)!.txHash };
@@ -132,6 +140,8 @@ export function sayNow(v: View, m: Moment): Now {
 
   /** Money that no refill can take: a line, or the whole page. */
   const parts: { aside: Aside; page: () => Now }[] = [];
+  /** It may be other money than what was refused, so it can go in all the same. */
+  let again = false;
   const part = (aside: Aside, page: () => Now) => void parts.push({ aside, page });
   const gone = passedOver(v);
   if (gone) part({ text: "Your last payment has not shown up. The next one takes its place, so only one of the two goes through", tx: gone.txHash }, () => ({ ...say("Still on its way", `${NAME} keeps looking for your last payment.`, "out", [], true), tx: gone.txHash }));
@@ -154,9 +164,13 @@ export function sayNow(v: View, m: Moment): Now {
   // As long as a deposit or another step is on its way, its money may still be seen where it was.
   if (loose >= BigInt(LEAST_IN) * ONE && !v.sent && !(v.step && now - v.step.at < LOST_AFTER)) {
     const room = BigInt(MOST_IN - LEAST_IN) * ONE >= usdtOf(inside(v), rate);
-    const denied = ((v.pool!.denied ?? 0n) * rate) / ONE;
     // Interest and fees change it a little on its way out.
-    if (denied > 0n && loose > denied - denied / 100n && loose < denied + denied / 100n) part({ text: "Refused by 0xbow", sum: loose, act: "back" }, () => say("0xbow refused this money", `${cents(loose)} USDT are back in your refill wallet. 0xbow may refuse them again.`, "back", room && v.sealed !== false ? ["fill"] : []));
+    const about = (shares: bigint) => ((d) => loose > d - d / 100n && loose < d + d / 100n)((shares * rate) / ONE);
+    let all = 0n;
+    /** One of them has come out, or the last few together. It may be other money of the same size all the same. */
+    const denied = (v.pool!.denied ?? []).some((d) => about(d) || about((all += d)));
+    again = denied && room && v.sealed !== false;
+    if (denied) part({ text: "Refused before", sum: loose, act: "back" }, () => say("0xbow may refuse this money", `${cents(loose)} USDT lie in your refill wallet, as much as 0xbow has refused before. If it is the same money, it may refuse it again.`, "back", again ? ["fill"] : []));
     else part(v.sealed === false ? { text: "Cannot go in here", sum: loose, act: "back" } : room ? { text: "Not in the pool yet", sum: loose, act: "fill" } : { text: "Over the limit", sum: loose, act: "back" }, () =>
       v.sealed === false ? say(NOT_HERE, FOREIGN, "back") : say("Not in the pool yet", `${cents(loose)} USDT lie in your refill wallet.`, room ? "fill" : "back", room ? ["back"] : []));
   }
@@ -165,6 +179,7 @@ export function sayNow(v: View, m: Moment): Now {
   if (reach < REFILLS[0]) {
     if (parts[0]) return { ...parts[0].page(), asides: asides.slice(1) };
     if (empty && loose > CENT) return say("Not in the pool yet", `${cents(loose)} USDT lie in your refill wallet. Less than ${LEAST_IN} cannot go in.`, v.sealed === false ? "back" : "fill", ["back"]);
+    if (empty && v.unread) return say("Your money could not be counted", `The pool's public list does not fit your payments, or cannot be read. ${NAME} looks again by itself. If this stays, take your money out in public: that way asks BNB Chain itself.`, "out");
     if (empty) return v.sealed === false ? say(NOT_HERE, FOREIGN, "out") : say("Your refill wallet is empty", "Nothing of yours is in the pool now.", "fill");
     return say("Too little for another refill", "The rest is still yours.", v.sealed === false ? "out" : "fill");
   }
@@ -173,7 +188,9 @@ export function sayNow(v: View, m: Moment): Now {
     const pass: Act[] = play ? ["pass"] : [];
     const wait = !play ? `Come back on ${date(day)}` : days === 1 ? "Come back tomorrow" : `Come back in ${days} days`;
     if (soon) return checks;
-    if (size > reach) return say("Not enough for this one", `Too little is left for ${size} USDT. The fee comes on top, and 1 to 2 USDT of each deposit stay behind.`, "instead");
+    if (size > reach) return say("Not enough for this one", mostHome([{ shares: ready.reduce((s, n) => s + n.shares, 0n) }], rate) >= size
+      ? `None of your deposits has ${size} USDT left, and one payment never takes from two of them, or everyone would see that they are one person’s.`
+      : `Too little is left for ${size} USDT. The fee comes on top, and 1 to 2 USDT of each deposit stay behind.`, "instead");
     if (!c || draw) return say("Your next refill", v.unread ? `Your earlier payments could not be read, so nobody can count. ${NAME} tries again by itself.` : undefined, "pay");
     if (spent) return say("Time for a new wallet", "All refills of one small wallet belong together. So let a new one get ready while you still pay from this one.", "small", [...anyway, ...pass]);
     if (high && smaller) return say("Too easy to pick out", `A refill of ${smaller} USDT hides better.`, "instead", [...anyway, ...pass]);
@@ -181,7 +198,8 @@ export function sayNow(v: View, m: Moment): Now {
     if (high) return say(from === null ? "Too easy to pick out" : "Too early", from === null ? "Waiting alone may not change that: few people come in and stay. More money in the pool helps." : `As people come in at the moment, it may be time ${when(c.enough!)}.`, play ? "pass" : "anyway", [], !play);
     return say("Good to go", play && !paid ? "They are real wallets in the pool, counted as if you had paid in days ago." : `This small wallet is good for ${c.lasts > 1 ? `about ${c.lasts}${paid ? " more" : ""} refills of ${size}, one a week` : `one${paid ? " more" : ""} refill of ${size}`}. Then take a new one.`, "pay", paid ? pass : []);
   };
-  return { ...refill(), asides };
+  const page = refill();
+  return { ...page, also: again ? ["fill", ...page.also] : page.also, asides };
 }
 const NOT_HERE = "Do not pay in here again";
 const FOREIGN = "The payments of this refill wallet are not sealed: another app, or an early version of this one, opened it first. What is inside can still pay. For new money, make a new refill wallet.";

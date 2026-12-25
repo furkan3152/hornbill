@@ -55,7 +55,7 @@ const seen = "Whoever you pay can look up your wallet, and one step back the one
 export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void }) {
   const [text, setText] = useState("");
   const [got, setGot] = useState<Back | null>(null);
-  const { busy, run, status } = useAction();
+  const { busy, wrong, run, status } = useAction();
   return (
     <Sheet title="What do they see?" onClose={onClose}>
       <p>{seen}</p>
@@ -77,7 +77,7 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
         </div>
       </form>
       {status}
-      <p className="hint">We looked behind 7,000 payments. Behind about 1 in 50 it looks like somebody’s savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></p>
+      {!wrong && <p className="hint">We looked behind 7,000 payments. Behind about 1 in 50 it looks like somebody’s savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></p>}
     </Sheet>
   );
 }
