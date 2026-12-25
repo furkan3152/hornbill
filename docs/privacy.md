@@ -32,9 +32,9 @@ Your browser asks one side about the refill wallet and the savings wallet, and t
 | 0xbow's relayer, asked by our server for a refill | small wallet, amount | refill wallet, savings wallet, deposit, money that goes home |
 | 0xbow's relayer, asked by your browser when money goes home in private | IP address, address that gets the money, amount | small wallet, refills, refill wallet, deposit |
 
-When our node company gives us no more for a while, our server asks a public node about the small wallet instead. That node then hears of it, with our server's address and not yours.
+When our node company gives us no more for a while, our server asks a public node about the small wallet instead. That node then hears of it, with our server's address and not yours. It is none of the nodes that your browser asks about the refill wallet.
 
-Our server asks 0xbow in its own name. It passes on neither your IP address nor anything else that your browser says about itself ([pool.ts](../server/pool.ts), checked in [a test of its own](../test/server.test.ts)). It can refuse a refill but not change one: the proof fixes the receiver and the amount. The most that a dishonest server could take is the relayer's fee, up to 0.1 USDT, or 0.5% if that is more.
+Our server asks 0xbow in its own name. It passes on neither your IP address nor anything else that your browser says about itself ([pool.ts](../server/pool.ts), checked in [a test of its own](../test/server.test.ts)). It can refuse a refill but not change one: the proof fixes the receiver and the amount. The most that a dishonest server could take is the relayer's fee, up to 0.1 USDT, or 0.5% if that is more. It could also say that a refill has arrived when it has not. Your own wallet app shows what is true, and the public way out still brings the money home.
 
 Your browser finds your payments by itself in the pool's public list. To learn who got them, it asks our server about everybody's payments at once, so that question does not say which are yours.
 

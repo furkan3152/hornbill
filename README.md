@@ -63,7 +63,7 @@ The 0%, which is rounded, is what the app is built for: it advises against every
 
 **On which day?** Somebody who knows the app looks for refills on the first day it says go, and was right in 95% of those. So the app picks a random day instead: one of 10 for the first small wallet, and one of 21 while there is a filled one to pay from. In our test of first refills they were then right in about two of three cases with 10 days, and in about half with 21. We did not test later small wallets, or the days that the app picks from an estimate while too few others are in.
 
-**How long?** That depends on how much you put in. For a refill of 20 from 500 USDT the app first said go within a week in 4 of 10 cases and within two weeks in 6 of 10. The random days come on top, so count on two to four weeks. It can take longer: in our longer test 3 in 10 had no go within 30 days. From 100 USDT it almost never said go for 20. For a refill of 5 it did, in 1 of 4 cases and in 9 of 10.
+**How long?** That depends on how much you put in. We let 60 made-up people look every day. With 500 USDT in, the app first said go for a refill of 5 within a week for 4 in 10, within two weeks for 8 in 10, and within 30 days for all. For a refill of 20 it was 2, 4 and 7 in 10. With 100 USDT in, it was 3, 5 and 8 in 10 for a refill of 5, and hardly anybody for 20. The random days come on top. So count on two to four weeks for a small refill, and often on more for a larger one.
 
 ## Why not something else?
 
@@ -74,7 +74,7 @@ The 0%, which is rounded, is what the app is built for: it advises against every
 | [OneKey's Private Send](https://help.onekey.so/en/articles/15388307-private-send) | Yes | A partner company moves the money, knows both wallets and takes a fee |
 | [RAILGUN](https://docs.railgun.org/wiki/learn/railgun-deductions) | Yes, with far more USDT in its pool | 0.25% in and 0.25% out, and one more kind of wallet to learn |
 | A second account in 0xbow's own app | Yes, the same pool | You look for old links and judge the crowd yourself. [WenWithdraw](https://wenwithdraw.xyz) gives advice on the day. Its keys come from a signature, and the viewing key is published |
-| **Overcoat** | Yes, from whoever looks one step back | About 0.05 USDT a refill, two to four weeks of waiting before the first, sometimes longer, new software that nobody has audited |
+| **Overcoat** | Yes, from whoever looks one step back | About 0.05 USDT a refill, two to four weeks of waiting before the first, or longer, new software that nobody has audited |
 
 The pool, the check, the relayer and paying any address are 0xbow's work. New here is what happens around them: nothing to connect, a stop at old links, an attack on yourself before every refill, a page that asks one party about your savings wallet and another about your small one, and [a seal for later](#and-years-later).
 
@@ -172,4 +172,4 @@ The tests need no key. `test:fork`, `quantum`, `test:browser` and `recover` need
 
 [Privacy Pools v2 SDK](https://docs.privacypools.com) by 0xbow, viem, scure-bip39, React. Letters are [Alfa Slab One](https://fonts.google.com/specimen/Alfa+Slab+One) drawn in points, and [Figtree](https://github.com/erikdkennedy/figtree) (both SIL OFL 1.1). The street is modelled, lit and filmed in Blender by scripts of our own.
 
-MIT licensed.
+MIT licensed. What others wrote keeps its own licence, and the built page contains some of it: snarkjs, circomlibjs and ffjavascript, which come with the SDK, are under GPL-3.0. `npm run build` puts the list of all packages with their licences into the page, at `/licenses.md`.

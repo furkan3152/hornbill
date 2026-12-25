@@ -104,14 +104,14 @@ So the app names a random day for the first refill of each small wallet: one of 
 
 **Two small wallets can be tied together too.** We gave one person two refills of the same size to two small wallets, about a month apart. Whoever guesses that both belong together asks which wallet could have sent both and fits our rules both times. In two samples of 53 and 33 such pairs the right one was found in 98% and in 100%. A week apart, two others were left on average. The app does not count this. It warns of it in its list of limits.
 
-**How many refills pass in a row?** 60 people put money in, each on another day, and looked at the app once a day, for 30 days at most or until the record ended. From the day on which it first said go they refilled one small wallet once a week, until it said stop. The app knew only what the record held on that day. The first number says for how many it said go. The second says how many refills passed for these: the middle value, and in brackets the fewest and the most.
+**How many refills pass in a row?** 60 people put money in, each on another day, and looked at the app once a day, for 30 days at most or until the record ended. From the day on which it first said go they refilled one small wallet once a week, until it said stop. The app knew only what the record held on that day. The first three numbers say for how many it had said go within 7, 14 and 30 days. The last says how many refills passed for these: the middle value, and in brackets the fewest and the most.
 
 | Put in | 5 USDT out | 10 | 20 | 50 | 100 |
 | --- | --- | --- | --- | --- | --- |
-| 100 USDT | 83%, 1 (1 to 1) | 72%, 1 (1 to 1) | 18%, 1 (1 to 1) | 0% | |
-| 250 USDT | 92%, 1 (1 to 1) | 78%, 1 (1 to 1) | 23%, 1 (1 to 1) | 23%, 1 (1 to 1) | 20%, 1 (1 to 1) |
-| 500 USDT | 100%, 1 (1 to 2) | 100%, 1 (1 to 1) | 70%, 1 (1 to 1) | 70%, 1 (1 to 1) | 38%, 1 (1 to 1) |
-| 1,000 USDT | 100%, 1 (1 to 4) | 100%, 1 (1 to 4) | 70%, 1 (1 to 3) | 70%, 1 (1 to 1) | 70%, 1 (1 to 1) |
+| 100 USDT | 27 / 52 / 83%, 1 (1 to 1) | 8 / 22 / 72%, 1 (1 to 1) | 0 / 0 / 18%, 1 (1 to 1) | 0% | |
+| 250 USDT | 35 / 52 / 92%, 1 (1 to 1) | 20 / 45 / 78%, 1 (1 to 1) | 0 / 0 / 23%, 1 (1 to 1) | 0 / 0 / 23%, 1 (1 to 1) | 0 / 0 / 20%, 1 (1 to 1) |
+| 500 USDT | 43 / 77 / 100%, 1 (1 to 2) | 43 / 75 / 100%, 1 (1 to 1) | 22 / 43 / 70%, 1 (1 to 1) | 20 / 43 / 70%, 1 (1 to 1) | 0 / 12 / 38%, 1 (1 to 1) |
+| 1,000 USDT | 47 / 78 / 100%, 1 (1 to 4) | 47 / 77 / 100%, 1 (1 to 4) | 28 / 43 / 70%, 1 (1 to 3) | 27 / 43 / 70%, 1 (1 to 1) | 18 / 43 / 70%, 1 (1 to 1) |
 
 Whoever comes in later could not have sent the first refill, and many of those ahead of you pay everything out within days. So the list only gets shorter. More days between two refills do not help. Fewer days do, and so does a better place at the start:
 

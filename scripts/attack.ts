@@ -343,11 +343,11 @@ ${PEOPLE} made-up people refill in the last 30 days, each at another moment.`);
   const passed = (l: typeof inRow, n: number) => percent(often(l.filter((x) => !x.open || x.passed >= n), (x) => x.passed >= n));
   const fewer = (l: typeof inRow) => percent(often(l.filter((x) => !x.open || x.passed >= x.promised), (x) => x.passed < x.promised));
   const at = (l: readonly number[], part: number) => `${[...l].sort((a, b) => a - b)[Math.floor(part * (l.length - 1))]}`;
-  table(`One refill a week for one small wallet, from the day on which the app first shows ${FAR} or more. ${PEOPLE} people, each puts in on another day`, ["", "go within 30 days", "after days", "refills in a row", "least to most", "promised", "fewer than promised"],
+  table(`One refill a week for one small wallet, from the day on which the app first shows ${FAR} or more. ${PEOPLE} people, each puts in on another day`, ["", "go within 7 / 14 / 30 days", "after days", "refills in a row", "least to most", "promised", "fewer than promised"],
     PUT_IN.slice(1).flatMap((putIn) => REFILLS.flatMap((usdt) => {
       const l = inRow.filter((x) => x.rhythm === WEEKLY && x.putIn === putIn && x.usdt === usdt);
       const [days, kept] = [l.map((x) => x.waited), l.map((x) => x.passed)];
-      return usdt < putIn ? [[`${putIn} USDT in, ${usdt} out`, percent(l.length / PEOPLE), ...(l.length ? [at(days, 0.5), at(kept, 0.5), `${at(kept, 0)} to ${at(kept, 1)}`, at(l.map((x) => x.promised), 0.5), fewer(l)] : ["", "", "", "", ""])]] : [];
+      return usdt < putIn ? [[`${putIn} USDT in, ${usdt} out`, [7, 14, 30].map((n) => percent(days.filter((x) => x <= n).length / PEOPLE)).join(" / "), ...(l.length ? [at(days, 0.5), at(kept, 0.5), `${at(kept, 0)} to ${at(kept, 1)}`, at(l.map((x) => x.promised), 0.5), fewer(l)] : ["", "", "", "", ""])]] : [];
     })));
   table("All of these together, in other rhythms", ["", "go within 30 days", "two or more pass", "three or more", "cases with two or more promised", "fewer passed then"], Object.keys(RHYTHMS).map((rhythm) => {
     const l = inRow.filter((x) => x.rhythm === rhythm);

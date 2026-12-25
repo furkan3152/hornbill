@@ -47,7 +47,7 @@ npm run recover
 
 If the download of the proof files breaks off, type `npm run circuits` again. The files that are complete stay, and only the others are loaded.
 
-[The script](../scripts/recover.ts) asks for your 12 words. They do not show, and it keeps them nowhere. Then it shows the refill wallet's address, what lies there and in the pool, and up to four choices:
+[The script](../scripts/recover.ts) asks for your 12 words. They do not show, and it keeps them nowhere. Then it shows the refill wallet's address, what lies there and in the pool, and up to five choices:
 
 | | Works without | What everyone sees |
 | --- | --- | --- |
@@ -55,6 +55,7 @@ If the download of the proof files breaks off, type `npm run circuits` again. Th
 | **2. Take everything out in public**, into the refill wallet | Overcoat, 0xbow's relayer and its approval | That the refill wallet took this money out. After a refill also that it paid your small wallet |
 | **3. Send what is in the refill wallet** to an address you type | Overcoat, 0xbow | Both addresses, how much and when, as in part 1 |
 | **4. Show the account key** for 0xbow's app | Overcoat | Nothing |
+| **5. Take only the refused part out in public**, when 0xbow has refused one deposit and not the others | Overcoat, 0xbow's relayer | The same as the second one, but only about that deposit |
 
 Take the first one while it works. The second one cannot be undone: after a refill it ties your small wallet to your savings wallet for good.
 

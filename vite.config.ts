@@ -39,5 +39,6 @@ export default defineConfig({
   worker: { format: "es", plugins: () => [shims()] },
   // The shims are put into the code only when a file is asked for. Found that late, they would reload the page a few seconds after the first start.
   optimizeDeps: { include: ["buffer", "process"].map((s) => `vite-plugin-node-polyfills/shims/${s}`) },
-  build: { assetsInlineLimit: 0, target: "es2022", chunkSizeWarningLimit: 6000 },
+  // What is built in from others keeps its licences: the page's own list lies at /licenses.md.
+  build: { license: { fileName: "licenses.md" }, assetsInlineLimit: 0, target: "es2022", chunkSizeWarningLimit: 6000 },
 });
