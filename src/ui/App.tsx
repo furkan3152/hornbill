@@ -11,7 +11,7 @@ import type { Journey, Trip } from "./Journey.tsx";
 import { See } from "./See.tsx";
 import { type Shown, Stage } from "./Stage.tsx";
 import { PAGES, Story } from "./Story.tsx";
-import { type Way, useAction } from "./bits.tsx";
+import { type Way, isTest, useAction } from "./bits.tsx";
 
 const loadJourney = () => import("./Journey.tsx").then((m) => m.Journey);
 
@@ -92,7 +92,7 @@ export function App() {
   const play: Way = { text: "Try it with play money", icon: "hat", go: practise };
   const mended: Way = { text: mine ? "My refill wallet" : "Refill a wallet", icon: "pocket", go: start };
   const front = !going && open !== "story" && open !== "break" && open !== "guide";
-  const note = isOpen() ? undefined : "No real money yet";
+  const note = !isTest() ? undefined : ready ? "A test with real money" : "No real money yet";
   return (
     <Net>
       <Stage scene={scene} next="covered" onEnded={ended}>

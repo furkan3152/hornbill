@@ -30,8 +30,9 @@ out vec4 ink;
 int s(ivec2 p) { return (p.x << 1) ^ (p.y * 3); }
 void main() {
   ivec2 p = ivec2(int(gl_FragCoord.x), size.y - 1 - int(gl_FragCoord.y)) + at;
-  vec3 c = texelFetch(film, p, 0).rgb;
-  if (mixed < 1.) c = mix(texelFetch(was, p, 0).rgb, c, mixed);
+  ivec2 from = ivec2(min(p.x, 2 * textureSize(film, 0).x - 1 - p.x), p.y);
+  vec3 c = texelFetch(film, from, 0).rgb;
+  if (mixed < 1.) c = mix(texelFetch(was, from, 0).rgb, c, mixed);
   ivec3 q = ivec3(c * 39. + .5);
   int k = (q.r * 40 + q.g) * 40 + q.b;
   vec3 t = texelFetch(table, ivec2(k & 255, k >> 8), 0).rgb * 255.;

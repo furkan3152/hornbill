@@ -313,6 +313,17 @@ describe("a clip that comes", () => {
     expect(seen()).toBe("covered on a phone.mp4");
   });
 
+  it("does not stay below the others when it gives way before it has grown to its full size", async () => {
+    for (const name of ["usual", "covered", "later", "idle", "usual", "covered"]) {
+      await wait(0.2);
+      await show(name, true);
+    }
+    expect(videos().map((v) => v.src)).toEqual(["usual.mp4", "covered.mp4"]);
+    await wait(1);
+    videos().at(-1)!.at(1);
+    expect(videos().map((v) => v.src)).toEqual(["covered.mp4"]);
+  });
+
   it("is there at once when it is asked for while the film is held", async () => {
     await show("usual", true);
     film.hold(true);

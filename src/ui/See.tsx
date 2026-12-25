@@ -92,7 +92,7 @@ export function SeeMine({ v, play, onFinish, onClose }: Place & { /** Leaves the
   useEffect(() => {
     if (!play && at && last) void run("Looking one step back", async () => setFound(await look(at)));
   }, []);
-  const small = { who: "Your small wallet", lines: [last ? `Got ${cents(last.usdt)} USDT ${when(last.time)}` : "Got 20 USDT"] };
+  const small = { who: "Your small wallet", lines: [last ? `Got ${cents(last.usdt)} USDT ${when(last.time)}` : "Got a refill"] };
   return (
     <Sheet title="What do they see?" onClose={onClose}>
       <Trail title="Refilled straight from your savings" from={small} back={{ who: "Your savings", kind: "open", lines: [`For example ${RICHER}`] }} />

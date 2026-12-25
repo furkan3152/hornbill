@@ -8,12 +8,15 @@ import type { Pocket } from "../core/pocket.ts";
 import type { Question } from "../core/words.ts";
 import { NAME } from "../name.ts";
 import type { Place } from "./Journey.tsx";
-import { CENT, Copy, Panel, Path, SAYS, Whole, amount, cents, inside, outside, same, short, useAction } from "./bits.tsx";
+import { CENT, Copy, Panel, Path, Pays, SAYS, Whole, amount, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
 
 const Trouble = ({ v }: Pick<Place, "v">) => v.trouble && <p className="error" role="alert">{v.trouble}</p>;
 
-export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onClose: () => void }) {
-  const [mode, setMode] = useState<"new" | "quiz" | "old">(v.damaged ? "old" : "new");
+export function Words({ keeper, v, play, fresh: words, gone, onClose }: Place & { /** There was a wallet, and this browser no longer has it. */ gone?: boolean; onClose: () => void }) {
+  const [way, setMode] = useState<"new" | "quiz" | "old">("new");
+  /** New words would take the place of those that hold the money, also when this comes out while they are on the screen. */
+  const lost = v.damaged || !!gone;
+  const mode = lost ? "old" : way;
   const [asked, setAsked] = useState<Question[]>([]);
   const [wrong, setWrong] = useState(false);
   const [typed, setTyped] = useState("");
@@ -24,7 +27,7 @@ export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onCl
   if (mode === "old")
     return (
       <Panel title="Open it with your 12 words" step={mode} onClose={onClose}>
-        {v.damaged && <p>What this browser kept of your refill wallet can no longer be read. Your money is safe, and the 12 words bring it back.</p>}
+        {lost && <p>{v.damaged ? "What this browser kept of your refill wallet can no longer be read." : "This browser no longer keeps your refill wallet."} Your money is safe, and the 12 words bring it back.</p>}
         <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void keep(typed); }}>
           <label>The 12 words of your refill wallet, in their order
             <textarea rows={3} value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoComplete="off" autoCapitalize="none" />
@@ -32,7 +35,7 @@ export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onCl
           <p className="hint">Only the words that {NAME} made. Never type those of another wallet here, or on any page.</p>
           <Trouble v={v} />
           <div className="row">
-            {!v.damaged && <button type="button" className="plain" onClick={() => { void keeper.hush(); setMode("new"); }}>Back</button>}
+            {!lost && <button type="button" className="plain" onClick={() => { void keeper.hush(); setMode("new"); }}>Back</button>}
             <button className="go" disabled={busy}>Open</button>
           </div>
         </form>
@@ -44,12 +47,12 @@ export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onCl
         <p>Look at your paper. {asked.length === 1 ? "This is the last one." : `${asked.length} to go.`}</p>
         <div className="answers" translate="no">
           {q.choices.map((w) => (
-            <button key={w} className="plain" disabled={busy} onClick={() => {
+            <Pays key={`${q.place} ${w}`} className="plain" sleeps ms={400} off={busy} go={() => {
               if (w !== q.word) return setWrong(true);
               setWrong(false);
               if (asked.length > 1) setAsked(asked.slice(1));
               else void keep(words);
-            }}>{w}</button>
+            }}>{w}</Pays>
           ))}
         </div>
         {wrong && <p className="error" role="alert">That is not word number {q.place}. Compare your paper with the words again.</p>}
@@ -97,7 +100,7 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
     return (
       <Panel title="That one is tied to you" step="tied" onClose={close}>
         {!v.small.length && <Path at={1} />}
-        <p>{play ? "Say yours once got money straight from your savings, as many did." : `It had a payment with ${same(found.by!, v.address!) ? "your refill wallet" : `your wallet ${short(found.by!)}`}.`} That stays on the chain for good, and anybody can follow it back to you. A private refill would change nothing.</p>
+        <p>{play ? "In this practice run it once got money straight from your savings, as many did." : `It had a payment with ${same(found.by!, v.address!) ? "your refill wallet" : `your wallet ${short(found.by!)}`}.`} That stays on the chain for good, and anybody can follow it back to you. A private refill would change nothing.</p>
         <p>{play ? "So take a new one. In real life you make it in your wallet app." : "So make a new one in your wallet app. Its first USDT, and a little BNB for fees, come out of the pool. Never pay from one to the other."}</p>
         {status}
         <div className="row"><button className="go" onClick={() => { setAt(""); setBig(""); reset(); if (play) check(playSmall(v.small.length)); }}>Use a new one</button></div>
@@ -144,7 +147,7 @@ function Code({ address }: { address: Address }) {
   return <svg className="code" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="The address as a code for your phone’s camera"><path d={dots} /></svg>;
 }
 
-export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place & { onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
+export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClose }: Place & { /** What has just come home. */ returned?: string | null; onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
   const [agreed, setAgreed] = useState(!!play);
   const { usdt, bnb } = v.loose!;
   const most = BigInt(MOST_IN) * 10n ** 18n;
@@ -152,17 +155,20 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
   /** Play money comes all at once. */
   const some = play ? enough : usdt > 0n || bnb > 0n;
   const here = enough && bnb > 0n;
+  /** Some of the BNB has paid fees, so this money has been in the pool. In the practice run that is the only way it comes back here. */
+  const been = bnb < 10n ** 15n;
+  /** Sending more to what is here already. */
   const [more, setMore] = useState(false);
   const start = () => (onDone(), void keeper.start());
   return (
     <Panel title={here && !more ? "Now into the pool" : "Pay in from your savings"} step="fill" onClose={onClose}>
       <div className="stack">
-          {!v.payments?.length && <Path at={2} />}
-          {here && !more ? <p>Your money is in your refill wallet, and anybody sees that it came from your savings. In the pool it lies among the money of many people. It stays yours.</p> : play ? (
+          {returned ? <p className="notice" role="status">{returned}</p> : !v.payments?.length && <Path at={2} />}
+          {here && !more ? <p>Anybody sees that this money came from your savings. In the pool it lies among the money of many people. It stays yours.</p> : play ? (
             <p>Send both from your savings to your refill wallet, like any other payment. This page never touches your savings.</p>
           ) : (
             <>
-              <p>Two ordinary payments from your wallet app, on BNB Chain (BEP-20), to your refill wallet:</p>
+              <p>{isTest() ? <><b>This is a test with real money.</b> Send only what you can afford to lose, as two payments on BNB Chain (BEP-20) to your refill wallet:</> : "Two ordinary payments from your wallet app, on BNB Chain (BEP-20), to your refill wallet:"}</p>
               <p className="address"><Whole address={v.address!} /></p>
               <div className="take">
                 <div className="stack">
@@ -178,19 +184,19 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
             <li className={enough ? "yes" : ""}><b>{play && !enough ? "500 USDT" : `${LEAST_IN} to ${MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match. The rest stays yours.</p> : <p className="hint">More hides better. For refills of 20 put in about 500 USDT, for 10 about 250. The rest stays yours. But put in only what you can afford to lose.{here && !more && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>}
+          {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match. The rest stays yours.</p> : !more && <p className="hint">More hides better. For refills of 20 put in about 500 USDT, for 10 about 250. The rest stays yours.{!some && !isTest() ? " But put in only what you can afford to lose." : ""}{here && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>}
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
           {play && !some && <div className="row"><button className="go" onClick={() => void play.give()}>Send both (play money)</button></div>}
-          {some && !play && (
+          {some && !play && !more && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-              <span>I know that this is new software nobody has audited, that the Ethereum Foundation calls the curve under the pool’s proofs insecure, and that I could lose everything I put in.</span>
+              <span>I know that I could lose everything I put in: this is new software nobody has audited, and the Ethereum Foundation calls the curve under the pool’s proofs insecure.</span>
             </label>
           )}
           <Trouble v={v} />
-          {some && (
+          {more ? <div className="row"><button className="go" onClick={() => setMore(false)}>Go on</button></div> : some && (
             <div className="row">
-              {!play && <button className="plain" onClick={onOut}>Send it back</button>}
+              {(!play || been) && <button className="plain" onClick={onOut}>Send it back</button>}
               <button className="go" autoFocus={!!play} disabled={!agreed || !enough || bnb === 0n || !!v.job} onClick={start}>{`Put ${cents(usdt > most ? most : usdt).replace(/\.00$/, "")} ${play ? "play " : ""}USDT into the pool`}</button>
             </div>
           )}

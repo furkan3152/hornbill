@@ -8,7 +8,7 @@ import type { Place } from "./Journey.tsx";
 import type { Exit } from "./Out.tsx";
 import { CENT, Choices, Links, Panel, Path, Pays, Sheet, TxLink, type Way, cents, outside, same } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
-import { type Act, awaited, read, sayNow, underWay } from "./now.ts";
+import { type Act, awaited, gaveElsewhere, read, sayNow, underWay } from "./now.ts";
 
 const ONE = 10n ** 18n;
 
@@ -16,7 +16,7 @@ const ONE = 10n ** 18n;
 const before = (place: number) => (place === 2 ? "1 other" : `${place - 1} others`);
 
 /** The refills: how many people one can hide behind, and the next step. */
-export function Home({ keeper, v, play, size: chosen, setSize, onDays, onSee, onOut, onAgain, onClose }: Place & { size: Refill; setSize: (r: Refill) => void; /** Days go by. */ onDays: () => void; onSee: () => void; onOut: (way?: Exit) => void; onAgain: (step: "small" | "fill") => void; onClose: () => void }) {
+export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays, onSee, onOut, onAgain, onClose }: Place & { /** What has just gone back to the savings. */ returned: string | null; size: Refill; setSize: (r: Refill) => void; /** Days go by. */ onDays: () => void; onSee: () => void; onOut: (way?: Exit) => void; onAgain: (step: "small" | "fill") => void; onClose: () => void }) {
   /** What the page warns of before it pays. It keeps the place it has warned of. */
   const [asking, setAsking] = useState<{ why: "high" | "early" | "unread"; place: number } | null>(null);
   const [skipping, setSkipping] = useState(false);
@@ -118,8 +118,9 @@ export function Home({ keeper, v, play, size: chosen, setSize, onDays, onSee, on
         {v.payments?.length === 0 && v.small.length === 1 && !came && <Path at={v.sent && !refills ? 2 : 3} />}
         {refills && size <= reach && (c ? (
           <p className={`total ${high ? "" : "fine"}`} aria-live="polite"><strong className="figure">{before(c.place)}</strong>{" "}
-            <span>{high ? `could be taken for the sender today. You need at least ${FAR - 1}.` : "could be taken for the sender. That should be enough."}</span></p>
+            <span>{high ? `could be taken for the sender today. You need at least ${FAR - 1}.` : "could be taken for the sender. Enough at a glance, not for somebody who studies the pool."}</span></p>
         ) : !v.unread && <p className="busy" role="status">Counting whom you can hide behind</p>)}
+        {idle && returned && <p className="notice" role="status">{returned}</p>}
         {idle && v.trouble ? <p className="error" role="alert"><span>{v.trouble}</span>{tx} <button className="link" onClick={() => void keeper.hush()}>Close</button></p> : say.text && <p role="status"><span>{say.text}</span>{tx}</p>}
         {idle && !came && say.asides.map((a) => {
           const way = a.act && ways[a.act]();
@@ -128,6 +129,7 @@ export function Home({ keeper, v, play, size: chosen, setSize, onDays, onSee, on
         {refills && (choosing
           ? <Choices legend="Refill, in USDT" name="size" options={REFILLS.map((r) => ({ value: r, label: String(r) }))} value={size} onChange={setSize} disabled={busy} />
           : <p className="sum">Refill: <b>{`${size} USDT`}</b> <button className="link" onClick={change}>Change</button></p>)}
+        {refills && gaveElsewhere(v, size) && <p className="hint">Another address of yours got {size} USDT too. Equal sums can tie the two together.</p>}
         <dl className="places">
           <div><dt>{meanwhile ? "In the new small wallet" : "In your small wallet"}</dt><dd>{v.holds ? `${cents(v.holds.usdt)} USDT` : "…"}</dd></div>
           <div><dt>In the pool</dt><dd>{`${cents(worth)} USDT`}</dd></div>

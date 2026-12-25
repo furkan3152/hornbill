@@ -14,15 +14,21 @@ export const isPart = (e: unknown) => (e instanceof TypeError && /module/i.test(
 /** Asks our own server why. After a release it no longer has the parts of the page before, and it gives each network so much a day. */
 export async function why(e: unknown): Promise<string> {
   if (isOld(e)) return OLD;
-  const get = (url: string) => fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  const get = (url: string, method = "GET") => fetch(url, { method, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  const said = async (res: Response) => ((await res.json()) as { error?: string }).error ?? PART;
   try {
     const running = new URL(document.querySelector<HTMLScriptElement>("script[type=module]")!.src);
     const html = await (await get(running.origin)).text();
     // Whoever has to sign in to a network first gets a page of that network here.
     if (html.includes('<div id="root">') && !html.includes(running.pathname)) return NEWER;
-    const part = await get(/https?:\S+/.exec((e as Error).message)?.[0] ?? running.href);
-    if (!part.ok) return ((await part.json()) as { error?: string }).error ?? PART;
-    void part.body?.cancel();
+    const url = /https?:\S+/.exec((e as Error).message)?.[0] ?? running.href;
+    const part = await get(url);
+    if (!part.ok) return await said(part);
+    // It may be a file that this one needs: a browser names only the first of them.
+    for (const [, needs] of (await part.text()).matchAll(/(?:from|import)"(\.\/[^"]+)"/g)) {
+      const below = new URL(needs!, url).href;
+      if (!(await get(below, "HEAD")).ok) return await said(await get(below));
+    }
     return PART;
   } catch {
     return PART;

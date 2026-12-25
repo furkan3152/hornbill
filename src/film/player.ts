@@ -218,6 +218,8 @@ export class Film {
       video.addEventListener("error", () => turn === this.turn && this.stand());
       if (!document.hidden && !this.held) await video.play().catch(() => {});
       if (turn !== this.turn) return video.remove();
+      // A clip that gives way before it has grown to its full size never removes the one below it.
+      for (const v of this.box.querySelectorAll("video")) if (v !== video && v !== before) v.remove();
       this.on = video;
       this.roll(video, before, ink, this.clips[name]!.until, over);
     } catch {
@@ -322,7 +324,8 @@ export class Film {
     const f = (this.place = fit({ w, h, dpr, side: this.side }, this.clips[this.want.name]!.see));
     const u = f.k / dpr;
     const px = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, `${v * u}px`]));
-    Object.assign(this.box.style, px({ width: f.frame.w, height: f.frame.h, left: -f.x, top: -f.y }));
+    Object.assign(this.box.style, px({ width: Math.max(f.frame.w, f.x + f.cols), height: f.frame.h, left: -f.x, top: -f.y }));
+    Object.assign(this.img.style, px({ width: f.frame.w }));
     Object.assign(this.canvas.style, px({ width: f.cols, height: f.rows, left: f.x, top: f.y }));
     if (old === f.frame) return;
     // The other file of the same scene, or the first one of all.

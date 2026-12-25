@@ -45,6 +45,7 @@ button:disabled { cursor: default; }
 .reel { position: absolute; overflow: hidden; }
 .reel > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .reel > * { image-rendering: pixelated; }
+.reel > img { -webkit-box-reflect: right; }
 .hold { position: absolute; left: calc(var(--p) * 5); bottom: calc(var(--p) * 5); width: 44px; height: 44px; opacity: 0.75; display: grid; place-items: center; }
 .hold::before { content: ""; width: calc(var(--p) * 7); height: calc(var(--p) * 8); background: linear-gradient(90deg, var(--cream) calc(var(--p) * 2), #0000 0 calc(var(--p) * 5), var(--cream) 0); }
 .hold.on::before { background: var(--cream); clip-path: polygon(0 0, 28% 0, 28% 13%, 57% 13%, 57% 25%, 86% 25%, 86% 38%, 100% 38%, 100% 62%, 86% 62%, 86% 75%, 57% 75%, 57% 88%, 28% 88%, 28% 100%, 0 100%); }
@@ -179,8 +180,8 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .choices input:checked + span { color: var(--cream); background: #8f2422 url("./look/scarf.png") 0 0 / calc(var(--p) * 64); image-rendering: pixelated; box-shadow: none; }
 .choices input:disabled + span { opacity: 0.6; }
 .choices input:focus-visible + span { outline: var(--p) solid var(--ink); outline-offset: var(--p); }
-.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: calc(var(--p) * 2); }
-.tabs button { padding: calc(var(--p) * 2) 0 calc(var(--p) * 3); font-weight: 600; color: var(--soft); text-align: center; box-shadow: inset 0 calc(var(--p) * -1) 0 var(--line); }
+.tabs { display: flex; flex-wrap: wrap; gap: calc(var(--p) * 2); }
+.tabs button { flex: 1 0 auto; max-width: 100%; padding: calc(var(--p) * 2) 0 calc(var(--p) * 3); font-weight: 600; color: var(--soft); text-align: center; box-shadow: inset 0 calc(var(--p) * -1) 0 var(--line); }
 .tabs [aria-current] { color: var(--ink); font-weight: 700; box-shadow: inset 0 calc(var(--p) * -2) 0 var(--red); }
 
 /* ---------- what the pages say ---------- */
@@ -203,6 +204,8 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .take .stack { align-items: flex-start; justify-content: center; }
 .code { flex: none; width: 108px; height: 108px; fill: var(--ink); }
 .arrive, .steps { list-style: none; display: grid; gap: calc(var(--p) * 4); }
+.arrive { display: flex; flex-wrap: wrap; }
+.arrive li { flex: 1 0 auto; }
 .arrive li, .steps li { position: relative; padding-left: calc(var(--p) * 14); }
 .arrive li::before, .steps li::before { content: ""; position: absolute; left: 0; top: 0.1rem; width: calc(var(--p) * 9); height: calc(var(--p) * 9); background: linear-gradient(var(--line), var(--line)) 50% 50% / calc(var(--p) * 5) calc(var(--p) * 5) no-repeat; }
 .arrive span { display: block; color: var(--soft); }

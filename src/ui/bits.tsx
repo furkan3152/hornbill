@@ -1,5 +1,6 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Address, type Hex, formatEther } from "viem";
+import { isOpen } from "../core/config.ts";
 import type { Job, View } from "../core/keeper.ts";
 import { waits } from "../film/turn.ts";
 import { NEWER, PART, isOld, why } from "../parts.ts";
@@ -17,6 +18,8 @@ export const inside = (v: View) => (v.pool ? [...v.pool.ready, ...v.pool.waiting
 export const current = (v: View) => v.small.at(-1)?.at;
 /** What lies in the refill wallet itself, in USDT. Shares of the pool are left there when somebody's way out was interrupted. */
 export const outside = (v: View) => (v.loose ? v.loose.usdt + (v.loose.shares * (v.rate ?? 0n)) / 10n ** 18n : 0n);
+/** Whether real money is only here to test the way. */
+export const isTest = () => !isOpen() || location.hash === "#test";
 /** What the refill wallet is doing right now. */
 export const SAYS: Record<Job["step"], string> = {
   open: "Opening the pool",
@@ -69,6 +72,12 @@ export function Paper({ step, top, children }: { step?: unknown; /** Stands besi
   );
 }
 
+/** What the keys do on a page, wherever the focus is. A sheet in front of it has its own, and whoever types needs the arrows. */
+export const keys = (onClose?: () => void, onKey?: (e: KeyboardEvent) => void) => (e: KeyboardEvent) => {
+  if (document.querySelector("dialog[open]")) return;
+  if (e.key === "Escape") onClose?.();
+  else if (!(e.target as Element).closest("input, textarea")) onKey?.(e);
+};
 /** One step on the way. The street beside it stays in sight. */
 export function Panel({ title, step, className = "", onClose, onKey, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; className?: string; onClose?: () => void; onKey?: (e: KeyboardEvent) => void; children: ReactNode }) {
   const el = useRef<HTMLElement>(null);
@@ -79,8 +88,13 @@ export function Panel({ title, step, className = "", onClose, onKey, children }:
     el.current?.focus({ preventScroll: true });
     el.current?.querySelector(".in")?.scrollTo(0, 0);
   }, [step]);
+  useEffect(() => {
+    const on = keys(onClose, onKey);
+    document.addEventListener("keydown", on);
+    return () => document.removeEventListener("keydown", on);
+  });
   return (
-    <section className={`hang ${className}`} ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => (e.key === "Escape" ? onClose?.() : onKey?.(e))}>
+    <section className={`hang ${className}`} ref={el} tabIndex={-1} aria-labelledby={id}>
       <Paper step={step}>
         <div className="head">
           {/* A title that changes while the page stays is read out. A new page is read out because it gets the focus. */}
@@ -194,10 +208,10 @@ export interface Way {
   pays?: boolean;
 }
 /** A button that may move money. With `sleeps` it does nothing right after it has appeared, for the second of two quick taps was meant for whatever stood there before. */
-export function Pays({ className, sleeps = false, off = false, go, children }: { className: string; sleeps?: boolean; off?: boolean; go: () => void; children: ReactNode }) {
+export function Pays({ className, sleeps = false, ms = 700, off = false, go, children }: { className: string; sleeps?: boolean; /** How long. */ ms?: number; off?: boolean; go: () => void; children: ReactNode }) {
   const [asleep, setAsleep] = useState(sleeps);
   useEffect(() => {
-    const t = setTimeout(() => setAsleep(false), 700);
+    const t = setTimeout(() => setAsleep(false), ms);
     return () => clearTimeout(t);
   }, []);
   return <button className={`${className} ${asleep && !off ? "asleep" : ""}`} disabled={off || asleep} onClick={go}>{children}</button>;

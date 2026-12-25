@@ -13,7 +13,7 @@ export interface Fit {
   frame: Frame;
   /** Screen points for one point of the picture. */
   k: number;
-  /** The part that can be seen. */
+  /** The part that can be seen. It can go a little over the right edge, where the picture is mirrored. */
   x: number;
   y: number;
   cols: number;
@@ -32,7 +32,7 @@ export function fit(win: { w: number; h: number; dpr: number; side: number }, se
   };
   const frame = scale(PHONE) <= scale(WIDE) ? PHONE : WIDE;
   const k = scale(frame);
-  const [cols, rows] = [Math.min(frame.w, Math.ceil(W / k)), Math.min(frame.h, Math.ceil(H / k))];
+  const [cols, rows] = [Math.ceil(W / k), Math.min(frame.h, Math.ceil(H / k))];
   const clear = cols - (win.side * win.dpr) / k;
   const x = Math.round(Math.max(0, Math.min(see.to - clear, see.from, frame.w - cols)));
   return { frame, k, x, y: Math.round((frame.h - rows) * see.y), cols, rows };

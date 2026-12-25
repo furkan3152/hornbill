@@ -35,13 +35,25 @@ it("tells a company by its number of payments, and the pool by the contract that
 it("takes no odd answer for a clean one", async () => {
   await expect(look("nobody" as never)).rejects.toThrow("could not be read");
   await expect(look([{ ...said(BIG, 1), from: "0x1" }])).rejects.toThrow("could not be read");
+  for (const time of [1e999, 1e300, -1, "1000", null]) await expect(look([{ ...said(BIG, 1), time }]), String(time)).rejects.toThrow("could not be read");
+  await expect(look([{ ...said(BIG, 1), value: "9".repeat(78) }])).rejects.toThrow("could not be read");
   expect(await look([], {}, false)).toEqual({ filled: [], complete: false });
 });
 
-it("tells whoever runs the server what is missing there, and everybody else to try again", async () => {
+it("reads no more of a list than our server ever sends", async () => {
+  const { filled } = await look(Array.from({ length: 400 }, (_, n) => said(BIG, n)));
+  expect(filled).toHaveLength(5);
+});
+
+it("passes on what our server says when trying again in a minute does not help, and tells everybody else to try again", async () => {
   const answers = (status: number, error: string) => vi.stubGlobal("fetch", async () => Response.json({ error }, { status }));
   answers(501, "This server has no node key.");
   await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow(/^This server has no node key\.$/);
+  answers(429, "Your network has asked BNB Chain too often today. Try again tomorrow.");
+  await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow(/^Your network has asked BNB Chain too often today\. Try again tomorrow\.$/);
+  // The host has a page of its own for it.
+  vi.stubGlobal("fetch", async () => new Response("<html>", { status: 429 }));
+  await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow("could not be read. Try again in a minute.");
   answers(502, "The history of this address could not be read.");
   await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow("could not be read. Try again in a minute.");
   vi.unstubAllGlobals();

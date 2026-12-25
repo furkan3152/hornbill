@@ -38,6 +38,16 @@ it("passes on what the server says when it gives no more today", async () => {
   answers[RUNS] = () => Response.json({ error: text }, { status: 429 });
   expect(await why(new Error(PART))).toBe(text);
 });
+it("does so too when it was refused a file that the part needs, which no browser names", async () => {
+  const text = "Your network has downloaded this page too often today. Try again tomorrow.";
+  answers["https://page.test/assets/Journey-one.js"] = () => new Response('import{a as b}from"./day-one.js";import"./index-one.js";import{c}from"./pool-one.js";const d=()=>import("./later-one.js");');
+  for (const name of ["day", "index", "pool"]) answers[`https://page.test/assets/${name}-one.js`] = () => new Response("export {}");
+  expect(await why(lost)).toBe(PART);
+  // To ask costs nothing of what is left for today.
+  expect(asked.filter(([url]) => /day|index-|pool|later/.test(url)).map(([url, i]) => [url.slice(25), i?.method])).toEqual([["day-one.js", "HEAD"], ["index-one.js", "HEAD"], ["pool-one.js", "HEAD"]]);
+  answers["https://page.test/assets/pool-one.js"] = () => Response.json({ error: text }, { status: 429 });
+  expect(await why(lost)).toBe(text);
+});
 it("keeps to its sentence when nobody answers, when the answer makes no sense, and when the part is there again", async () => {
   expect(await why(lost)).toBe(PART);
   answers["https://page.test/assets/Journey-one.js"] = () => new Response("<html>", { status: 502 });

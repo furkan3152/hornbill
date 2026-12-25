@@ -17,9 +17,11 @@ describe("fit", () => {
       for (const [h, dpr] of [[300, 3], [500, 1], [900, 1], [700, 1.5], [1100, 2], [600, 2.625]] as const)
         for (const side of [0, Math.min(430, w / 2)]) {
           const f = on(w, h, dpr, side);
-          expect(f.x >= 0 && f.x + f.cols <= f.frame.w && f.y >= 0 && f.y + f.rows <= f.frame.h).toBe(true);
-          // A strip of up to a twenty-fifth may stay dark at the right, where the wall is dark anyway.
-          expect(f.cols * f.k).toBeGreaterThanOrEqual(Math.round(w * dpr) * 0.96);
+          // Up to a twenty-fifth more is drawn at the right, where the picture is mirrored at its edge.
+          const more = Math.max(0, f.cols - f.frame.w);
+          expect(more).toBeLessThanOrEqual(Math.ceil(f.frame.w / 24));
+          expect(f.x >= 0 && f.x + f.cols - more <= f.frame.w && f.y >= 0 && f.y + f.rows <= f.frame.h).toBe(true);
+          expect(f.cols * f.k).toBeGreaterThanOrEqual(Math.round(w * dpr));
           expect(f.rows * f.k).toBeGreaterThanOrEqual(Math.round(h * dpr));
         }
   });

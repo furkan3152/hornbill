@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type Refill, firstRefill } from "../core/config.ts";
+import type { Refill } from "../core/config.ts";
 import type { View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
 import { waits } from "../film/turn.ts";
@@ -10,7 +10,8 @@ import { Home } from "./Home.tsx";
 import { type Exit, Out } from "./Out.tsx";
 import { SeeMine } from "./See.tsx";
 import type { Shown } from "./Stage.tsx";
-import { Panel, current, inside, same } from "./bits.tsx";
+import { CENT, Panel, current, inside, outside } from "./bits.tsx";
+import { firstSize } from "./now.ts";
 import { Fill, Small, Words, Working } from "./steps.tsx";
 
 export interface Trip {
@@ -32,9 +33,13 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
   const out = (way?: Exit) => setOpen({ sheet: "out", way });
   /** A step somebody went back to. */
   const [again, setAgain] = useState<"small" | "fill" | null>(null);
+  /** What has just gone back to the savings. It stands on the page until something else happens. */
+  const [went, setWent] = useState<string | null>(null);
+  const returned = outside(v) < CENT ? went : null;
+  useEffect(() => void (v.job && setWent(null)), [v.job]);
   /** The wallet that a small one turned out to be tied to. */
   const [tied, setTied] = useState(false);
-  const size = chosen ?? (v.pool ? firstRefill([...v.pool.ready, ...v.pool.waiting], v.rate ?? 10n ** 18n) : 20);
+  const size = chosen ?? (v.pool ? firstSize(v) : 20);
   const at = current(v);
   const mine = inside(v).length > 0;
   useEffect(() => onScene(tied ? { name: "usual", loop: true } : IDLE), [onScene, tied]);
@@ -51,11 +56,15 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
     if (old.address === v.address && old.payments && (v.payments?.length ?? 0) > old.payments.length) onScene({ name: "covered", loop: false });
   }, [v, onScene]);
 
+  /** This page had a wallet open. If there is none now, somebody has emptied the browser's storage. */
+  const had = useRef(false);
+  if (v.address) had.current = true;
+
   const place = { keeper, v, play, fresh };
   const back = again && (() => setAgain(null));
   const step = () => {
-    if (!v.address) return <Words {...place} onClose={onClose} />;
-    if (!at || again === "small") return <Small {...place} onTied={setTied} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
+    if (!v.address) return <Words {...place} gone={had.current} onClose={onClose} />;
+    if (!at || again === "small") return <Small {...place} onTied={setTied} onDone={() => (setAgain(null), setSize(null))} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
     if (v.job?.what === "start") return <Working {...place} />;
     if (!v.loose || !v.pool) {
       return (
@@ -70,15 +79,15 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
         </Panel>
       );
     }
-    if (v.sealed !== false && (again === "fill" || (!mine && !v.sent && v.payments?.length === 0))) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
-    return <Home {...place} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen({ sheet: "see" })} onOut={out} onAgain={setAgain} onClose={onClose} />;
+    if (v.sealed !== false && (again === "fill" || (!mine && !v.sent && v.payments?.length === 0))) return <Fill {...place} returned={returned} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
+    return <Home {...place} returned={returned} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen({ sheet: "see" })} onOut={out} onAgain={setAgain} onClose={onClose} />;
   };
   return (
     <>
       {step()}
       {play && <p className="ribbon">Practice with play money</p>}
       {open?.sheet === "see" && <SeeMine {...place} onFinish={onClose} onClose={() => setOpen(null)} />}
-      {open?.sheet === "out" && v.loose && <Out {...place} first={open.way} onClose={() => setOpen(null)} onForgot={onClose} />}
+      {open?.sheet === "out" && v.loose && <Out {...place} first={open.way} onBack={setWent} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>
   );
 }
