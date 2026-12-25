@@ -12,13 +12,13 @@ const DAY = 24 * 3_600_000;
  * 2 calls and a balance while a wallet that is set up waits for its first money.
  */
 const LOOK = 3 * 26 + 20 + 2 * 10 + 4 * 60 + 20;
-/** By how often it looks in a day. */
-const [READY, WAITING, DOWN, EMPTY] = [288 * LOOK, 1440 * (LOOK + 26), 8640 * 282, (180 + 210 + 660) * 72] as const;
+/** By how often it looks in a day: see `delay` in keeper.ts. STUCK is a payment that nobody sees arrive. */
+const [READY, WAITING, STUCK, DOWN, EMPTY] = [288 * LOOK, (60 + 276) * (LOOK + 26), (360 + 1380) * LOOK, (4 + 6 + 7 + 286) * 282, (180 + 210 + 660) * 72] as const;
 const YOURS = "Your network has asked BNB Chain too often today. Try again tomorrow.";
 const ALL = "Many people have asked BNB Chain through this page today. Try again tomorrow.";
 const PAID = "https://node.example/v2/key";
 /** The free node for quick questions, and the one that knows the logs of the last hour. */
-const [FREE, RECENT] = ["https://bsc-dataseed.bnbchain.org", PUBLIC_NODES[0]!];
+const [FREE, SPARE, RECENT] = ["https://bsc-mainnet.public.blastapi.io", "https://bsc-dataseed1.ninicoin.io", PUBLIC_NODES[0]!];
 
 let asked: { method: string }[];
 let urls: string[];
@@ -56,10 +56,10 @@ const call = (method: string, params: unknown[] = []) => ({ jsonrpc: "2.0", id: 
 const LOGS = call("eth_getLogs", [{ address: POOL.poolVault, topics: [], fromBlock: "0x1", toBlock: "0x2" }]);
 
 it("has more than one page asks in its longest day, several times what it asks in any other, and less than half of the whole for one visitor", async () => {
-  expect([READY, WAITING, DOWN, EMPTY]).toEqual([108_864, 581_760, 2_436_480, 75_600]);
+  expect([READY, WAITING, STUCK, DOWN, EMPTY]).toEqual([108_864, 135_744, 657_720, 85_446, 75_600]);
   const one = await drain("1.1.1.1");
-  expect(one).toBeGreaterThan(DOWN);
-  expect(one).toBeGreaterThan(4 * WAITING);
+  expect(one).toBeGreaterThan(2 * STUCK);
+  expect(one).toBeGreaterThan(8 * Math.max(READY, WAITING, DOWN, EMPTY));
   let all = one;
   for (let i = 0; i < 9; i++) all += await drain(`2.2.2.${i}`);
   // Ten strangers have taken what they could get, and somebody new still has a whole day.
@@ -123,6 +123,45 @@ it("passes on what a free node says about a quick question, also when that is no
   free = () => Response.json(no);
   expect(await (await ask("rpc", call("eth_call", [{ to: USDT }, "latest"]), "1.1.1.1")).json()).toEqual(no);
   expect(urls).toEqual([FREE]);
+});
+
+it("asks no node about a small wallet that the browser asks about the refill wallet: one that hears of both could write them down together", async () => {
+  await drain("1.1.1.1");
+  free = () => new Response("no", { status: 503 });
+  await ask("rpc", call("eth_getBalance", [USDT, "latest"]), "1.1.1.1");
+  expect(urls).toEqual([FREE, SPARE]);
+  for (const url of urls) expect(PUBLIC_NODES).not.toContain(url);
+});
+
+it("asks another free node when the first one gives no answer or none in time, but not after a no about the question itself", async () => {
+  await drain("1.1.1.1");
+  const q = call("eth_call", [{ to: USDT }, "latest"]);
+  for (const bad of [() => new Response("<html>", { status: 502 }), () => new Response("slow down", { status: 429 }), () => Promise.reject(new TypeError("fetch failed"))]) {
+    urls = [];
+    free = () => (urls.length === 1 ? bad() : good());
+    expect(await (await ask("rpc", q, "1.1.1.1")).json()).toEqual({ jsonrpc: "2.0", id: 1, result: "0x1" });
+    expect(urls).toEqual([FREE, SPARE]);
+  }
+  urls = [];
+  free = () => Response.json({ jsonrpc: "2.0", id: 1, error: { code: 3, message: "execution reverted", data: "0x12" } }, { status: 400 });
+  expect(await (await ask("rpc", q, "1.1.1.1")).json()).toMatchObject({ error: { code: 3, data: "0x12" } });
+  expect(urls).toEqual([FREE]);
+});
+
+it("has time left for the part that is kept, when a free node takes the question and never answers", async () => {
+  await drain("1.1.1.1");
+  const waits: [number, AbortController][] = [];
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => (waits.push([ms, new AbortController()]), waits.at(-1)![1].signal));
+  vi.stubGlobal("fetch", (url: string, i: RequestInit) => {
+    urls.push(url);
+    if (url === PAID) return Promise.resolve(good());
+    // The shortest wait is over first.
+    queueMicrotask(() => waits.sort(([a], [b]) => a - b)[0]![1].abort(new Error("too late")));
+    return new Promise((_, no) => i.signal!.addEventListener("abort", () => no(i.signal!.reason)));
+  });
+  expect(await (await ask("rpc", LOGS, "1.1.1.1")).json()).toEqual({ jsonrpc: "2.0", id: 1, result: "0x1" });
+  expect(urls).toEqual([RECENT, PAID]);
+  vi.restoreAllMocks();
 });
 
 it("does not keep the page waiting for the next day", async () => {
@@ -193,8 +232,19 @@ it("asks a free node, once, when the node that is paid for has nothing left", as
   }
   // It does not know the past either. Then the page hears the same as before.
   free = tooOld;
+  node = () => new Response("no", { status: 429 });
   const no = await ask("rpc", LOGS, "1.1.1.1");
   expect([no.status, no.headers.get("retry-after"), await no.json()]).toEqual([429, "2", { jsonrpc: "2.0", id: null, error: { code: -32600, message: "BNB Chain is busy. Wait a moment." } }]);
+  // When it says that its month is over, a minute more changes nothing.
+  for (node of [() => Response.json(used, { status: 429 }), () => Response.json(used)]) {
+    const over = "Many people have asked BNB Chain through this page this month. Try again next month.";
+    const logs = await ask("rpc", LOGS, "1.1.1.1");
+    expect([logs.status, logs.headers.get("retry-after"), ((await logs.json()) as { error: { message: string } }).error.message]).toEqual([429, null, over]);
+    const links = await ask("links", { of: USDT }, "1.1.1.1");
+    expect([links.status, await links.json()]).toEqual([429, { error: over }]);
+  }
+  node = () => Response.json({ error: { code: 429, message: "Your app has exceeded its compute units per second capacity" } }, { status: 429 });
+  expect((await ask("links", { of: USDT }, "1.1.1.1")).status).toBe(502);
   // Any other no is an answer.
   node = () => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "too old" } });
   urls = [];
@@ -224,7 +274,7 @@ it("counts each question at its price, whatever comes back, but none that the no
   const to = [{ to: USDT }, "latest"];
   expect(await price(rpc(call("eth_call", to)))).toBe(26);
   expect(await price(rpc([LOGS, LOGS, call("eth_blockNumber"), call("eth_getBalance", [USDT, "latest"]), call("eth_estimateGas", to)]))).toBe(170);
-  expect(await price(() => ask("links", { of: USDT }, "1.1.1.1"))).toBe(240);
+  expect(await price(() => ask("links", { of: USDT }, "1.1.1.1"))).toBe(250);
   expect(await price(() => ask("payouts", { hashes: Array.from({ length: 60 }, (_, i) => toHex(i, { size: 32 })) }, "1.1.1.1"))).toBe(1200);
   // A question that does not pass never reaches the node.
   expect(await price(rpc(call("eth_getLogs", [{}])))).toBe(0);
@@ -239,7 +289,7 @@ it("counts each question at its price, whatever comes back, but none that the no
     expect(await price(() => ask("payouts", { hashes: [toHex(99, { size: 32 })] }, "1.1.1.1"))).toBe(0);
   }
   // Whoever hangs up has asked all the same.
-  for (const [name, body, units] of [["rpc", LOGS, 60], ["links", { of: USDT }, 240], ["payouts", { hashes: [toHex(98, { size: 32 })] }, 20]] as const) {
+  for (const [name, body, units] of [["rpc", LOGS, 60], ["links", { of: USDT }, 250], ["payouts", { hashes: [toHex(98, { size: 32 })] }, 20]] as const) {
     const gone = new AbortController();
     node = () => new Promise((_, no) => (gone.signal.addEventListener("abort", () => no(gone.signal.reason)), gone.abort()));
     expect([name, await price(() => ask(name, body, "1.1.1.1", gone.signal))]).toEqual([name, units]);

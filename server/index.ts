@@ -5,8 +5,9 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, readdir, stat } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join, relative } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -34,7 +35,7 @@ const MAX_BODY = 200_000;
 const OURS = `Only ${NAME}'s own page can use this.`;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
-  ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".mp4": "video/mp4", ".webm": "video/webm", ".webp": "image/webp",
+  ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".mp4": "video/mp4", ".webm": "video/webm", ".webp": "image/webp",
 };
 /** Already compressed. */
 const PACKED = new Set([".woff2", ".png", ".webp", ".mp4", ".webm"]);
@@ -67,8 +68,7 @@ async function listFiles(root: string): Promise<Map<string, File>> {
 }
 
 /** Compressed copies nearly halve the proof files. Until one is ready, the plain file is served. */
-async function compress(files: Map<string, File>) {
-  const dir = await mkdtemp(join(tmpdir(), "page-"));
+async function compress(files: Map<string, File>, dir: string) {
   for (const f of files.values()) {
     if (PACKED.has(extname(f.at)) || f.size < 1000) continue;
     const at = join(dir, f.etag);
@@ -196,12 +196,22 @@ export async function app(root: string) {
   });
   // A connection where nothing moves for this long is closed, with its file.
   server.setTimeout(120_000);
-  return { server, compressed: compress(files) };
+  const dir = await mkdtemp(join(tmpdir(), "page-"));
+  const compressed = compress(files, dir);
+  server.once("close", () => void compressed.catch(() => {}).then(() => rm(dir, { recursive: true, force: true })));
+  return { server, compressed };
 }
 
 if (process.argv[1] === import.meta.filename) {
   const { server, compressed } = await app(join(import.meta.dirname, "../dist"));
   compressed.catch((e: Error) => console.error(`No compressed copies: ${e.name}`));
   const port = Number(process.env.PORT ?? 3000);
-  server.listen(port, "0.0.0.0", () => console.log(`${NAME} is up on http://localhost:${port}`));
+  server.listen(port, "0.0.0.0", () => console.log(`${NAME} is up on http://localhost:${(server.address() as AddressInfo).port}`));
+  // Whoever is being answered, maybe about a payment, still gets the answer. Nobody new comes in, and the program ends with the last one.
+  const stop = () => {
+    server.close();
+    setInterval(() => server.closeIdleConnections(), 200).unref();
+    setTimeout(() => server.closeAllConnections(), 20_000).unref();
+  };
+  for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, stop);
 }

@@ -14,7 +14,8 @@ export class Limiter {
 
   room(key: string, n = 1): boolean {
     const now = Date.now();
-    if (now - this.start >= this.ms) {
+    // A window that begins in the future comes from a clock that was ahead.
+    if (now < this.start || now - this.start >= this.ms) {
       this.start = now;
       this.used.clear();
     }

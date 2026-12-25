@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -311,6 +311,31 @@ it("is started with what .env says, if there is one, and what is set already win
   expect(await start()).toBe("undefined");
   await writeFile(join(root, ".env"), "# A comment\nBSC_RPC_URL=http://from.the.file/v2/key\n");
   expect([await start(), await start("http://set.already/")]).toEqual(["http://from.the.file/v2/key", "http://set.already/"]);
+});
+
+it("still answers whoever is waiting when it is told to stop, maybe about a payment, takes nobody new, and leaves no copies behind", async () => {
+  const root = await mkdtemp(join(tmpdir(), "start-test-"));
+  await cp("server", join(root, "server"), { recursive: true });
+  await cp("src", join(root, "src"), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || f.endsWith(".ts") });
+  await copyFile("package.json", join(root, "package.json"));
+  await symlink(join(process.cwd(), "node_modules"), join(root, "node_modules"));
+  for (const d of ["dist", "tmp"]) await mkdir(join(root, d));
+  await writeFile(join(root, "dist/index.html"), "front page ".repeat(1000));
+  let reply = () => {};
+  answer = (...a) => (reply = () => plain(...a));
+  const web = spawn(process.execPath, ["--import", "tsx", "server/index.ts"], { cwd: root, env: { PATH: process.env.PATH, TMPDIR: join(root, "tmp"), PORT: "0", BSC_RPC_URL: at(node) } });
+  const ended = new Promise((r) => web.on("exit", (code, signal) => r([code, signal])));
+  const text = await new Promise<string>((r) => web.stdout.on("data", (d) => r(String(d))));
+  url = /http:\S+/.exec(text)![0].replace("localhost", "127.0.0.1");
+  await vi.waitFor(async () => expect(await readdir(join(root, "tmp")).then((l) => l.filter((f) => f.startsWith("page-")))).toHaveLength(1));
+  const waiting = ask("/api/rpc", { "sec-fetch-site": "same-origin", connection: "keep-alive" }, "POST", JSON.stringify(call("eth_chainId")));
+  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  web.kill("SIGTERM");
+  await vi.waitFor(() => expect(ask("/")).rejects.toThrow("ECONNREFUSED"));
+  reply();
+  expect((await waiting).status).toBe(200);
+  expect(await ended).toEqual([0, null]);
+  expect((await readdir(join(root, "tmp"))).filter((f) => f.startsWith("page-"))).toEqual([]);
 });
 
 describe("the web server", () => {

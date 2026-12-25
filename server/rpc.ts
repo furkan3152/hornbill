@@ -6,17 +6,18 @@
  * there is nothing left of it, free nodes are asked.
  */
 import { POOL, PP_USDT, PUBLIC_NODES } from "../src/core/config.ts";
-import { counted, isDrained, overspent } from "./budget.ts";
+import { FREE, OVER, counted, isDrained, isOver, overspent } from "./budget.ts";
 import { capped, pieces } from "./capped.ts";
 import { Limiter, type Limits, take, waitFor } from "./limit.ts";
 
-const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
-/** The endpoint above refuses log queries. This one knows the last hour, and refuses what is older. */
+/** The other free nodes refuse log queries, which name no wallet. This one knows the last hour, and refuses what is older. */
 const PUBLIC_LOGS_RPC = PUBLIC_NODES[0]!;
 const MAX_BODY = 100_000;
 const MAX_BATCH = 10;
 const MAX_ANSWER = 5_000_000;
 const TIMEOUT_MS = 25_000;
+/** For a free node as long as another one can still be asked. */
+const FREE_MS = 8_000;
 /** So the pool's whole past fits into a few lists for somebody who has to read it from the chain. See src/core/history.ts. */
 const MAX_BLOCKS = 5_000_000n;
 const MINUTE = 60_000;
@@ -122,10 +123,10 @@ export async function POST(req: Request): Promise<Response> {
   if (wrong) return answer({ code: -32602, message: "These parameters do not pass here" });
   const spent = overspent(who, units);
   // Free nodes know enough for everything but the pool's past. A part of the budget is kept for that, for when they have refused.
-  const no = spent && search ? overspent(who, units, true) : null;
+  let no = spent && search ? overspent(who, units, true) : null;
   const paid = process.env.BSC_RPC_URL;
-  const free = search ? PUBLIC_LOGS_RPC : PUBLIC_RPC;
-  const nodes = !paid ? [free] : !spent ? [paid, free] : search && !no ? [free, paid] : [free];
+  const free = search ? [PUBLIC_LOGS_RPC] : FREE;
+  const nodes = !paid ? free : !spent ? [paid, ...free] : search && !no ? [...free, paid] : free;
   for (const p of needed) take([p], who);
   let held = true;
   const release = () => {
@@ -137,15 +138,20 @@ export async function POST(req: Request): Promise<Response> {
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]);
   // Covers an answer nobody reads to the end.
   signal.addEventListener("abort", release);
-  /** A free node may not know these logs any more. Then its no says nothing about them. */
-  const unsure = (node: string) => node !== paid && !!paid && search;
+  /** A free node may not know these logs any more, or be busy. Then its no says nothing. */
+  const unsure = (node: string) => node !== paid && (search ? !!paid : node !== nodes.at(-1));
   const busy = () => fail(429, "BNB Chain is busy. Wait a moment.", { "retry-after": "2" });
   /** What this node says. Null: that is no answer, so the next one is asked. */
   async function ask(node: string): Promise<Response | null> {
-    const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body, signal, redirect: "error" });
+    const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body, signal: unsure(node) ? AbortSignal.any([signal, AbortSignal.timeout(FREE_MS)]) : signal, redirect: "error" });
     const res = await (node === paid ? counted(coming, who, units, req.signal, !!spent) : coming);
     if (!res.body || Number(res.headers.get("content-length") ?? 0) > MAX_ANSWER) throw new Error("no usable answer");
-    const isNone = (text: string) => (node === paid ? isDrained(res.status, text) : unsure(node) && (!res.ok || text.includes('"error"')));
+    const isNone = (text: string) => {
+      if (node !== paid) return unsure(node) && (search ? !res.ok || text.includes('"error"') : !res.ok && !refusal(text));
+      // Nobody else knows the pool's past, so a minute more changes nothing.
+      if (search && isOver(res.status, text)) no = OVER;
+      return isDrained(res.status, text);
+    };
     if (!res.ok) {
       const text = await capped(res, MAX_ANSWER, signal);
       if (isNone(text)) return null;

@@ -4,8 +4,8 @@
  * at home, so no question ever names two wallets together. The address comes in
  * the body, which our code writes to no log.
  */
-import { USDC, USDT } from "../src/core/config.ts";
-import { counted, overspent } from "./budget.ts";
+import { CHAIN_ID, USDC, USDT } from "../src/core/config.ts";
+import { OVER, counted, isOver, overspent } from "./budget.ts";
 import { capped } from "./capped.ts";
 import { Limiter, type Limits, take, waitFor } from "./limit.ts";
 
@@ -15,7 +15,8 @@ const often: Limits[] = [
   { each: new Limiter(5, MINUTE), all: new Limiter(100, MINUTE) },
   { each: new Limiter(15, MINUTE), all: new Limiter(100, MINUTE) },
 ];
-const UNITS = 2 * 120;
+/** The two searches, and at most this much for the number of the chain. */
+const UNITS = 2 * 120 + 10;
 /** The most the node hands out at once. A personal wallet has fewer; for a busy one the answer says that it is not complete. */
 const PAGE = "0x3e8";
 const MAX_ANSWER = 4_000_000;
@@ -55,6 +56,7 @@ function lastFrom(incoming: Row[], of: string) {
 const fail = (status: number, error: string, headers?: HeadersInit) => Response.json({ error }, { status, headers });
 const UNREAD = "The history of this address could not be read.";
 const NO_KEY = "This server has no node key, so it cannot look up who filled a wallet. Whoever runs it has to set BSC_RPC_URL.";
+const WRONG = "This server's node refuses its key or is not on BNB Chain, so it cannot look up who filled a wallet. Whoever runs it has to correct BSC_RPC_URL.";
 
 export async function POST(req: Request): Promise<Response> {
   const asked = (await req.json().catch(() => null)) as { of?: unknown } | null;
@@ -64,26 +66,39 @@ export async function POST(req: Request): Promise<Response> {
   if (!take(often, who)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(waitFor(often, who)) });
   const node = process.env.BSC_RPC_URL;
   if (!node) return fail(501, NO_KEY);
+  if (!/^https?:\/\//.test(node)) return fail(501, WRONG);
   const spent = overspent(who, UNITS);
   if (spent) return fail(429, spent);
 
   // BNB sent for fees ties two wallets together as well as USDT does, so it asks for both, also when a contract passed them on.
   const search = { fromBlock: "0x0", toBlock: "latest", category: ["external", "internal", "erc20"], excludeZeroValue: true, maxCount: PAGE, order: "desc", withMetadata: true };
-  const calls = [{ toAddress: of }, { fromAddress: of }].map((side, id) => ({ jsonrpc: "2.0", id, method: "alchemy_getAssetTransfers", params: [{ ...search, ...side }] }));
+  const searches = [{ toAddress: of }, { fromAddress: of }].map((side, id) => ({ jsonrpc: "2.0", id, method: "alchemy_getAssetTransfers", params: [{ ...search, ...side }] }));
+  // The same key opens other chains as well, and there this wallet may have no past at all.
+  const calls = [...searches, { jsonrpc: "2.0", id: searches.length, method: "eth_chainId", params: [] }];
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]);
   try {
     const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal, redirect: "error" });
     const res = await counted(coming, who, UNITS, req.signal);
-    if (!res.ok) throw new Error("refused");
     const text = await capped(res, MAX_ANSWER, signal);
-    const answers = JSON.parse(text) as { id?: unknown; result?: { transfers?: Row[]; pageKey?: unknown } }[];
-    if (!Array.isArray(answers) || answers.length !== calls.length) throw new Error("not both answers");
+    if (isOver(res.status, text)) return fail(429, OVER);
+    if (res.status === 401 || res.status === 403) return fail(501, WRONG);
+    if (!res.ok) throw new Error("refused");
+    const all = JSON.parse(text) as { id?: unknown; result?: unknown }[];
+    if (!Array.isArray(all) || all.length !== calls.length) throw new Error("not every answer");
+    const chain = all.find((a) => a.id === searches.length)?.result;
+    if (typeof chain !== "string") throw new Error("no chain");
+    if (Number(chain) !== CHAIN_ID) return fail(501, WRONG);
+    const answers = all.filter((a) => a.id !== searches.length) as { id?: unknown; result?: { transfers?: Row[]; pageKey?: unknown } }[];
     const others = new Set<string>();
     for (const { result } of answers) {
       // Read in full or not at all: a part taken for the whole would call a linked wallet clean.
       if (!Array.isArray(result?.transfers)) throw new Error("no list");
       for (const t of result.transfers)
-        for (const a of [t.from, t.to]) if (typeof a === "string" && ADDRESS.test(a)) others.add(a.toLowerCase());
+        // Whoever makes a contract pays to nobody.
+        for (const a of t.to == null ? [t.from] : [t.from, t.to]) {
+          if (typeof a !== "string" || !ADDRESS.test(a)) throw new Error("no address");
+          others.add(a.toLowerCase());
+        }
     }
     others.delete(of.toLowerCase());
     const incoming = answers.find((a) => a.id === 0)!.result!.transfers!;

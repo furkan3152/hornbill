@@ -7,7 +7,7 @@ import { type Hex, type Log, parseEventLogs } from "viem";
 import { poolAbi } from "../src/core/abi.ts";
 import { POOL, PP_USDT } from "../src/core/config.ts";
 import { payee } from "../src/core/payout.ts";
-import { counted, isDrained, overspent } from "./budget.ts";
+import { FREE, counted, isDrained, overspent } from "./budget.ts";
 import { capped } from "./capped.ts";
 import { Limiter, type Limits, take } from "./limit.ts";
 
@@ -25,8 +25,6 @@ const BATCH = 50;
 /** One receipt has about 10,000 characters. */
 const MAX_ANSWER = 5_000_000;
 const TIMEOUT_MS = 20_000;
-/** Without a key of our own, and when that one has nothing left. */
-const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
 const HASH = /^0x[0-9a-f]{64}$/;
 
 /** What the page gets for one payment: the receiver, if it had one, and the amount. */
@@ -36,8 +34,8 @@ const known = new Map<Hex, Got>();
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** Only what the pool itself calls a payment out of this kind of money. */
-function read(receipt: { status?: unknown; logs?: unknown } | null | undefined): Got | null {
-  if (receipt?.status !== "0x1" || !Array.isArray(receipt.logs)) return null;
+function read(hash: Hex | undefined, receipt: { transactionHash?: unknown; status?: unknown; logs?: unknown } | null | undefined): Got | null {
+  if (!hash || receipt?.transactionHash !== hash || receipt.status !== "0x1" || !Array.isArray(receipt.logs)) return null;
   const logs = receipt.logs as Log[];
   if (!parseEventLogs({ abi: poolAbi, eventName: "Transacted", logs }).some((l) => same(l.address, POOL.poolVault) && same(l.args.asset, PP_USDT))) return null;
   const { to, usdt } = payee(logs);
@@ -49,15 +47,16 @@ async function lookUp(who: string, hashes: Hex[], left: AbortSignal) {
   const signal = AbortSignal.any([left, AbortSignal.timeout(TIMEOUT_MS)]);
   const units = hashes.length * UNITS;
   const paid = overspent(who, units) ? undefined : process.env.BSC_RPC_URL;
-  for (const node of paid ? [paid, PUBLIC_RPC] : [PUBLIC_RPC]) {
+  for (const node of paid ? [paid, ...FREE] : FREE) {
     const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal, redirect: "error" });
-    const res = await (node === paid ? counted(coming, who, units, left) : coming);
+    const res = await (node === paid ? counted(coming, who, units, left) : coming.catch(() => null));
+    if (!res) continue;
     const text = await capped(res, MAX_ANSWER, signal);
-    if (node === paid && isDrained(res.status, text)) continue;
+    if (node === paid ? isDrained(res.status, text) : !res.ok) continue;
     if (!res.ok) return;
     for (const a of JSON.parse(text) as { id: number; result?: object }[]) {
-      const got = read(a.result);
-      if (got && hashes[a.id]) known.set(hashes[a.id]!, got);
+      const got = read(hashes[a.id], a.result);
+      if (got) known.set(hashes[a.id]!, got);
     }
     return;
   }

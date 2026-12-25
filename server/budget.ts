@@ -4,6 +4,12 @@
  */
 import { Limiter, type Limits, inDays, own, take, waitFor } from "./limit.ts";
 
+/**
+ * Free nodes for the time when it has nothing left, or when nobody has given this server a key.
+ * They hear of small wallets then, so they are none of those that the browser asks about the refill wallet.
+ */
+export const FREE = ["https://bsc-mainnet.public.blastapi.io", "https://bsc-dataseed1.ninicoin.io"];
+
 const DAY = 24 * 3_600_000;
 /** The units of a month: 30 million with a free account. For any other plan BSC_RPC_UNITS says how many. */
 const MONTH = Number(process.env.BSC_RPC_UNITS) || 30_000_000;
@@ -15,14 +21,13 @@ const MONTH = Number(process.env.BSC_RPC_UNITS) || 30_000_000;
 const month: Limits = { each: new Limiter(MONTH / 5, 31 * DAY), all: new Limiter(MONTH, 31 * DAY) };
 const KEPT = MONTH / 3;
 /**
- * A page that is open all day asks for most while the pool's index is down, because it looks every
- * few seconds then. One visitor has enough for one page on such a day, and for several on any
- * other, also while a deposit waits for its approval. The first share is there for people who have
- * asked for little so far, so a few strangers cannot take everything.
+ * A page that is open all day asks for most while a payment does not show up, because it looks
+ * every minute then. One visitor has enough for several pages on such a day. The first share is
+ * there for people who have asked for little so far, so a few strangers cannot take everything.
  */
 const budget: Limits[] = [
   { each: new Limiter(200_000, DAY), all: new Limiter(5_000_000, DAY) },
-  { each: new Limiter(2_600_000, DAY), all: new Limiter(10_000_000, DAY) },
+  { each: new Limiter(1_400_000, DAY), all: new Limiter(10_000_000, DAY) },
 ];
 /**
  * What no free node gives out: the pool's past. Whoever takes money out in public while the pool's
@@ -62,5 +67,8 @@ export async function counted(answer: Promise<Response>, who: string, units: num
   if (res.ok || res.status === 400) pay(who, units, kept);
   return res;
 }
+/** What to say when the node's own month is over. This server may have started after most of it was used. */
+export const OVER = "Many people have asked BNB Chain through this page this month. Try again next month.";
+export const isOver = (status: number, text: string) => isDrained(status, text) && /month/i.test(text);
 /** Whether a node says that it has nothing left for us, with its status or inside the answer. */
 export const isDrained = (status: number, text: string) => status === 429 || /"code"\s*:\s*429\b/.test(text);

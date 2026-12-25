@@ -17,6 +17,13 @@ it("starts again when the time is over, and not before, and says how long that i
   vi.advanceTimersByTime(1);
   expect([l.take("a", 2), l.take("a")]).toEqual([true, false]);
 });
+it("starts again when the clock was ahead and has been set right, and not only when the old time comes round", () => {
+  const l = new Limiter(1, 10_000);
+  vi.setSystemTime(90_000_000);
+  expect([l.take("a"), l.take("a")]).toEqual([true, false]);
+  vi.setSystemTime(1_000_000);
+  expect([l.take("a"), l.take("a"), l.wait]).toEqual([true, false, 10]);
+});
 it("forgets the oldest visitors and never grows past its size, and one it knows pushes nobody out", () => {
   const l = new Limiter(2, 10_000, 100);
   for (let i = 0; i < 5000; i++) l.take(`k${i}`);

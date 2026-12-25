@@ -22,7 +22,7 @@ let node: (body: any[]) => Response;
 const secret = "https://node.example/v2/secret-node-key";
 beforeEach(() => {
   [asked, chain] = [[], new Map()];
-  node = (body) => Response.json(body.map((c) => ({ jsonrpc: "2.0", id: c.id, result: chain.get(c.params[0]) ?? null })).reverse());
+  node = (body) => Response.json(body.map((c) => ({ jsonrpc: "2.0", id: c.id, result: chain.has(c.params[0]) ? { transactionHash: c.params[0], ...chain.get(c.params[0]) } : null })).reverse());
   vi.resetModules();
   vi.stubEnv("BSC_RPC_URL", secret);
   vi.stubGlobal("fetch", async (url: string, i: RequestInit) => {
@@ -71,6 +71,10 @@ describe("the server's answer about everybody's payments", () => {
     chain.set(id(6), receipt([spent(), moved(AAVE, SMALL, e(20))]));
     expect((await got(all)).at(-1)).toEqual([SMALL, String(e(20))]);
   });
+  it("takes no answer about another payment for one about this", async () => {
+    chain.set(id(1), { ...receipt([spent(), moved(AAVE, OTHER, e(100))]), transactionHash: id(2) });
+    expect(await got([id(1)])).toEqual([null]);
+  });
   it("leaves out what the node did not answer, and never shows the node's address", async () => {
     chain.set(id(1), receipt([spent(), moved(AAVE, SMALL, e(20))]));
     for (const bad of [() => new Response(secret, { status: 500 }), () => new Response("x".repeat(9_000_000)), () => Response.json({ error: secret }), () => { throw new Error(secret); }]) {
@@ -114,7 +118,8 @@ describe("many visitors", () => {
     expect(looked()).toBeLessThanOrEqual(2000);
   });
   it("asks a node that costs nothing when the budget for the other is used up, or when that one says so itself", async () => {
-    const free = "https://bsc-dataseed.bnbchain.org";
+    // None that the browser asks about the refill wallet.
+    const [free, spare] = ["https://bsc-mainnet.public.blastapi.io", "https://bsc-dataseed1.ninicoin.io"];
     for (const n of [1, 2, 3, 4]) chain.set(id(n), receipt([spent(), moved(AAVE, SMALL, e(n))]));
     const { overspent, pay } = await import("../server/budget.ts");
     while (!overspent("6.6.6.6", 20)) pay("6.6.6.6", 20_000);
@@ -123,15 +128,17 @@ describe("many visitors", () => {
     const used = { code: 429, message: "Monthly capacity limit exceeded." };
     for (const [n, no] of [[2, () => new Response("no", { status: 429 })], [3, () => Response.json([{ id: 0, error: used }])]] as const) {
       asked = [];
-      node = (body) => (asked.length === 1 ? no() : Response.json(body.map((c) => ({ id: c.id, result: chain.get(c.params[0]) }))));
+      node = (body) => (asked.length === 1 ? no() : Response.json(body.map((c) => ({ id: c.id, result: { transactionHash: c.params[0], ...chain.get(c.params[0]) } }))));
       expect(await (await ask([id(n)], "7.7.7.7")).json()).toEqual({ got: [[SMALL, String(e(n))]] });
       expect(asked.map((a) => a.url)).toEqual([secret, free]);
     }
-    // When that one has nothing left either, it stays unknown.
-    asked = [];
-    node = () => new Response("no", { status: 429 });
-    expect(await (await ask([id(4)], "7.7.7.7")).json()).toEqual({ got: [null] });
-    expect(asked).toHaveLength(2);
+    // When none has anything left, it stays unknown.
+    for (const no of [() => new Response("no", { status: 429 }), () => { if (asked.length > 1) throw new TypeError("fetch failed"); return new Response("no", { status: 429 }); }]) {
+      asked = [];
+      node = no;
+      expect(await (await ask([id(4)], "7.7.7.7")).json()).toEqual({ got: [null] });
+      expect(asked.map((a) => a.url)).toEqual([secret, free, spare]);
+    }
   });
 });
 

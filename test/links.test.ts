@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (_: string, i: RequestInit) => {
     signals.push(i.signal!);
     const calls = JSON.parse(String(i.body)) as { id: number; method: string }[];
-    return Response.json(calls.map(({ id, method }) => ({ id, result: method === "eth_getTransactionReceipt" ? null : { transfers: id === 0 ? incoming : [] } })));
+    return Response.json(calls.map(({ id, method }) => ({ id, result: method === "eth_getTransactionReceipt" ? null : method === "eth_chainId" ? "0x38" : { transfers: id === 0 ? incoming : [] } })));
   });
 });
 afterEach(() => (vi.useRealTimers(), vi.unstubAllEnvs(), vi.unstubAllGlobals()));
@@ -73,7 +73,41 @@ it("names the last five that filled a wallet, in USDT or USDC, and never the wal
 it("reads no answer that is longer than any real one, also when it would make sense", async () => {
   const run = await load();
   for (const [n, status] of [[3_900_000, 200], [4_000_000, 502]] as const) {
-    vi.stubGlobal("fetch", async () => Response.json([{ id: 0, result: { transfers: [], pad: "x".repeat(n) } }, { id: 1, result: { transfers: [] } }]));
+    vi.stubGlobal("fetch", async () => Response.json([{ id: 0, result: { transfers: [], pad: "x".repeat(n) } }, { id: 1, result: { transfers: [] } }, { id: 2, result: "0x38" }]));
     expect([n, (await ask(run, { of: OF })).status]).toEqual([n, status]);
   }
+});
+
+it("says nothing about a wallet when its node is on another chain or refuses the key, and names what has to be corrected", async () => {
+  const run = await load();
+  const said = async () => {
+    const r = await ask(run, { of: OF }, "8.8.8.8");
+    return [r.status, ((await r.json()) as { error?: string }).error];
+  };
+  const wrong = [501, "This server's node refuses its key or is not on BNB Chain, so it cannot look up who filled a wallet. Whoever runs it has to correct BSC_RPC_URL."];
+  // The same key opens other chains, and there this wallet has no past at all.
+  vi.stubGlobal("fetch", async () => Response.json([{ id: 0, result: { transfers: [] } }, { id: 1, result: { transfers: [] } }, { id: 2, result: "0x1" }]));
+  expect(await said()).toEqual(wrong);
+  for (const status of [401, 403]) {
+    vi.stubGlobal("fetch", async () => new Response("Must be authenticated!", { status }));
+    expect(await said()).toEqual(wrong);
+  }
+  const none = vi.fn();
+  vi.stubGlobal("fetch", none);
+  for (const url of ["hello", "node.example/v2/key"]) {
+    vi.stubEnv("BSC_RPC_URL", url);
+    expect(await said()).toEqual(wrong);
+  }
+  expect(none).not.toHaveBeenCalled();
+});
+
+it("calls no history whole in which an address cannot be read: the one that is missing may be the savings wallet", async () => {
+  const run = await load();
+  for (const bad of [{ ...row(wallet(5)), from: "0x5" }, { ...row(wallet(5)), from: null }, { ...row(wallet(5)), to: "odd" }]) {
+    incoming = [row(wallet(4)), bad];
+    expect((await ask(run, { of: OF }, "9.9.9.9")).status, JSON.stringify([bad.from, bad.to])).toBe(502);
+  }
+  // Whoever makes a contract pays to nobody.
+  incoming = [row(wallet(4)), { ...row(OF), to: null }];
+  expect(await (await ask(run, { of: OF }, "9.9.9.9")).json()).toMatchObject({ with: [wallet(4)], complete: true });
 });
