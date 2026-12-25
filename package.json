@@ -25,6 +25,7 @@
     "recover": "tsx scripts/recover.ts",
     "test": "vitest run --exclude 'test/fork-*'",
     "test:fork": "vitest run --no-file-parallelism test/fork-",
+    "test:random": "tsx test/random.ts",
     "test:browser": "tsx test/fork-browser.ts"
   },
   "dependencies": {

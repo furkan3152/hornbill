@@ -11,6 +11,7 @@ Overcoat moves people's money, so we tried hard to break it. This page says what
 | **Rules, sentences, server** | 908 unit tests. [GitHub runs them](https://github.com/furkan3152/hornbill/actions) with every change | `npm test` |
 | **The whole way on a copy of BNB Chain mainnet** | 20 tests with the pool's real contracts, real proofs and the relayer's signed terms: [refills and who is asked what](../test/fork-keeper.test.ts), [a relayer that lies or falls silent, and two devices at once](../test/fork-spend.test.ts), [the way out with the 12 words alone](../test/fork-recover.test.ts), [the seal](../test/fork-seal.test.ts) | `npm run test:fork` |
 | **The built page on such a copy** | [One long walk](../test/fork-browser.ts) in Chromium, from the front page to the way home, and again while 0xbow's index and relayer do not answer | `npm run test:browser` |
+| **Random use** | 600 random sequences of presses, broken lines, closed pages, second devices and a lying relayer in [a made-up world](../test/random.ts): nothing paid twice, nothing lost | `npm run test:random` |
 | **The hiding itself** | [An attack on our own users](attack.md), 1,216 refills | `npm run attack` |
 | **The repairs** | 80 tests, each run with its repair and without it | `npm run proof` |
 
