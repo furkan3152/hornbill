@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LINKED, MOST_IN, REFILLS } from "../src/core/config.ts";
 import type { Count } from "../src/core/guess.ts";
 import { EMPTY, type View } from "../src/core/keeper.ts";
-import { type Act, type Moment, type Now, read, sayNow } from "../src/ui/now.ts";
+import { type Act, type Moment, type Now, firstSize, gaveElsewhere, read, sayNow } from "../src/ui/now.ts";
 
 const e = (n: number) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
 const T = 1_798_000_000;
@@ -16,7 +16,7 @@ const count = (place: number, enough: number | null = place >= 4 ? null : T + 6 
 const counts = (place: number, enough?: number | null): View["counts"] => Object.fromEntries(REFILLS.map((r) => [r, count(place, enough)])) as View["counts"];
 const pool = (o: { ready?: number; waiting?: number; refused?: number }) => ({ ready: o.ready ? [note(o.ready)] : [], waiting: o.waiting ? [note(o.waiting)] : [], refused: o.refused ? [note(o.refused)] : [] });
 const loose = (usdt = 0, shares = 0) => ({ usdt: e(usdt), bnb: e(0.001), shares: e(shares) });
-const paidOut = (to: Address, days = 3) => ({ to, time: T - days * DAY, usdt: e(20), shares: e(20), hash: HASH }) as unknown as NonNullable<View["payments"]>[number];
+const paidOut = (to: Address | null, days = 3, usdt = 20) => ({ to, time: T - days * DAY, usdt: e(usdt), shares: e(usdt), hash: HASH }) as unknown as NonNullable<View["payments"]>[number];
 const attempt = { to: SMALL, usdt: String(e(20)), shares: String(e(20)), input: HASH, at: T - 100, outputs: [HASH] };
 
 /** 300 USDT ready, enough others, the day has come. */
@@ -70,6 +70,14 @@ describe("the same becomes the next step when nothing can be paid out", () => {
       expect(`${n.title} ${n.text}`).toContain(`${usdt}.00 USDT`);
       expect(n.also).toContain("back");
     }
+  });
+  it("does not advise to pay in again what 0xbow has just refused", () => {
+    const back = { ...pool({}), denied: e(50) };
+    const n = say({ pool: back, loose: loose(50.3) });
+    expect(n).toMatchObject({ title: "0xbow refused this money", next: "back", also: expect.arrayContaining(["fill"]) });
+    expect(say({ pool: { ...pool({ ready: 300 }), denied: e(50) }, loose: loose(50.3) }).asides).toMatchObject([{ act: "back" }]);
+    // Other money, or more of it.
+    for (const usdt of [20, 80]) expect(say({ pool: back, loose: loose(usdt) })).toMatchObject({ title: "Not in the pool yet", next: "fill" });
   });
   it("counts no deposit twice while it is on its way", () => {
     const sent = { hash: HASH, count: 1, commitment: HASH, at: T - 60 } as const;
@@ -242,4 +250,49 @@ it("leads to the transaction that has not been seen yet, whether it is what the 
 
 it("says what stays behind when a refill is more than there is", () => {
   expect(say({ pool: pool({ ready: 15 }) }).text).toBe("Too little is left for 20 USDT. The fee comes on top, and 1 to 2 USDT of each deposit stay behind.");
+});
+
+describe("a payment that is open and whose deposit 0xbow has refused meanwhile", () => {
+  const open = { ...attempt, input: `0x${"cd".repeat(32)}` as Hex };
+  const refused = { ...note(50), commitment: open.input };
+  it.each<[string, Partial<View>]>([
+    ["for this small wallet", { open }],
+    ["for an older one", { open: { ...open, to: OLD } }],
+    ["for the savings", { open: { ...open, home: true } }],
+  ])("%s: only taking the deposit out helps", (_, p) => {
+    for (const ready of [0, 300]) {
+      const n = say({ ...p, pool: { ...pool({ ready }), refused: [refused] } });
+      expect(n).toMatchObject({ title: "0xbow refused this deposit", next: "refused", tx: (p.open as { txHash?: Hex }).txHash });
+      expect(acts(n)).not.toContain("retry");
+      expect(acts(n)).not.toContain("pay");
+    }
+  });
+  it("is still on its way when another deposit was refused", () => expect(say({ open, pool: pool({ ready: 300, refused: 50 }) })).toMatchObject({ title: "Still on its way", next: "retry" }));
+});
+
+it("asks what others see only once this small wallet has had a refill", () => {
+  const home = { came: { usdt: 498, home: true } };
+  expect(acts(say({}, home))).not.toContain("see");
+  expect(acts(say({}, { came: { usdt: 20 } }))).toContain("see");
+  expect(acts(say({ payments: [paidOut(SMALL)] }, home))).toContain("see");
+});
+
+describe("a sum that another wallet of the same person got", () => {
+  const second = { small: [{ at: OLD, since: 1 }, { at: SMALL, since: 2 }] };
+  const chosen = (ready: number, ...paid: NonNullable<View["payments"]>) => firstSize(view({ ...second, pool: pool({ ready }), payments: paid }));
+  it("is not the one that is chosen for the next", () => {
+    expect([chosen(300), chosen(15)]).toEqual([20, 10]);
+    const old = (usdt: number) => paidOut(OLD, 30, usdt);
+    expect([chosen(300, old(20)), chosen(300, old(50)), chosen(300, old(20), old(10)), chosen(300, old(20), old(10), old(5)), chosen(15, old(10))]).toEqual([10, 20, 5, 50, 5]);
+    // Nor when nobody knows whom it went to, or when it went home.
+    expect([chosen(300, paidOut(null)), chosen(300, paidOut("0x5555555555555555555555555555555555555555"))]).toEqual([10, 10]);
+    // There is no other one.
+    expect([chosen(8, old(5)), chosen(1000, ...REFILLS.map(old))]).toEqual([5, 20]);
+  });
+  it("may be the one that this small wallet had before", () => expect(chosen(300, paidOut(SMALL))).toBe(20));
+  it("is told from others to the cent, for the pool counts in shares", () => {
+    const v = view({ ...second, payments: [{ ...paidOut(OLD), usdt: e(20) - 3n }] });
+    expect(REFILLS.filter((r) => gaveElsewhere(v, r))).toEqual([20]);
+    expect(REFILLS.some((r) => gaveElsewhere(view({ payments: null }), r))).toBe(false);
+  });
 });

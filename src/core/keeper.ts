@@ -4,13 +4,13 @@
  * pool or out of it only when a button is pressed. It draws nothing, so the
  * screens, the tests and the practice run all work with the same few commands.
  */
-import { type Address, type Hex, type PublicClient, encodeFunctionData, erc20Abi, getAbiItem, getAddress, parseAbi, parseEther } from "viem";
+import { type Address, type Hex, type PublicClient, encodeFunctionData, erc20Abi, formatEther, getAbiItem, getAddress, parseAbi, parseEther } from "viem";
 import { NO_ANSWER, REFUSED, readable } from "../readable.ts";
-import { Damaged, type Kept, type SentDeposit, type SentStep, type SmallWallet, type Store } from "../store.ts";
+import { Busy, Damaged, type Kept, type SentDeposit, type SentStep, type SmallWallet, type Store } from "../store.ts";
 import { LEAST_IN, LINKED, LOST_AFTER, MOST_IN, POOL, PP_USDT, type Refill, UNREAD, USDT } from "./config.ts";
 import { type Deal, deal } from "./crowd.ts";
 import { filled, withDay } from "./day.ts";
-import { Gone, type PoolNotes, type Step, poolNotes, screened, sharesToUsdt, shield, takeOutInPublic } from "./flows.ts";
+import { Gone, type PoolNote, type PoolNotes, type Step, deniedBefore, poolNotes, screened, sharesToUsdt, shield, takeOutInPublic } from "./flows.ts";
 import { type Count, counts } from "./guess.ts";
 import type { Ways } from "./nodes.ts";
 import { COMPANY, IsContract, type Partners, type Pocket, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
@@ -18,7 +18,7 @@ import type { Payee } from "./payout.ts";
 import { type Pool, answered, assertSealed, readRegistration, registerKeystore } from "./pool.ts";
 import { type Attempt, type Payment, type SpendStage, assertReceiver, payOut, payments, settleAttempt } from "./spend.ts";
 import { type Send, Unconfirmed, isNoFee } from "./tx.ts";
-import { type Question, type RefillWallet, accountOf, makeWords, quiz, readWords } from "./words.ts";
+import { type Question, type RefillWallet, accountOf, fairPrice, makeWords, quiz, readWords } from "./words.ts";
 import { NAME } from "../name.ts";
 
 export interface Tools {
@@ -142,7 +142,10 @@ const rateAbi = parseAbi(["function previewRedeem(uint256) view returns (uint256
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const seconds = () => Math.floor(Date.now() / 1000);
-const total = (n: PoolNotes) => [...n.ready, ...n.waiting, ...n.refused].reduce((s, x) => s + x.shares, 0n);
+/** To the cent, and without cents when there are none. */
+const sum = (usdt: bigint) => Number(formatEther(usdt)).toFixed(2).replace(".00", "");
+const inPool = (n: PoolNotes) => [...n.ready, ...n.waiting, ...n.refused];
+const total = (n: PoolNotes) => inPool(n).reduce((s, x) => s + x.shares, 0n);
 const unique = (l: Address[]) => l.filter((a, i) => l.findIndex((b) => same(a, b)) === i);
 const isSmall = (k: Kept, a: Address) => k.small.some((s) => same(s.at, a));
 /** The big wallets: whoever filled the refill wallet or a small one, and where money went home to. */
@@ -156,11 +159,11 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     view = { ...view, ...p };
     for (const fn of watchers) fn();
   };
-  /** What the last command could not wait for. */
-  let pending: Pending["of"] | null = null;
+  /** What the last command could not wait for. "tab": another one was busy. */
+  let pending: Pending["of"] | "tab" | null = null;
   const say = (by: "command" | "look", e: unknown) => {
     const text = readable(e);
-    if (by === "command") pending = e instanceof Pending ? e.of : null;
+    if (by === "command") pending = e instanceof Pending ? e.of : e instanceof Busy ? "tab" : null;
     // A look moves nothing, so the chain can have refused nothing. And it may come right after a way out that has worked.
     patch({ trouble: by === "look" ? text.replace(" Your money has not moved.", "").replace(REFUSED, NO_ANSWER) : text, by });
   };
@@ -169,7 +172,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   };
 
   /** Now it is known what became of the last one. A command had said that nobody knows. */
-  const known = (of: Pending["of"]) => {
+  const known = (of: NonNullable<typeof pending>) => {
     if (view.by === "command" && pending === of) quiet("command");
   };
 
@@ -183,7 +186,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   const account = (words: string) => (mine?.words === words ? mine : (mine = { words, account: accountOf(words) })).account;
   const reset = () => {
     life++;
-    [opened, rescue, mine, dealt, seenUsdt, misses] = [null, null, null, null, 0n, 0];
+    [opened, rescue, mine, dealt, seenUsdt, misses, passed] = [null, null, null, null, 0n, 0, null];
     payees.clear();
   };
   /** Who got which payment, as far as this page has heard. */
@@ -303,18 +306,33 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   /** Two payments can follow one another with the same note. */
   const nameOf = (a: Attempt) => [a.input, a.to.toLowerCase(), a.usdt].join();
   const settled = new Map<string, "done" | "lost">();
+  /** One that can never go through any more, until the screen can say what did. `pressed`: a button was, and nothing came of it. */
+  let passed: { attempt: Attempt; pressed: boolean } | null = null;
   /** What became of a payment that was handed over. */
-  async function settlePayment(k: Kept, pool: Pool): Promise<{ attempt: Attempt; state: "open" | "unspent" | "done" | "lost" } | null> {
+  async function settlePayment(k: Kept, pool: Pool, pressed = false): Promise<{ attempt: Attempt; state: "open" | "unspent" | "done" | "lost" } | null> {
     const attempt = (await latest(k))?.attempt;
     if (!attempt) return null;
-    const state = await settleAttempt({ session: pool.session, client, attempt });
+    // Without `outputs` no proof of it has left this device.
+    const state = attempt.outputs ? await settleAttempt({ session: pool.session, client, attempt }) : "unspent";
     if (state === "done" || state === "lost") {
       settled.set(nameOf(attempt), state);
+      if (state === "lost" && !attempt.turnedAway) passed = { attempt, pressed };
       // Until everything that left the pool has been read again, the screen cannot say that this one arrived. So nobody may pay meanwhile.
       patch({ payments: null, counts: null });
       await update(k, (k) => (k.attempt?.input === attempt.input ? without(k, "attempt") : k));
     }
     return { attempt, state };
+  }
+
+  /** Of two payments with the same note only one goes through. When it was not the last one, the person has to hear which. */
+  function sayPassed(paid: Payment[]) {
+    if (!passed) return;
+    const { attempt: a, pressed } = passed;
+    passed = null;
+    const other = paid.find((p) => p.spent?.some((n) => same(n, a.input)));
+    // Without a receiver it was no payment, and the same one once more has simply arrived.
+    if (!other?.to || (same(other.to, a.to) && sum(other.usdt) === sum(BigInt(a.usdt)))) return;
+    say("command", new Error(`${pressed ? "Nothing was sent now. " : ""}Your last payment, ${sum(BigInt(a.usdt))} USDT to ${short(a.to)}, did not go through. Another one did: ${sum(other.usdt)} USDT to ${short(other.to)}.`));
   }
 
   let seenUsdt = 0n;
@@ -449,9 +467,11 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const fresh = !opened;
     const pool = await session(me);
     if (!fresh) await answered(pool.session.discoverNotes());
-    const notes = await screened(await notesOf(pool), pool.screening());
+    const lists = pool.screening();
+    const notes = await screened(await notesOf(pool), lists);
+    const denied = lists?.refused.size ? await deniedBefore(pool.session, lists, notes.refused) : 0n;
     if (gone()) return;
-    patch({ pool: notes, sealed: pool.sealed });
+    patch({ pool: denied ? { ...notes, denied } : notes, sealed: pool.sealed });
     await settlePayment(k, pool);
     const missed = pool.missed();
     if (missed) throw missed;
@@ -464,19 +484,26 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     // Whoever else got something may be a small wallet that was filled on another device.
     ways.away(...receiversOf(paid).filter((a) => !ways.isHome(a)));
     patch({ payments: paid, unread: !paid });
-    if (paid && !view.open) known("payment");
+    if (!paid) return;
+    if (!view.open) known("payment");
+    // Something has left the pool or come in, so whatever the other tab was doing is done.
+    known("tab");
+    sayPassed(paid);
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let failed = false;
+  /** Looks in a row that could not see everything. */
+  let blind = 0;
   const began = Date.now();
   /** Waiting for money or for the chain takes seconds, waiting for the pool's approval minutes. */
   const delay = () => {
-    if (failed || (view.pool && !view.payments)) return 10_000;
+    // Whoever does not answer for a while gets asked less: each network has only so many questions a day, and the way out needs some.
+    if (blind) return blind <= 4 ? 10_000 : blind <= 10 ? 30_000 : blind <= 17 ? 60_000 : 300_000;
     const under = Math.max(view.sent?.at ?? 0, view.step?.at ?? 0, view.open?.outputs ? view.open.at : 0);
     if (under) return Date.now() / 1000 - under < 3600 ? 10_000 : 60_000;
-    if (view.pool?.waiting.length) return 60_000;
+    if (view.pool?.waiting.length) return Date.now() / 1000 - Math.max(...view.pool.waiting.map((n) => n.since)) < 3600 ? 60_000 : 300_000;
     if (view.pool?.ready.length) return 300_000;
     const open = Date.now() - began;
     return open < 900_000 ? 5_000 : open < 7_200_000 ? 30_000 : 120_000;
@@ -499,6 +526,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       } finally {
         looking = null;
         reading = false;
+        blind = failed || (view.pool && !view.payments) ? blind + 1 : 0;
         // Somebody may let this page read its storage after all.
         if (!stopped && (view.address || (failed && !view.damaged))) timer = setTimeout(look, delay());
       }
@@ -530,15 +558,16 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     return done;
   }
 
-  const landed = (a: Attempt) => new Error(`Your last payment went through after all, so nothing was sent now. Look at ${a.home ? "the wallet that it went to" : "your small wallet"} before you go on.`);
+  const landed = (k: Kept, a: Attempt) => new Error(`Your last payment went through after all, so nothing was sent now. Look at ${a.home ? "the wallet that it went to" : same(a.to, k.small.at(-1)?.at ?? a.to) ? "your small wallet" : `your older small wallet ${short(a.to)}`} before you go on.`);
   /** `home`: money for the big wallet, and no refill. */
   async function pay(k: Kept, pool: Pool, shown: Attempt | null, { to, usdt, gas, home }: { to: Address; usdt: number; gas: boolean; home?: true }, step: (s: SpendStage) => void) {
-    const last = await settlePayment(k, pool);
-    if (last?.state === "done") throw landed(last.attempt);
+    const last = await settlePayment(k, pool, true);
+    if (last?.state === "done") throw landed(k, last.attempt);
     const before = !last && shown ? settled.get(nameOf(shown)) : undefined;
-    if (before === "done") throw landed(shown!);
+    if (before === "done") throw landed(k, shown!);
     // Another one may have taken its place, so whoever pressed the button has to see first what has changed.
-    if (last?.state === "lost" || (!last && shown && !before)) throw new Error("Your last payment has ended meanwhile, perhaps in another tab, so nothing was sent now. Look at your payments before you go on.");
+    if (last?.state === "lost" || (!last && shown && !before)) throw new Error("Your last payment has ended meanwhile, perhaps in another tab, so nothing was sent now. Look at your balances before you go on.");
+    if (last?.state === "open" && view.pool?.refused.some((n) => same(n.commitment, last.attempt.input))) throw new Pending("payment", "0xbow has refused the deposit that your last payment came from, and that payment is still open. Take the refused deposit out in public first. Nothing was sent now.");
     if (last?.state === "open") throw new Pending("payment", `Your last payment is still open: it was handed over, and BNB Chain does not show yet what became of it. ${NAME} keeps looking. Nothing else was sent.`);
     const result = await payOut({
       session: pool.session,
@@ -551,6 +580,9 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       onStage: step,
       repeats: last?.state === "unspent" ? last.attempt : undefined,
       save: async (attempt) => void (attempt ? await insist(update(k, (k) => ({ ...k, attempt }))) : await update(k, (k) => without(k, "attempt"))),
+    }).catch((e) => {
+      // The one before it is still open. What is said here goes when that one arrives.
+      throw view.open?.outputs ? new Pending("payment", readable(e)) : e;
     });
     if (result.state === "open") throw new Pending("payment", `The payment was handed over, but it has not shown up on BNB Chain yet. ${NAME} keeps looking. If it does not come, try the same one again: only one of the two can go through.`);
     payees.set(result.txHash, { to, usdt: result.received });
@@ -644,7 +676,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         await assertLanded(k);
         const [has, price, rate, registered] = await Promise.all([balances(me.address), client.getGasPrice(), readRate(), readRegistration(client, me.address)]);
         if (has.usdt < parseEther(String(LEAST_IN))) throw new Error(`The refill wallet needs at least ${LEAST_IN} USDT to start. Send a little more to it from your savings wallet.`);
-        const missing = price * GAS_TO_START - has.bnb;
+        const missing = fairPrice(price) * GAS_TO_START - has.bnb;
         if (missing > 0n) throw new Error(`The refill wallet has too little BNB for the network fees. Send ${Number((missing + 10n ** 15n - 1n) / 10n ** 15n) / 1000} BNB to it from your savings wallet, never from a small one. Then try again.`);
         const pool = await relayed(me, "relayer");
         await assertSealed(pool);
@@ -751,7 +783,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           if (!(await older.session.discoverNotes().then(() => true, () => false))) rescue = await open(me, { exitOnly: true }).catch(() => older);
           return read(rescue!);
         });
-        const all = [...found.ready, ...found.waiting, ...found.refused];
+        const all = inPool(found);
         const lists = pool.screening();
         // Without the pool's own lists the screen is the last to know what was refused.
         const refused = async () => (lists ? (await screened(found, lists)).refused : all.filter((n) => shown.includes(n.commitment)));
@@ -787,6 +819,9 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           const rest = (await balances(me.address)).shares;
           if (rest > 0n) await written(k, sharesToUsdt(pool, rest, step)).catch((e) => Promise.reject(e instanceof Pending ? e : (last ?? e)));
           if (stays) throw truth ? partly(stays, truth) : stays;
+          // What a payment left over is not taken out by itself: that would show whose payment it was.
+          const isNew = ({ commitment }: PoolNote) => !notes.some((n) => n.commitment === commitment);
+          if (gone && which === "all" && inPool(await notesOf(pool)).some(isNew)) throw new Error(`Another payment has gone out meanwhile, perhaps from another device. What it left is still in the pool.${out ? " The rest of your money is out already and lies in your refill wallet." : ""}`);
           if (gone && !out && rest === 0n) throw gone;
         });
         await update(k, (k) => without(k, "step"));

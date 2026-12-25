@@ -1,5 +1,5 @@
 /** Reading the pool from BNB Chain alone, off nodes that each have their own idea of a long list. The chain is played here. */
-import { type Address, type Hex, encodeAbiParameters, encodeEventTopics, parseAbi, toHex } from "viem";
+import { type Address, type Hex, HttpRequestError, encodeAbiParameters, encodeEventTopics, parseAbi, toHex } from "viem";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { poolAbi } from "../src/core/abi.ts";
 import { KEYSTORE_START_BLOCK, POOL, POOL_START_BLOCK } from "../src/core/config.ts";
@@ -24,7 +24,7 @@ const client = {
   getLogs: async ({ address, fromBlock, toBlock }: { address: Address; fromBlock: bigint; toBlock: bigint }) => {
     asked.push({ address, from: fromBlock, to: toBlock });
     const no = refuses(toBlock - fromBlock + 1n);
-    if (no) throw new Error(no);
+    if (no) throw no.includes("too often") ? new HttpRequestError({ url: "https://node.test", status: 429, details: JSON.stringify({ error: no }) }) : new Error(no);
     return chain.filter((l) => l.address === address && l.blockNumber >= fromBlock && l.blockNumber <= toBlock);
   },
   readContract: async () => "still here",
@@ -96,4 +96,12 @@ it("gives up when the node gives out no old lists at all", async () => {
   refuses = () => "header not found";
   await expect(quickly(read())).rejects.toThrow("The pool's history could not be read from BNB Chain. Your money has not moved.");
   expect(asked.length).toBeLessThan(10);
+});
+
+it("stops at once when our own server gives no more today, and says until when", async () => {
+  // It would refuse a shorter list just as well.
+  let n = 0;
+  refuses = () => (++n > 3 ? "Your network has asked BNB Chain too often today. Try again tomorrow." : null);
+  await expect(quickly(read())).rejects.toThrow("Your network has asked BNB Chain too often today. Try again tomorrow. Your money has not moved.");
+  expect(asked).toHaveLength(4);
 });

@@ -1,6 +1,6 @@
 /** Money going into the pool and back out in public: everything that must be refused, with no chain and no service. */
 import { PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
-import { type Address, BaseError, type Hex, encodeAbiParameters, encodeEventTopics, encodeFunctionData, erc20Abi, maxUint256, parseAbi, parseEther } from "viem";
+import { type Address, BaseError, type Hex, HttpRequestError, encodeAbiParameters, encodeEventTopics, encodeFunctionData, erc20Abi, maxUint256, parseAbi, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "../src/core/config.ts";
@@ -283,6 +283,8 @@ describe("the notes that the SDK lists", () => {
     await expect(a.list()).rejects.toBe(late);
     a.unread.set(5n, new Error("HTTP request failed."));
     await expect(a.list()).rejects.toThrow("BNB Chain did not answer. Your money has not moved.");
+    a.unread.set(5n, new Error("RPC failed", { cause: SPENT_UP }));
+    await expect(a.list()).rejects.toThrow("Your network has asked BNB Chain too often today. Try again tomorrow. Your money has not moved.");
     a.unread.clear();
     expect(await a.list()).toEqual(["0x1 ACTIVE", "0x2 ACTIVE"]);
   });
@@ -303,9 +305,13 @@ describe("the notes that the SDK lists", () => {
   });
 });
 
+/** Our own server gives each network only so many answers a day. */
+const SPENT_UP = new BaseError("x", { cause: new HttpRequestError({ url: "https://node.test", status: 429, details: JSON.stringify({ error: "Your network has asked BNB Chain too often today. Try again tomorrow." }) }) });
 it("says in plain words that a service did not answer", async () => {
   vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
   await expect(fetchPublicRecord(LIVE)).rejects.toThrow("The pool's public index did not answer. Your money has not moved.");
   const down = { readContract: async () => { throw new Error("HTTP request failed."); } };
   await expect(readRegistration(down as never, account.address)).rejects.toThrow("BNB Chain did not answer. Your money has not moved.");
+  // Not "in a minute" when that is not true.
+  await expect(readRegistration({ readContract: async () => { throw SPENT_UP; } } as never, account.address)).rejects.toThrow("Your network has asked BNB Chain too often today. Try again tomorrow. Your money has not moved.");
 });

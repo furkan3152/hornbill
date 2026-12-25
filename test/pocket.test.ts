@@ -21,7 +21,8 @@ describe("what a pasted address gives away", () => {
   it("counts as apart or new only when the whole history was read", async () => {
     expect((await readPocket(client(0n), POCKET, [MAIN], says({ with: [SHOP], complete: true }))).link).toBe("apart");
     expect((await readPocket(client(0n), POCKET, [MAIN], says({ with: [], complete: true }))).link).toBe("new");
-    expect((await readPocket(client(0n), POCKET, [MAIN], says({ with: [SHOP], complete: false }))).link).toBe("unknown");
+    // It has had more payments than the server reads. Asking again changes nothing.
+    expect(await readPocket(client(0n), POCKET, [MAIN], says({ with: [SHOP], complete: false }))).toEqual({ link: "unknown", needsGas: true, never: "This wallet has had more payments than we can read, so we cannot tell whether it is tied to your other wallets. Take a new one." });
     expect((await readPocket(client(0n), POCKET, [MAIN], async () => Promise.reject(new Error("down")))).link).toBe("unknown");
   });
   it("asks for BNB only when there is too little to pay with", async () => {
@@ -43,10 +44,11 @@ describe("what a pasted address gives away", () => {
     expect(sent[0]).toContain(POCKET);
     expect(sent[0]!.toLowerCase()).not.toContain(MAIN.slice(2).toLowerCase());
   });
-  it("says why when the server can never read a history, and only then: one's own server may have no key", async () => {
+  it("says why when trying again in a minute does not help, and only then: one's own server may have no key, and ours answers only so often a day", async () => {
     const NO_KEY = "This server has no node key, so it cannot look up who filled a wallet.";
-    for (const [status, never] of [[501, NO_KEY], [502, undefined], [429, undefined]] as const) {
-      vi.stubGlobal("fetch", async () => Response.json({ error: NO_KEY }, { status }));
+    const TOMORROW = "Your network has asked BNB Chain too often today. Try again tomorrow.";
+    for (const [status, error, never] of [[501, NO_KEY, NO_KEY], [429, TOMORROW, TOMORROW], [502, NO_KEY, undefined], [429, undefined, undefined]] as const) {
+      vi.stubGlobal("fetch", async () => Response.json({ error }, { status }));
       expect(await readPocket(client(0n), POCKET, [MAIN])).toEqual({ link: "unknown", needsGas: true, ...(never && { never }) });
       // What is known without it still counts.
       expect((await readPocket(client(0n), MAIN, [MAIN])).link).toBe("linked");

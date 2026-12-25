@@ -11,6 +11,7 @@ import { LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./con
 import { type Payee, payee, payees, transfers } from "./payout.ts";
 import { insides } from "./pool.ts";
 import { NAME } from "../name.ts";
+import { tooOften } from "../readable.ts";
 
 export type PoolReader = Pick<PublicClient, "readContract" | "getBlock" | "getTransactionReceipt">;
 type Terms = Parameters<NonNullable<ReturnType<EvmPoolSession["yieldFor"]>>["withdraw"]["prepareYieldWithdrawRelay"]>[0]["signedFeeCommitment"];
@@ -93,7 +94,8 @@ async function refresh(session: EvmPoolSession) {
 /** The relayer's terms live by the clock, and so does the SDK: with a wrong one they look dead at birth, or alive when they are not. */
 export async function assertClock(client: Pick<PoolReader, "getBlock">) {
   const { timestamp } = await client.getBlock().catch((cause) => {
-    throw new Error(`BNB Chain did not answer, so nothing was sent. ${STAYS} Try again in a minute.`, { cause });
+    const later = tooOften(cause);
+    throw new Error(later ? `${later} Nothing was sent. ${STAYS}` : `BNB Chain did not answer, so nothing was sent. ${STAYS} Try again in a minute.`, { cause });
   });
   const off = Math.abs(Date.now() - Number(timestamp) * 1000);
   if (off > CLOCK_MS) throw new Error(`Your device's clock and BNB Chain's differ by about ${Math.max(2, Math.round(off / 60_000))} minutes, so nothing was sent. ${STAYS} Set your device to the right time, then try again.`);
@@ -170,7 +172,9 @@ async function askTerms({ client, relayer, to, usdt, gas }: Asked) {
   const until = Date.now() + TERMS_MS;
   const { signed, shares, fee } = checkPayout(said as Parameters<typeof checkPayout>[0], { to, net, gas });
   const [arrives, kept] = await Promise.all([rate("previewRedeem", net), rate("previewRedeem", fee)]);
-  if (arrives < net || arrives * 10n ** 18n > net * RATE_MOST || arrives * 1_000_000n < usdt * 999_990n || arrives * 1_000_000n > usdt * 1_000_010n) throw new Error(`The pool's price for one share looks wrong. ${STAYS}`);
+  // The same goes for the fee: whoever tells its worth may be the one who gets it.
+  const odd = (shares: bigint, worth: bigint) => worth < shares || worth * 10n ** 18n > shares * RATE_MOST;
+  if (odd(net, arrives) || odd(fee, kept) || arrives * 1_000_000n < usdt * 999_990n || arrives * 1_000_000n > usdt * 1_000_010n) throw new Error(`The pool's price for one share looks wrong. ${STAYS}`);
   const most = usdt / FEE_PART > FEE_FLOOR ? usdt / FEE_PART : FEE_FLOOR;
   if (kept > most) throw new Error(`The relayer asks for a fee of ${(Number(kept / 10n ** 14n) / 10_000).toFixed(2)} USDT, which is too much for this amount. ${STAYS} Try again when the network is quieter.`);
   return { signed, shares, expires: Math.min(until, signed.expiration) };
@@ -201,8 +205,11 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
   };
   assertReceiver(to);
   const again = (a: Attempt) => same(a.to, to) && BigInt(a.usdt) === usdt;
-  // As long as no proof of it has left this device, it binds nobody.
-  if (repeats && !repeats.outputs && !again(repeats)) repeats = undefined;
+  // As long as no proof of it has left this device, it binds nobody, nor does the note it was going to spend.
+  if (repeats && !repeats.outputs) {
+    repeats = undefined;
+    await save(null);
+  }
   /** Another payment that may still go through. When nothing comes of this one, that one stays written down. */
   const older = repeats && !repeats.turnedAway && !again(repeats) ? repeats : null;
   await assertClock(client);
@@ -368,6 +375,8 @@ export interface Payment extends Payee {
   /** Seconds. */
   time: number;
   hash: Hex;
+  /** The notes that it spent. No other payment ever can. */
+  spent?: readonly Hex[];
 }
 /**
  * Everything this account ever paid out in private, whichever device did it,
@@ -383,6 +392,8 @@ export async function payments(session: EvmPoolSession, client: PoolReader, ask:
   try {
     const mine = await notesOf(session);
     const spent = mine.filter((n) => n.status === "SPENT").map((note) => ({ note, listed: listedFor(session, note).listed }));
+    // A move inside the pool, which another app with the same keys can make, pays nobody. The pool writes it down without an asset, so nobody could say who got it.
+    for (const { listed } of spent) if (listed?.shares === 0n) known.set(listed.hash, { to: null, usdt: 0n });
     if (spent.some(({ listed }) => listed && !known.has(listed.hash))) {
       const all = insides.get(session)!.latest()!.spends.filter((s) => same(s.asset, PP_USDT)).map((s) => s.hash);
       (await ask(all)).forEach((who, i) => who && known.set(all[i]!, who));
@@ -396,7 +407,7 @@ export async function payments(session: EvmPoolSession, client: PoolReader, ask:
       const who = listed ? known.get(listed.hash) : tx && payee(tx.logs);
       if (!change || !who) throw unread();
       const { hash, shares } = (listed ?? tx)!;
-      paid.set(hash, { ...who, shares, time: listed?.time ?? Number(change.createdAtBlock), hash });
+      paid.set(hash, { ...who, shares, time: listed?.time ?? Number(change.createdAtBlock), hash, spent: [...(paid.get(hash)?.spent ?? []), note.commitment] });
     }
     return [...paid.values()].sort((a, b) => a.time - b.time);
   } catch (e) {

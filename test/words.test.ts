@@ -83,6 +83,14 @@ describe("what the refill wallet sends", () => {
     const tx = parseTransaction(c.raws[0]!);
     expect(tx).toMatchObject({ type: "legacy", chainId: 56, nonce: 7, to, data: "0x1234", value: 5n, gasPrice: PRICE, gas: 150_000n });
   });
+  it("pays no price that BNB Chain never had, whoever names it", async () => {
+    const c = chain();
+    c.getGasPrice.mockResolvedValue(10_000_000_000n);
+    await run(sender(account, c as never)({ to }));
+    c.getGasPrice.mockResolvedValue(10_000_000_001n);
+    await expect(run(sender(account, c as never)({ to }))).rejects.toThrow("BNB Chain's price for this step looks wrong, so nothing was sent. Try again in a minute.");
+    expect(c.raws).toHaveLength(1);
+  });
   it("is written down before it goes out, and does not go out if it cannot be", async () => {
     const c = chain();
     const seen: string[] = [];

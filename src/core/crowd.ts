@@ -20,13 +20,13 @@ export interface Paid {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const byTime = (a: { time: number }, b: { time: number }) => a.time - b.time;
+const bySize = (a: { shares: bigint }, b: { shares: bigint }) => (a.shares < b.shares ? -1 : a.shares > b.shares ? 1 : 0);
 const size = (x: bigint) => (x < 0n ? -x : x);
 function perWallet(l: readonly PublicDeposit[]) {
   const all = new Map<string, PublicDeposit[]>();
   for (const d of l) all.set(d.from.toLowerCase(), [...(all.get(d.from.toLowerCase()) ?? []), d]);
   return all;
 }
-const pairs = <T>(l: readonly T[]) => l.flatMap((a, i) => l.slice(i + 1).map((b) => [a, b] as const));
 
 /** 0xbow's own app leaves about 0.0004 shares behind when somebody takes everything out. */
 const DUST = [2n * 10n ** 14n, 6n * 10n ** 14n] as const;
@@ -37,6 +37,29 @@ const empties = (into: bigint, out: bigint) => size(into - out) <= EXACT || (int
 /** Two wallets that empty into one large payment, to 5 parts in a million, belong to one person. */
 const together = (a: PublicDeposit, b: PublicDeposit, out: bigint) => out > BIG && a.shares * 10n > out && b.shares * 10n > out && size(a.shares + b.shares - out) * 200_000n <= out;
 
+/** Further than this from `n` no sum counts as the same, by either rule above. */
+const near = (n: bigint) => (n / 20_000n > DUST[1] ? n / 20_000n : DUST[1]);
+/** The first two of a list that fit and add up to about `sum`. `sorted`: the same list by size, so that not every pair has to be tried. */
+function firstTwo<T extends { shares: bigint }>(l: readonly T[], sorted: readonly T[], sum: bigint, fit: (a: T, b: T) => boolean): readonly [T, T] | undefined {
+  const place = new Map(l.map((x, i) => [x, i]));
+  for (const [i, a] of l.entries()) {
+    const [least, most] = [sum - near(sum) - a.shares, sum + near(sum) - a.shares];
+    let [lo, hi] = [0, sorted.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid]!.shares < least) lo = mid + 1;
+      else hi = mid;
+    }
+    let first = l.length;
+    for (; lo < sorted.length && sorted[lo]!.shares <= most; lo++) {
+      const j = place.get(sorted[lo]!)!;
+      if (j > i && j < first && fit(a, sorted[lo]!)) first = j;
+    }
+    if (first < l.length) return [a, l[first]!];
+  }
+  return undefined;
+}
+
 /** Payments that empty these deposits exactly, so everyone can tell whose they were. */
 export interface Match {
   deposits: readonly PublicDeposit[];
@@ -45,6 +68,7 @@ export interface Match {
 export function matches(deposits: readonly PublicDeposit[], spends: readonly Spend[], asset: string): Match[] {
   const into = deposits.filter((d) => !d.takenBack && same(d.asset, asset)).sort(byTime);
   const out = spends.filter((s) => same(s.asset, asset)).sort(byTime);
+  const [intoBySize, outBySize] = [[...into].sort(bySize), [...out].sort(bySize)];
   const found: Match[] = [];
   const done = new Set<PublicDeposit | Spend>();
   const add = (d: readonly PublicDeposit[], s: readonly Spend[]) => {
@@ -58,16 +82,19 @@ export function matches(deposits: readonly PublicDeposit[], spends: readonly Spe
   // Two payments, one deposit.
   for (const d of into) {
     if (done.has(d)) continue;
-    const two = pairs(out.filter((s) => !done.has(s) && s.time >= d.time && s.shares < d.shares)).find(([a, b]) => empties(d.shares, a.shares + b.shares));
+    const could = (s: Spend) => !done.has(s) && s.time >= d.time && s.shares < d.shares;
+    const two = firstTwo(out.filter(could), outBySize.filter(could), d.shares, (a, b) => empties(d.shares, a.shares + b.shares));
     if (two) add([d], two);
   }
   // One payment, two to five deposits of a wallet, or two large ones of two wallets.
   for (const s of out) {
     if (done.has(s)) continue;
-    const there = into.filter((d) => !done.has(d) && d.time <= s.time && d.shares < s.shares);
+    const could = (d: PublicDeposit) => !done.has(d) && d.time <= s.time && d.shares < s.shares;
+    const there = into.filter(could);
     let some: readonly PublicDeposit[] | undefined;
-    for (const theirs of perWallet(there).values()) if ((some = addsUp(theirs, s.shares, 5))) break;
-    some ??= pairs(there).find(([a, b]) => together(a, b, s.shares));
+    // Among very many deposits of one wallet the search takes minutes, and a sum that fits is often chance. So the newest ones only.
+    for (const theirs of perWallet(there).values()) if ((some = addsUp(theirs.slice(-20), s.shares, 5))) break;
+    if (!some && s.shares > BIG) some = firstTwo(there, intoBySize.filter(could), s.shares, (a, b) => together(a, b, s.shares));
     if (some) add(some, [s]);
   }
   return found;

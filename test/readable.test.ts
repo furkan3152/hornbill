@@ -45,6 +45,9 @@ describe("a node that is cut off, busy or behind has refused nothing", () => {
     ["missing trie node", rpc(-32000, "missing trie node 0c1b (path )")],
     ["internal error", rpc(-32603, "Internal error")],
     ["unavailable", rpc(-32002, "resource unavailable")],
+    ["over the limit", rpc(-32016, "over rate limit")],
+    ["a limit without its number", rpc(-32000, "rate limit reached")],
+    ["too slow", rpc(-32000, "execution aborted (timeout = 5s)")],
   ])("%s", async (_, answer) => expect(await told(answer)).toEqual(all(DOWN)));
 
   it("nor when viem hides the broken line under a part of its own that did not load either", () => {

@@ -6,7 +6,7 @@
 import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { type Address, type Hex, type LocalAccount, type PublicClient, keccak256 } from "viem";
 import { HDKey, english, generateMnemonic, hdKeyToAccount } from "viem/accounts";
-import { CHAIN_ID } from "./config.ts";
+import { CHAIN_ID, GAS_PRICE_MOST } from "./config.ts";
 import { sealOf } from "./seal.ts";
 import { NoFee, type OnSent, type Send, type TxRequest, Unconfirmed, isNoFee, withGasMargin } from "./tx.ts";
 
@@ -74,6 +74,12 @@ const LOOK_EVERY = 1_000;
 const LOOKS = 90;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The network's price for one unit of gas, as a server names it. */
+export function fairPrice(price: bigint): bigint {
+  if (price > GAS_PRICE_MOST) throw new Error("BNB Chain's price for this step looks wrong, so nothing was sent. Try again in a minute.");
+  return price;
+}
+
 /**
  * Signs on this device and sends. Resolves once the transaction has succeeded.
  * It is written down before it goes out: when only the answer gets lost, the
@@ -88,7 +94,7 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
     // The node that answers may be a block behind our own last transaction.
     const nonce = Math.max(made, next);
     // The network's own price in the old form: the most common look among the wallets here that take these steps one by one.
-    const raw = await account.signTransaction({ ...call, type: "legacy", chainId: CHAIN_ID, nonce, gasPrice: price, gas: withGasMargin(estimate) });
+    const raw = await account.signTransaction({ ...call, type: "legacy", chainId: CHAIN_ID, nonce, gasPrice: fairPrice(price), gas: withGasMargin(estimate) });
     const hash = keccak256(raw);
     await onSent?.(hash, nonce);
     await chain.sendRawTransaction({ serializedTransaction: raw }).catch((e) => {

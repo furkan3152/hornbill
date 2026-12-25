@@ -24,6 +24,7 @@ import {
   RelayerInteractor,
   ViemRPCInteractor,
   createEvmKeystoreInteractor,
+  createEvmPoolVaultInteractor,
 } from "@0xbow/privacy-pools-v2-sdk";
 import { type Abi, type Address, type Hex, type PublicClient, decodeFunctionData, keccak256, numberToHex, parseAbi, toBytes } from "viem";
 import { poolAbi } from "./abi.ts";
@@ -33,10 +34,12 @@ import { type Look, type PublicRecord, type Ragequit, type Screening, type Servi
 import type { Send, TxRequest } from "./tx.ts";
 import type { RefillWallet } from "./words.ts";
 import { NAME } from "../name.ts";
+import { unanswered } from "../readable.ts";
 
 /** What this file and flows.ts ask of BNB Chain. */
 export type Chain = Pick<PublicClient, "readContract" | "simulateContract" | "waitForTransactionReceipt">;
 
+const rootsAbi = parseAbi(["function currentRootIndex() view returns (uint32)", "function roots(uint256) view returns (uint256)"]);
 const keystoreAbi = parseAbi(["function nullifyingKeys(address) view returns (uint256)", "function viewingKeys(address) view returns (bytes32)"]);
 
 /** What a wallet signs in other Privacy Pools apps to open its account, as the SDK docs prescribe. */
@@ -74,10 +77,7 @@ export function deriveKeys(address: Address, signature: Hex): ProtocolKeys {
   return { ...keys, revocableKeyIndex: "0x0" };
 }
 
-export const answered = <T>(p: Promise<T>): Promise<T> =>
-  p.catch((cause) => {
-    throw new Error("BNB Chain did not answer. Your money has not moved. Try again in a minute.", { cause });
-  });
+export const answered = <T>(p: Promise<T>): Promise<T> => p.catch((cause) => Promise.reject(unanswered(cause)));
 
 /** What the pool's keystore contract holds for an account. A viewing key of 0 has not been set yet. */
 export interface Registration {
@@ -308,19 +308,42 @@ const silent = async (): Promise<never> => {
 const noIndex = { getRoot: silent, getLeaves: silent, getLabelStatus: silent, getASPPublicKey: silent, getEventSnapshot: silent, getNoteEvents: silent };
 
 type Keystore = ReturnType<typeof createEvmKeystoreInteractor>;
+/** Null when there is a hole in the list. */
+async function rootOf(leaves: Hex[]): Promise<Hex | null> {
+  if (leaves.length === 0 || leaves.length !== Object.keys(leaves).length) return null;
+  return new MerkleService({ hashService: await PoseidonHashService.create() }).computeRoot(leaves);
+}
 /** The list of accounts must hash to a root the contract knows, or a proof made from it would fail. */
 async function knownAccounts(keystore: Keystore): Promise<Hex[] | null> {
   const leaves = await answered(keystore.getKeystoreLeaves());
-  if (leaves.length === 0 || leaves.length !== Object.keys(leaves).length) return null;
-  const root = await new MerkleService({ hashService: await PoseidonHashService.create() }).computeRoot(leaves);
-  return (await answered(keystore.isKnownRoot(root))) ? leaves : null;
+  const root = await rootOf(leaves);
+  return root && (await answered(keystore.isKnownRoot(root))) ? leaves : null;
+}
+/**
+ * Stops when the index has left out a note: its owner's wallet would look empty. The
+ * contract knows older roots too, so the list has to hash to the newest one, or a list
+ * that ends too early would pass for whole.
+ */
+async function assertEveryNote(chain: Chain, vault: Pick<ReturnType<typeof createEvmPoolVaultInteractor>, "getStateLeaves">): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    const root = await rootOf(await answered(vault.getStateLeaves()));
+    const at = await answered(chain.readContract({ address: POOL.poolVault, abi: rootsAbi, functionName: "currentRootIndex" }));
+    const newest = await answered(chain.readContract({ address: POOL.poolVault, abi: rootsAbi, functionName: "roots", args: [BigInt(at)] }));
+    if (root && BigInt(root) === newest) return;
+    if (tries === 3) throw new Error("The pool's public list could not be read in full. Your money has not moved. Try again in a minute.");
+    // Somebody may have paid at this very moment. What is newer than the index comes from the chain.
+    await new Promise((r) => setTimeout(r, 1_500));
+  }
 }
 
 /** What spend.ts needs of a session and the SDK does not show: the number that shows a note as spent, and the pool's public record as the last look at the notes found it. */
 export const insides = new WeakMap<object, { nullifierOf: (commitment: Hex) => bigint; latest: () => PublicRecord | null }>();
 
 /** Why nobody could say when a note was made, in words for the person. */
-const reason = (e: unknown): Error => (e instanceof NotYet ? e : e instanceof Error && e.cause ? reason(e.cause) : new Error("BNB Chain did not answer. Your money has not moved. Try again in a minute."));
+const reason = (e: unknown): Error => {
+  for (let x = e; x instanceof Error; x = x.cause) if (x instanceof NotYet) return x;
+  return unanswered(e);
+};
 interface Truth {
   /** See `chainReader`. */
   unread: ReadonlyMap<bigint, unknown>;
@@ -447,6 +470,8 @@ export async function openPool({ account, client, ways, send, circuits, services
   const rpc = chainReader(client, { made: (note) => index?.made(note), spent: (n) => index?.spent(n) ?? 0, reach: () => index?.latest().record.toBlock }, unread);
   const keystore = createEvmKeystoreInteractor({ rpcInteractor: rpc, contractAddress: POOL.keystore, deploymentBlock: KEYSTORE_START_BLOCK }, { seed: record?.keystoreLeaves as never });
   if (!(await knownAccounts(keystore))) throw new Error("The pool's list of accounts could not be read in full. Nothing was moved. Try again in a minute.");
+  const vault = record && createEvmPoolVaultInteractor({ rpcInteractor: rpc, contractAddress: POOL.poolVault, deploymentBlock: POOL_START_BLOCK }, { seed: record.stateLeaves as never });
+  if (vault) await assertEveryNote(client, vault);
 
   index = look && indexOf(services, rpc, ways, look);
   const at = (url: string): RelayerInfo => ({ url, name: "0xbow", status: "active", chainId: CHAIN_ID, chainType: "evm", address: RELAYER_ADDRESS, processorAddress: POOL.relay });
@@ -466,7 +491,7 @@ export async function openPool({ account, client, ways, send, circuits, services
     },
     deploymentBlock: numberToHex(KEYSTORE_START_BLOCK),
     // Taking out in public proves nothing about the pool's own tree, so without the index it stays unread.
-    stateLeafCacheSeed: (record?.stateLeaves ?? { toBlock: BigInt(await answered(rpc.getBlockNumber())), leaves: [] }) as never,
+    stateLeafCacheSeed: (vault?.exportLeafCache() ?? { toBlock: BigInt(await answered(rpc.getBlockNumber())), leaves: [] }) as never,
     keystoreLeafCacheSeed: keystore.exportLeafCache() as never,
     persistentStorage: { type: "memory" },
   });

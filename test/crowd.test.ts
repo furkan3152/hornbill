@@ -31,6 +31,16 @@ describe("payments that give their sender away", () => {
     expect(left([put("a", 40, 1)], [out(15, 2), out(25, 3)])).toEqual(["a"]);
     expect(left([put("a", 40, 1), put("a", 12, 1), put("b", 52.5, 1)], [out(52, 2)])).toEqual(["a", "a"]);
   });
+  it("are looked for quickly, however many deposits a stranger makes to hold everybody up", () => {
+    // 100 deposits of about 10, and sums of them that almost fit. Trying every group of five would take an hour.
+    const many = Array.from({ length: 100 }, (_, i) => put("stranger", 10 + i / 1_000, i));
+    const from = performance.now();
+    expect(left([...many, put("a", 40, 1)], [out(40, 200), ...Array.from({ length: 60 }, (_, i) => out(30.5 + i / 7, 201 + i))])).toContain("a");
+    // Nor by 1,500 payments, of which any two could belong together.
+    const [others, theirs] = [Array.from({ length: 500 }, (_, i) => put(`w${i}`, 90 + i / 13, i)), Array.from({ length: 1_500 }, (_, i) => out(20 + i / 17, 600 + i))];
+    left(others, theirs);
+    expect(performance.now() - from).toBeLessThan(10_000);
+  });
   it("joins two wallets that empty into one large payment, and nobody else", async () => {
     const d = [put("a", 7000, 1), put("b", 6500, 1), put("c", 10, 1), put("e", 13490, 1)];
     expect(left(d, [out(13499.98, 2)])).toEqual(["a", "b"]);

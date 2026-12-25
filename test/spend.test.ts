@@ -1,6 +1,6 @@
 /** A payment out of the pool: what is refused before any money moves, and what is made of an answer that never came. No network. */
 import { PAYOUT_ROUTING_ABI, type RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
-import { type Address, type Hex, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseEther, toHex, zeroAddress } from "viem";
+import { type Address, type Hex, HttpRequestError, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseEther, toHex, zeroAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { poolAbi } from "../src/core/abi.ts";
 import { LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, RELAYER_ADDRESS, USDT, mostOut } from "../src/core/config.ts";
@@ -152,6 +152,18 @@ describe("a payment", () => {
     await expect(pay(account({ pays: e(19.99) }).session)).rejects.toThrow("less USDT than agreed, so nothing was sent");
     expect(handed()).toEqual([]);
     expect(saved.at(-1) ?? null).toBeNull();
+  });
+  it("is refused when the fee is called worth less than it is, by a node that belongs to whoever would get it", async () => {
+    for (const fee of [e(29), e(0.12)]) {
+      for (const said of [0n, fee / 2n, fee - 1n, fee * 2n]) {
+        terms = [{ fee }];
+        const { session, spies } = account();
+        // It is honest about everything else.
+        await expect(pay(session, chain({ previewRedeem: (n) => (n === fee ? said : worth(n)) }))).rejects.toThrow("price for one share looks wrong");
+        expect(spies.prepareYieldWithdrawRelay).not.toHaveBeenCalled();
+      }
+    }
+    expect([handed(), saved]).toEqual([[], []]);
   });
   it("is refused when the relayer changes who gets it", async () => {
     terms = [{ to: THIEF }];
@@ -410,6 +422,14 @@ describe("when something goes wrong on the way", () => {
     expect(await pay(session, chain({ receipt: () => receipt(e(10), THIEF) }), { repeats: never, to: THIEF, usdt: e(10) })).toMatchObject({ state: "done" });
     // Nor does its note.
     expect(spies.prepareYieldWithdrawRelay.mock.calls.map(([x]) => x.inputCommitments)).toEqual([[NOTE]]);
+    // It is taken off the shelf first: a payment with another note is not written over it.
+    expect(saved.slice(0, 2)).toEqual([null, expect.objectContaining({ to: THIEF, input: NOTE })]);
+  });
+  it("nor is it an earlier try, when the same one is turned away after it", async () => {
+    const never: Attempt = { to: SMALL, usdt: String(e(20)), shares: String(e(20)), input: NOTE, at: 1 };
+    relay = async () => Response.json({ error: "Too many requests. Wait a minute." }, { status: 429 });
+    await expect(pay(account().session, chain(), { repeats: never })).rejects.toThrow("The payment was turned away, so nothing was sent.");
+    expect(saved.at(-1)).toMatchObject({ outputs: [MADE], turnedAway: true });
   });
   it("an error before the hand-over leaves nothing open, but keeps an older open try", async () => {
     const { session } = account({ prove: () => { throw new Error("out of memory"); } });
@@ -527,6 +547,10 @@ describe("when something goes wrong on the way", () => {
     // What it wrote before is enough to find it again.
     expect(saved.at(-1)!.outputs).toEqual([MADE]);
   });
+  it("says until when, when our own server answers no more today", async () => {
+    const no = new HttpRequestError({ url: "https://node.test", status: 429, details: JSON.stringify({ error: "Your network has asked BNB Chain too often today. Try again tomorrow." }) });
+    await expect(pay(account().session, chain({ time: () => { throw no; } }))).rejects.toThrow("Your network has asked BNB Chain too often today. Try again tomorrow. Nothing was sent. Your money is still in the pool.");
+  });
   it("asks nobody anything while the device's clock is wrong", async () => {
     await expect(pay(account().session, chain({ time: () => now() - 86_400n }))).rejects.toThrow("Your device's clock and BNB Chain's differ by about 1440 minutes, so nothing was sent.");
     expect(asked).toEqual([]);
@@ -540,6 +564,7 @@ describe("the relayer's terms", () => {
   };
   it("are taken only when they are what we asked for", () => {
     const want = { to: SMALL, net: 100n, gas: false };
+    // The fee may go to any address, because 0xbow uses more than one. How much it may be is checked elsewhere.
     expect(checkPayout(said(), want)).toMatchObject({ fee: 3n, shares: 103n });
     expect(() => checkPayout(said({ nativeGas: 3n * 10n ** 13n }), { ...want, gas: true })).not.toThrow();
     for (const nativeGas of [0n, 10n ** 14n + 1n]) expect(() => checkPayout(said({ nativeGas }), { ...want, gas: true })).toThrow("another amount of BNB");
@@ -586,7 +611,7 @@ describe("all payments of this account", () => {
   };
   it("finds each in the public list, who got it and how much, and asks nobody about one of them", async () => {
     const h = history();
-    expect(await payments(h.session, h.client, h.ask)).toEqual([{ time: 1234, shares: sharesOf(e(20)) + FEE, to: SMALL, usdt: e(20), hash: TX }, { time: 2345, shares: 7n, to: THIEF, usdt: e(10), hash: TX2 }]);
+    expect(await payments(h.session, h.client, h.ask)).toEqual([{ time: 1234, shares: sharesOf(e(20)) + FEE, to: SMALL, usdt: e(20), hash: TX, spent: [NOTE] }, { time: 2345, shares: 7n, to: THIEF, usdt: e(10), hash: TX2, spent: [MADE] }]);
     expect(h.looked).toEqual([]);
     // It names everybody's payments out of this kind of money, in the list's own order.
     expect(h.ask.mock.calls).toEqual([[[others[0]!.hash, TX2, TX]]]);
@@ -607,7 +632,7 @@ describe("all payments of this account", () => {
     const h = history();
     listed = [row(TX, NOTE, MADE)];
     // The change it left behind says when that was.
-    expect((await payments(h.session, h.client, h.ask))[1]).toEqual({ time: 0x929, shares: sharesOf(e(20)) + FEE, to: THIEF, usdt: e(10), hash: TX2 });
+    expect((await payments(h.session, h.client, h.ask))[1]).toEqual({ time: 0x929, shares: sharesOf(e(20)) + FEE, to: THIEF, usdt: e(10), hash: TX2, spent: [MADE] });
     expect(h.looked).toEqual([TX2]);
     listed = [];
     await payments(h.session, h.client, h.ask);
@@ -619,6 +644,14 @@ describe("all payments of this account", () => {
     const ask = vi.fn();
     expect(await payments(session, chain(), ask)).toEqual([]);
     expect(ask).not.toHaveBeenCalled();
+  });
+  it("knows a move inside the pool, which another app with the same keys can make, for one that pays nobody", async () => {
+    const h = history();
+    // The pool writes such a one down without an asset, and nobody could say who got it.
+    listed[1] = row(TX2, MADE, LAST, { time: 2345, shares: 0n, asset: zeroAddress });
+    h.got.delete(TX2);
+    expect(await payments(h.session, h.client, h.ask)).toMatchObject([{ to: SMALL }, { to: null, usdt: 0n, shares: 0n, hash: TX2 }]);
+    expect(h.ask.mock.calls).toEqual([[[others[0]!.hash, TX]]]);
   });
   it("throws rather than leave one out", async () => {
     const h = history();

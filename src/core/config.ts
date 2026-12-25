@@ -71,6 +71,9 @@ export const LINKED = "Make a new small wallet and refill that one.";
 /** Seconds after which a transaction that nobody has seen may be sent again. */
 export const LOST_AFTER = 600;
 
+/** Wei for one unit of gas. BNB Chain asked for 0.05 gwei in December 2026. Two hundred times that is no price but a mistake, or a lie. */
+export const GAS_PRICE_MOST = 10n ** 10n;
+
 /** Where the browser keeps the refill wallet. */
 export const STORAGE_KEY = "refill-wallet";
 

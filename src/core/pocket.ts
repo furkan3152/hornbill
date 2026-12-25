@@ -17,7 +17,7 @@ export interface Pocket {
   by?: Address;
   /** Has too little BNB to pay for its next payments. */
   needsGas: boolean;
-  /** Why the history can never be read here, in words for the person. */
+  /** Why the history cannot be read here, in words for the person, when trying again in a minute does not help. */
   never?: string;
 }
 /** The addresses one address had payments with. `complete`: these are all of them. */
@@ -26,7 +26,7 @@ export interface Partners {
   complete: boolean;
 }
 
-/** Trying again does not help. */
+/** Trying again in a minute does not help. */
 class Never extends Error {}
 
 /** An address as somebody pasted it. One with capital letters carries a check sum, so a typo shows. */
@@ -57,6 +57,7 @@ export async function assertPersonal(client: Pick<PublicClient, "getCode">, at: 
 const ENOUGH_BNB = 3n * 10n ** 13n;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+const TOO_MANY = "This wallet has had more payments than we can read, so we cannot tell whether it is tied to your other wallets. Take a new one.";
 /** What a small wallet gives away. `ask` names that address only, never the wallets it is compared with. */
 export async function readPocket(client: Pick<PublicClient, "getBalance" | "getCode">, at: Address, own: readonly Address[], ask: (of: Address) => Promise<Partners> = partners): Promise<Pocket> {
   const [bnb, found] = await Promise.all([client.getBalance({ address: at }), ask(at).catch((e: unknown) => (e instanceof Never ? e : null)), assertPersonal(client, at)]);
@@ -64,15 +65,15 @@ export async function readPocket(client: Pick<PublicClient, "getBalance" | "getC
   const known = found instanceof Never ? null : found;
   const by = own.find((a) => same(a, at)) ?? (known && own.find((a) => known.with.some((w) => same(w, a))));
   if (by) return { link: "linked", by, needsGas };
-  if (!known?.complete) return { link: "unknown", needsGas, ...(found instanceof Never && { never: found.message }) };
+  if (!known?.complete) return { link: "unknown", needsGas, ...(found && { never: found instanceof Never ? found.message : TOO_MANY }) };
   return { link: known.with.length ? "apart" : "new", needsGas };
 }
 
 async function partners(of: Address): Promise<Partners> {
   const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }), signal: AbortSignal.timeout(30_000) });
   const said = (await res.json()) as Partial<Partners> & { error?: string };
-  // Our own words: nobody has given this server a key.
-  if (res.status === 501 && said.error) throw new Never(said.error);
+  // Our own words: nobody has given this server a key, or it answers no more today.
+  if ((res.status === 501 || res.status === 429) && said.error) throw new Never(said.error);
   if (!res.ok || !Array.isArray(said.with) || typeof said.complete !== "boolean") throw new Error("The history of this address could not be read.");
   return { with: said.with.map(String), complete: said.complete };
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { AUTH_TYPE_DIRECT_KEY, EvmAddressFieldConverter, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
-import { type Address, numberToHex, toFunctionSelector } from "viem";
+import { AUTH_TYPE_DIRECT_KEY, EvmAddressFieldConverter, MerkleService, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
+import { type Address, type Hex, numberToHex, toFunctionSelector } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POOL, PUBLIC_NODES, RELAYER_URL, firstRefill, servicesAt } from "../src/core/config.ts";
 import { deriveKeys } from "../src/core/pool.ts";
@@ -176,11 +176,11 @@ describe("the page and everybody it asks", () => {
     vi.stubGlobal("localStorage", fakeStorage());
     vi.stubGlobal("navigator", { locks: { request: (_: string, __: object, fn: (l: object) => unknown) => fn({}) } });
     const said = new Map(Object.entries(calls).map(([name, n]) => [toFunctionSelector(name), word(n)]));
-    const chain: Record<string, (p: any[]) => unknown> = { eth_blockNumber: () => numberToHex(net.head), eth_gasPrice: () => "0x5", eth_getBalance: () => "0xde0b6b3a7640000", eth_getTransactionCount: () => "0x3", eth_getCode: () => "0x", eth_getBlockByNumber: () => null, eth_getLogs: () => [], eth_call: ([{ data }]) => said.get(data.slice(0, 10)) ?? word(0n) };
+    const chain: Record<string, (p: any[]) => unknown> = { eth_blockNumber: () => numberToHex(net.head), eth_gasPrice: () => "0x5", eth_getBalance: () => "0xde0b6b3a7640000", eth_getTransactionCount: () => "0x3", eth_getCode: () => "0x", eth_getBlockByNumber: () => null, eth_getLogs: () => [], eth_call: ([{ data }]) => (data.startsWith(toFunctionSelector("roots(uint256)")) && !net.whole ? word(6n) : (said.get(data.slice(0, 10)) ?? word(0n))) };
     const heard: { who: string; what: string }[] = [];
     const asked = () => [...new Set(heard.map(({ who, what }) => (who === "ours" ? what.split(/[ ?]/)[0]! : who)))].sort();
-    /** The newest block, and whether the pool's events can be read. */
-    const net = { head: NOW + 20, events: true };
+    /** The newest block, whether the pool's events can be read, and whether the index has named every note in the pool. */
+    const net = { head: NOW + 20, events: true, whole: true };
     vi.stubGlobal("fetch", async (u: string | Request, init?: RequestInit) => {
       const { origin, pathname, search } = new URL(u instanceof Request ? u.url : u, HERE);
       const body = u instanceof Request ? await u.text() : String(init?.body ?? "");
@@ -210,7 +210,7 @@ describe("the page and everybody it asks", () => {
     const leaf = poseidon.hash([new EvmAddressFieldConverter().toField(address), hash, poseidon.hash([AUTH_TYPE_DIRECT_KEY, keys.privateRevocableKey])]);
     const row = (leaf: bigint, i: number, block: number) => ({ leaf: String(leaf), leafIndex: String(i), blockNumber: String(block), eventType: "inserted", root: "5", txHash: word(9n), logIndex: 0, blockTimestamp: "2026-12-01T00:00:00.000Z" });
     const list = { chainId: "56", entrypoint: POOL.entrypoint, snapshotBlockNumber: String(NOW), generatedAt: "2026-12-24T00:00:00.000Z", hasMore: false, deposits: [], transacts: [], ragequits: [], leaves: [row(77n, 0, 139_000_000)], keystoreLeaves: [row(55n, 0, 139_000_000), row(BigInt(leaf), 1, REGISTERED)], notes: [], ...more };
-    return page(() => list, { "nullifyingKeys(address)": BigInt(hash), "viewingKeys(address)": 5n, "previewRedeem(uint256)": 10n ** 18n, "isKnownRoot(uint256)": 1n });
+    return page(() => list, { "nullifyingKeys(address)": BigInt(hash), "viewingKeys(address)": 5n, "previewRedeem(uint256)": 10n ** 18n, "isKnownRoot(uint256)": 1n, "currentRootIndex()": 7n, "roots(uint256)": BigInt(await new MerkleService({ hashService: poseidon }).computeRoot([word(77n) as Hex])) });
   }
   /** What our server was asked with this block in the question. */
   const named = (heard: { who: string; what: string }[], block: number) => heard.filter(({ who, what }) => who === "ours" && [String(block), block.toString(16)].some((n) => what.includes(n)));
@@ -236,6 +236,16 @@ describe("the page and everybody it asks", () => {
     await k.stop();
     expect(k.view().trouble).toBe("BNB Chain did not answer. Try again in a minute.");
     expect(named(heard, REGISTERED)).toEqual([]);
+  });
+  it("does not call a wallet empty when the index leaves notes out, also when the contract knows its list as an older one", async () => {
+    const { k, net } = await registered();
+    net.whole = false;
+    await k.look();
+    expect(k.view()).toMatchObject({ pool: null, trouble: "The pool's public list could not be read in full. Try again in a minute." });
+    net.whole = true;
+    await k.look();
+    await k.stop();
+    expect(k.view()).toMatchObject({ pool: { ready: [], waiting: [], refused: [] }, trouble: null });
   });
   it("nor when the index leaves its list of notes out", async () => {
     const { k, heard, asked } = await registered({ notes: undefined });

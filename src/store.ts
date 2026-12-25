@@ -128,11 +128,18 @@ export const storeOn = (shelf: Shelf | Far<Shelf>): Store => ({
   withLock,
 });
 
+/** Another tab is in the middle of something. */
+export class Busy extends Error {
+  constructor() {
+    super(`${NAME} is busy with another step, perhaps in another tab. Try again in a moment.`);
+  }
+}
+
 /** Also among the tabs of this browser. */
 export async function withLock<T>(name: string, work: () => Promise<T>): Promise<T> {
   if (!globalThis.navigator?.locks) throw new Error(`This browser is too old to use ${NAME} safely in more than one tab. Please update it.`);
   return navigator.locks.request(`refill-wallet:${name}`, { ifAvailable: true }, (lock) => {
-    if (!lock) throw new Error(`${NAME} is busy with another step, perhaps in another tab. Try again in a moment.`);
+    if (!lock) throw new Busy();
     return work();
   }) as Promise<T>;
 }
