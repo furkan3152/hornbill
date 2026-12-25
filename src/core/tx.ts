@@ -30,8 +30,11 @@ export const isNoFee = (e: unknown) => e instanceof NoFee || /insufficient funds
 /** The transaction went out, but nobody has seen it succeed or fail yet. */
 export class Unconfirmed extends Error {
   readonly hash: Hex;
-  constructor(hash: Hex) {
+  /** How many transactions the wallet had made before it. Left out when it has succeeded and only its details could not be read. */
+  readonly count?: number;
+  constructor(hash: Hex, count?: number) {
     super("It was sent, but BNB Chain has not confirmed it yet. Look at the transaction before you try again.");
     this.hash = hash;
+    this.count = count;
   }
 }

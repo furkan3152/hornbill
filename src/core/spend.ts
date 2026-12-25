@@ -106,10 +106,10 @@ export async function pickNote(session: EvmPoolSession, shares: bigint): Promise
   return able.reduce((a, b) => (BigInt(b.value) < BigInt(a.value) ? b : a)).commitment;
 }
 /** The note of an earlier try. Only with exactly this one can no more than one of the two succeed. */
-async function sameNote(session: EvmPoolSession, input: Hex, least: bigint): Promise<Hex> {
+async function sameNote(session: EvmPoolSession, input: Hex, least: bigint, most: (value: bigint) => bigint): Promise<Hex> {
   const note = find(await notesOf(session), input);
   if (note?.status !== "ACTIVE") throw new Error("The money of your last try is no longer there to spend: it may have gone through. Look at your balances before you try again.");
-  if (BigInt(note.value) < least) throw new Error("After your last try only the same part of your money can leave the pool next, and that is not enough for this. Nothing was sent. Choose a smaller amount.");
+  if (BigInt(note.value) < least) throw new Error(`After your last try only the part of your money that it was to use can leave the pool next. That is enough for ${most(BigInt(note.value))} USDT at most, so nothing was sent.`);
   return input;
 }
 
@@ -128,7 +128,26 @@ export function checkPayout(q: { feeAmount?: unknown; feeCommitment?: Partial<Te
   return { signed: c as Terms, shares, fee: r.feeAmount };
 }
 
-export const interactor = (relayer: RelayerInfo) => new RelayerInteractor({ relayers: [relayer], httpClient: new HTTPClient(), addressSchema: AddressSchema });
+export const interactor = (relayer: RelayerInfo, retryAttempts?: number) => new RelayerInteractor({ relayers: [relayer], httpClient: new HTTPClient({ retryAttempts }), addressSchema: AddressSchema });
+
+const TRIES = 4;
+/**
+ * Hands the proof over, and the same one again while nobody answers: the pool takes it
+ * only once. The SDK would do that as well, but not say so. A refusal that comes after
+ * a try without an answer does not say what became of that one.
+ */
+async function handOver(relayer: RelayerInfo, params: Parameters<RelayerInteractor["relayWithdrawal"]>[1]): Promise<string> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await interactor(relayer, 0).relayWithdrawal(relayer, params);
+    } catch (e) {
+      const answered = e instanceof FeeCommitmentExpired || /^HTTP \d{3}:/.test((e as Error).message);
+      if (answered && tries === 1) throw e;
+      if (answered || tries === TRIES) throw new Error("The relayer did not answer.", { cause: e });
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+}
 
 interface Asked {
   client: PoolReader;
@@ -164,10 +183,10 @@ const madeBy = (p: { proof: { publicSignals: readonly string[] }; inputNullifier
 /**
  * Pays from the pool. Throws only while nothing has been handed over, or when it
  * was turned away. After that it is "done" when the chain shows it, or "open".
- * `repeats` is an open attempt that this one tries again, with the same note, or
- * one that was turned away. A payment that the pool turns down is tried again here
- * in the same way: of two that spend one note, at most one can go through,
- * whatever became of the first.
+ * `repeats` is an open attempt, or one that was turned away. This one tries it again
+ * or, with another receiver or sum, takes its place, and spends the same note either
+ * way: of two that spend one note, at most one can go through, whatever became of the
+ * first. A payment that the pool turns down is tried again here in the same way.
  */
 export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void | Promise<void>; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
   const { session, client, relayer, to, usdt, gas, home, save, onStage } = o;
@@ -184,14 +203,17 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
   const again = (a: Attempt) => same(a.to, to) && BigInt(a.usdt) === usdt;
   // As long as no proof of it has left this device, it binds nobody.
   if (repeats && !repeats.outputs && !again(repeats)) repeats = undefined;
-  if (repeats && !repeats.turnedAway && !again(repeats)) throw new Error("Your last payment is still open, and this is not the same one. Nothing was sent.");
+  /** Another payment that may still go through. When nothing comes of this one, that one stays written down. */
+  const older = repeats && !repeats.turnedAway && !again(repeats) ? repeats : null;
   await assertClock(client);
   rounds: for (let round = 1; ; round++) {
     onStage?.("quote");
     const { signed, shares, expires } = await askTerms(o);
     await refresh(session);
     // If the fee has risen since the same payment was tried, a little less stays behind: better than a try that nobody can repeat.
-    const input = repeats ? await sameNote(session, repeats.input, again(repeats) ? shares : shares + LEFT_IN) : await pickNote(session, shares);
+    const fee = BigInt(signed.feeAmount);
+    const most = (value: bigint) => (usdt * (value - LEFT_IN - fee)) / ((shares - fee) * 10n ** 18n);
+    const input = repeats ? await sameNote(session, repeats.input, again(repeats) ? shares : shares + LEFT_IN, most) : await pickNote(session, shares);
 
     let attempt: Attempt = {
       to,
@@ -204,7 +226,8 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       // The first try may still land, and that would be this one landing too.
       ...(repeats?.outputs && again(repeats) && { outputs: repeats.outputs }),
     };
-    await save(attempt);
+    // An open one stays written down until the proof that takes its place is there.
+    if (!older) await save(attempt);
     onStage?.("prove");
     const started = Date.now();
     let handed = false;
@@ -220,7 +243,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       // The proof fixes the receiver, the fee, the amount and the contract that turns shares into USDT at the
       // token's own rate. It does not fix the lower limit: that goes out as the SDK sets it, like everybody
       // else's, because another one would mark every payment of this app.
-      txHash = await interactor(relayer).relayWithdrawal(relayer, relayParams);
+      txHash = await handOver(relayer, relayParams);
     } catch (e) {
       // The SDK looks at the time once more before it sends, and raises this one only then.
       const late = e instanceof FeeCommitmentExpired;
@@ -233,10 +256,13 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       const words = e instanceof Error ? e.message : "";
       const [away, outdated] = [TURNED_AWAY.test(words), OUTDATED.test(words)];
       // Nothing comes of either, but an earlier one that is still open stays so.
-      if ((away || outdated) && (!repeats || repeats.turnedAway)) await note((attempt = { ...attempt, turnedAway: true }));
-      if (away) throw new Error(AWAY, { cause: e });
+      if (away || outdated) {
+        if (older) await note(older);
+        else if (!repeats || repeats.turnedAway) await note((attempt = { ...attempt, turnedAway: true }));
+      }
+      if (away || (older && outdated && round === ROUNDS)) throw new Error(AWAY, { cause: e });
       if (round < ROUNDS && outdated) {
-        repeats = attempt;
+        repeats = older ?? attempt;
         continue;
       }
     }

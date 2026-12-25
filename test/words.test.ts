@@ -100,6 +100,14 @@ describe("what the refill wallet sends", () => {
     expect(await run(sender(account, c as never)({ to }))).toBe(keccak256(c.raws[0]!));
     expect(c.getTransactionReceipt.mock.calls.length).toBeGreaterThan(5);
   });
+  it("takes the place of one that got stuck instead of queueing behind it, so that at most one of the two goes through", async () => {
+    const c = chain({ receipt: () => null });
+    // One waits at the node. Only what has landed counts.
+    c.getTransactionCount.mockImplementation((async (o?: { blockTag?: string }) => (o?.blockTag === "pending" ? 8 : 7)) as never);
+    const e = await run(sender(account, c as never)({ to })).catch((x) => x);
+    expect(parseTransaction(c.raws[0]!).nonce).toBe(7);
+    expect(e).toMatchObject({ count: 7, hash: keccak256(c.raws[0]!) });
+  });
   it("says so when it failed on the chain", async () => {
     await expect(run(sender(account, chain({ receipt: () => ({ status: "reverted" }) }) as never)({ to }))).rejects.toThrow("failed on BNB Chain");
   });

@@ -179,3 +179,37 @@ describe("what gives a wallet away without its address", () => {
     expect(who()).toEqual([OURS]);
   });
 });
+
+/** The way out in public after a refill: its transaction names the refill wallet and the note that the refill left over. If that stays forbidden, the money cannot leave when 0xbow is gone. */
+it("asks the public nodes about both sides, and about notes that nobody knows, only once the money leaves in public", async () => {
+  const w = ways(OURS, [NODES[0]!]);
+  w.home(REFILL);
+  const LEFT = 0xabcdef0123456789n;
+  w.away(SMALL, LEFT);
+  const chain = createPublicClient({ chain: bsc, transport: w.transport });
+  const both = () => chain.call({ to: USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "allowance", args: [REFILL, SMALL] }) });
+  const exit = () => chain.request({ method: "eth_sendRawTransaction", params: [`0x02${LEFT.toString(16).padStart(64, "0")}` as Hex] });
+  const unknown = () => chain.call({ to: POOL.poolVault, data: encodeFunctionData({ abi: parseAbi(["function commitments(uint256) view returns (uint256)"]), functionName: "commitments", args: [555n] }) });
+  const receipt = () => chain.request({ method: "eth_getTransactionByHash", params: [numberToHex(99, { size: 32 })] } as never);
+  for (const ask of [both, exit, unknown, receipt]) await expect(ask()).rejects.toThrow();
+  expect(heard).toEqual([]);
+  w.inPublic();
+  for (const ask of [both, exit, unknown, receipt]) await ask();
+  expect(heard.map((h) => h.at)).toEqual(Array(4).fill(NODES[0]));
+  // What names the small wallet alone still goes to our server, and never to the nodes that know the refill wallet.
+  heard = [];
+  await chain.getBalance({ address: SMALL });
+  expect(heard.map((h) => h.at)).toEqual([OURS]);
+});
+
+it("puts a payment on the side of the one note of it that this browser knows, whatever else it made", async () => {
+  const w = ways(OURS, NODES);
+  w.home(REFILL, 5n);
+  w.away(SMALL, 6n);
+  const [one, two] = [numberToHex(101, { size: 32 }), numberToHex(102, { size: 32 })];
+  w.paid(one, [900n, 5n]);
+  w.paid(two, [901n, 6n]);
+  expect([w.isHome(one), w.isHome(900n), w.isHome(two), w.knows(two), w.knows(901n), w.isHome(901n)]).toEqual([true, true, false, true, true, false]);
+  w.paid(numberToHex(103, { size: 32 }), [902n]);
+  expect(w.knows(902n)).toBe(false);
+});

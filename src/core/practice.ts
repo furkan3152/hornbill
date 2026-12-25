@@ -30,7 +30,7 @@ const GIVEN = { usdt: e(500), bnb: e(0.001) };
 const RATE = e(1.007);
 const BNB_ALONG = e(0.00003);
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
-const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, sealed: true, payments: null, unread: false, counts: null, rate: RATE, sent: null, open: null, job: null, trouble: null, by: null };
+const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, sealed: true, payments: null, unread: false, counts: null, rate: RATE, sent: null, step: null, open: null, job: null, trouble: null, by: null };
 
 const DAY = 86_400;
 const STEP_MS = 1_000;
@@ -98,13 +98,15 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
   }
 
   /** One note pays, and what is left of it is a new one. */
-  async function pay(to: Address, usdt: number, step: (s: "quote" | "prove" | "send" | "wait") => Promise<void>) {
+  async function pay(to: Address, usdt: number, step: (s: "quote" | "prove" | "send" | "wait") => Promise<void>, home?: true) {
     const shares = (e(usdt) * ONE) / RATE + FEE_SHARES;
     const { ready, waiting } = view.pool!;
     const from = ready.find((n) => n.shares >= shares + LEFT_IN);
     if (!from) throw new Error("Not enough approved money in the pool for this amount.");
+    // The page goes by the open payment when it tells that money has come home.
+    if (home) patch({ open: { to, usdt: String(e(usdt)), shares: String(shares), input: from.commitment, home, at: seconds(), outputs: [] } });
     for (const s of ["quote", "prove", "send", "wait"] as const) await step(s);
-    patch({ pool: { ...NONE, waiting, ready: [...ready.filter((n) => n !== from), note(from.shares - shares)] }, payments: [...view.payments!, { to, usdt: e(usdt), shares, time: seconds(), hash: `0x${made}` }] });
+    patch({ open: null, pool: { ...NONE, waiting, ready: [...ready.filter((n) => n !== from), note(from.shares - shares)] }, payments: [...view.payments!, { to, usdt: e(usdt), shares, time: seconds(), hash: `0x${made}` }] });
   }
 
   return {
@@ -135,7 +137,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
       patch({ small: [...view.small.slice(0, -1), ...view.small.slice(-1).map((s) => withDay(s, from, seconds(), !filled(view.payments, view.small, seconds())))] });
       return true;
     },
-    give: () => patch({ loose: { ...GIVEN, shares: 0n } }),
+    give: () => patch({ loose: { ...view.loose!, usdt: view.loose!.usdt + GIVEN.usdt, bnb: view.loose!.bnb + GIVEN.bnb } }),
 
     start: () =>
       run("start", async (step) => {
@@ -152,7 +154,7 @@ export function createPractice({ record, wait = (ms) => new Promise((r) => setTi
         const { usdt: has, bnb } = view.holds!;
         patch({ holds: { usdt: has + e(usdt), bnb: bnb < BNB_ALONG ? bnb + BNB_ALONG : bnb } });
       }),
-    home: (to, usdt) => run("home", (step) => pay(to as Address, usdt, step)),
+    home: (to, usdt) => run("home", (step) => pay(to as Address, usdt, step, true)),
     back: () => run("back", async () => patch({ loose: { usdt: 0n, bnb: 0n, shares: 0n } })),
     exit: () =>
       run("exit", async (step) => {

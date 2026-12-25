@@ -83,7 +83,8 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
   let next = 0;
   return async (tx: TxRequest, onSent?: OnSent) => {
     const call = { to: tx.to as Address, data: tx.data as Hex | undefined, value: BigInt(tx.value ?? 0) };
-    const [estimate, made, price] = await Promise.all([chain.estimateGas({ account: account.address, ...call }), chain.getTransactionCount({ address: account.address, blockTag: "pending" }), chain.getGasPrice()]);
+    const [estimate, made, price] = await Promise.all([chain.estimateGas({ account: account.address, ...call }), chain.getTransactionCount({ address: account.address }), chain.getGasPrice()]);
+    // Only what has landed counts: what is sent after something that got stuck then takes its place, so that no more than one of the two goes through.
     // The node that answers may be a block behind our own last transaction.
     const nonce = Math.max(made, next);
     // The network's own price in the old form: the most common look among the wallets here that take these steps one by one.
@@ -103,6 +104,6 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
       if (receipt) throw new Error("This step failed on BNB Chain. Your money has not moved.");
       await pause(LOOK_EVERY);
     }
-    throw new Unconfirmed(hash);
+    throw new Unconfirmed(hash, nonce);
   };
 }

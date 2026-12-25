@@ -27,6 +27,8 @@ export interface SentDeposit {
   /** Seconds. */
   at: number;
 }
+/** Another step of the refill wallet that nobody has seen land. `commitment`: the deposit that it takes out in public. */
+export type SentStep = Omit<SentDeposit, "commitment"> & { commitment?: Hex };
 export interface Kept {
   /** Of the refill wallet. */
   words: string;
@@ -37,6 +39,7 @@ export interface Kept {
   /** Where money went home to. */
   homes?: Address[];
   deposit?: SentDeposit;
+  step?: SentStep;
   /** The payment under way. */
   attempt?: Attempt;
 }
@@ -59,7 +62,7 @@ const list = (v: unknown, check: (v: any) => boolean) => Array.isArray(v) && v.e
 function parse(text: string): Kept {
   try {
     const { version, ...k } = JSON.parse(text) as Kept & { version: number };
-    const { deposit: d, attempt: a } = k;
+    const { deposit: d, step: s, attempt: a } = k;
     const ok =
       version === VERSION &&
       readWords(k.words) === k.words &&
@@ -67,6 +70,7 @@ function parse(text: string): Kept {
       list(k.payers, address) &&
       maybe(k.homes, (l) => list(l, address)) &&
       (!d || (hash(d.hash) && count(d.count) && hash(d.commitment) && count(d.at))) &&
+      (!s || (hash(s.hash) && count(s.count) && maybe(s.commitment, hash) && count(s.at))) &&
       (!a || (address(a.to) && amount(a.usdt) && amount(a.shares) && hash(a.input) && count(a.at) && maybe(a.gas, (g) => g === true) && maybe(a.home, (h) => h === true) && maybe(a.outputs, (o) => list(o, hash)) && maybe(a.txHash, hash) && maybe(a.turnedAway, (t) => t === true)));
     if (ok) return k;
   } catch {

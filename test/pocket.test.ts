@@ -43,6 +43,23 @@ describe("what a pasted address gives away", () => {
     expect(sent[0]).toContain(POCKET);
     expect(sent[0]!.toLowerCase()).not.toContain(MAIN.slice(2).toLowerCase());
   });
+  it("says why when the server can never read a history, and only then: one's own server may have no key", async () => {
+    const NO_KEY = "This server has no node key, so it cannot look up who filled a wallet.";
+    for (const [status, never] of [[501, NO_KEY], [502, undefined], [429, undefined]] as const) {
+      vi.stubGlobal("fetch", async () => Response.json({ error: NO_KEY }, { status }));
+      expect(await readPocket(client(0n), POCKET, [MAIN])).toEqual({ link: "unknown", needsGas: true, ...(never && { never }) });
+      // What is known without it still counts.
+      expect((await readPocket(client(0n), MAIN, [MAIN])).link).toBe("linked");
+    }
+    vi.unstubAllGlobals();
+  });
+  it("does not wait for ever", async () => {
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal("fetch", async (_: string, i: RequestInit) => ((signal = i.signal), Response.json({ with: [], complete: true })));
+    await readPocket(client(0n), POCKET, [MAIN]);
+    vi.unstubAllGlobals();
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
 });
 
 describe("the server's answer about one address", () => {

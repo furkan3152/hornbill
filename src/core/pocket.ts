@@ -17,12 +17,17 @@ export interface Pocket {
   by?: Address;
   /** Has too little BNB to pay for its next payments. */
   needsGas: boolean;
+  /** Why the history can never be read here, in words for the person. */
+  never?: string;
 }
 /** The addresses one address had payments with. `complete`: these are all of them. */
 export interface Partners {
   with: string[];
   complete: boolean;
 }
+
+/** Trying again does not help. */
+class Never extends Error {}
 
 /** An address as somebody pasted it. One with capital letters carries a check sum, so a typo shows. */
 export function readAddress(typed: string): Address {
@@ -36,11 +41,16 @@ export const COMPANY = 10_000;
 /** Code that starts like this belongs to an ordinary wallet that borrows a contract's abilities. */
 export const isPersonal = (code: string | undefined) => !code || code === "0x" || code.startsWith("0xef0100");
 
+export class IsContract extends Error {
+  constructor() {
+    super("There is a contract at this address, and perhaps nobody could take the money out again. Nothing was sent. Choose an ordinary wallet.");
+  }
+}
 /** Stops before an address where a contract lives. Some of them are wallets too, but most would never give the money back. */
 export async function assertPersonal(client: Pick<PublicClient, "getCode">, at: Address) {
   const personal = await client.getCode({ address: at }).then(isPersonal, () => null);
   if (personal === null) throw new Error("BNB Chain did not answer, so nothing was sent. Try again in a minute.");
-  if (!personal) throw new Error("There is a contract at this address, and perhaps nobody could take the money out again. Nothing was sent. Choose an ordinary wallet.");
+  if (!personal) throw new IsContract();
 }
 
 /** What the relayer adds, enough for about eleven USDT payments. */
@@ -49,17 +59,20 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** What a small wallet gives away. `ask` names that address only, never the wallets it is compared with. */
 export async function readPocket(client: Pick<PublicClient, "getBalance" | "getCode">, at: Address, own: readonly Address[], ask: (of: Address) => Promise<Partners> = partners): Promise<Pocket> {
-  const [bnb, found] = await Promise.all([client.getBalance({ address: at }), ask(at).catch(() => null), assertPersonal(client, at)]);
+  const [bnb, found] = await Promise.all([client.getBalance({ address: at }), ask(at).catch((e: unknown) => (e instanceof Never ? e : null)), assertPersonal(client, at)]);
   const needsGas = bnb < ENOUGH_BNB;
-  const by = own.find((a) => same(a, at)) ?? (found && own.find((a) => found.with.some((w) => same(w, a))));
+  const known = found instanceof Never ? null : found;
+  const by = own.find((a) => same(a, at)) ?? (known && own.find((a) => known.with.some((w) => same(w, a))));
   if (by) return { link: "linked", by, needsGas };
-  if (!found?.complete) return { link: "unknown", needsGas };
-  return { link: found.with.length ? "apart" : "new", needsGas };
+  if (!known?.complete) return { link: "unknown", needsGas, ...(found instanceof Never && { never: found.message }) };
+  return { link: known.with.length ? "apart" : "new", needsGas };
 }
 
 async function partners(of: Address): Promise<Partners> {
-  const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }) });
-  const said = (await res.json()) as Partial<Partners>;
+  const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }), signal: AbortSignal.timeout(30_000) });
+  const said = (await res.json()) as Partial<Partners> & { error?: string };
+  // Our own words: nobody has given this server a key.
+  if (res.status === 501 && said.error) throw new Never(said.error);
   if (!res.ok || !Array.isArray(said.with) || typeof said.complete !== "boolean") throw new Error("The history of this address could not be read.");
   return { with: said.with.map(String), complete: said.complete };
 }

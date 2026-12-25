@@ -3,7 +3,7 @@ import { validateMnemonic } from "@scure/bip39";
 import { formatEther, parseEther } from "viem";
 import { english } from "viem/accounts";
 import { beforeEach, expect, it, vi } from "vitest";
-import { FAR, PLAY, PP_USDT } from "../src/core/config.ts";
+import { FAR, PLAY, PP_USDT, playSmall } from "../src/core/config.ts";
 import { deal } from "../src/core/crowd.ts";
 import { DRAWN_FROM } from "../src/core/day.ts";
 import { counts } from "../src/core/guess.ts";
@@ -163,6 +163,33 @@ it("takes the money home in private, or out in public and then back, and loses n
   expect(usdt(p.view().loose!.usdt)).toBe(39.95);
   expect(await p.back(PLAY.big)).toBe(true);
   expect(p.view().loose).toMatchObject({ usdt: 0n, bnb: 0n });
+});
+
+it("adds what the big wallet pays to what is left in the refill wallet", async () => {
+  await filled();
+  expect(await p.home(PLAY.home, 480)).toBe(true);
+  expect(await p.exit("all")).toBe(true);
+  const { usdt, bnb } = p.view().loose!;
+  expect([usdt, bnb].every((x) => x > 0n)).toBe(true);
+  p.give();
+  expect(p.view().loose).toMatchObject({ usdt: usdt + e(500), bnb: bnb + e(0.001) });
+});
+
+it("has a payment home open until it has arrived, so that the page can tell the end of it as with real money", async () => {
+  await filled();
+  const seen: [string | undefined, boolean, number][] = [];
+  p.watch(() => seen.push([p.view().open?.usdt, !!p.view().open?.home, p.view().payments!.length]));
+  expect(await p.home(PLAY.home, 70)).toBe(true);
+  expect(seen).toContainEqual([String(e(70)), true, 0]);
+  // Never open and paid at the same moment.
+  expect(seen.filter(([open, , paid]) => !!open && paid > 0)).toEqual([]);
+  expect(p.view()).toMatchObject({ open: null, payments: [{ to: PLAY.home, usdt: e(70) }] });
+});
+
+it("has another address for each new small wallet", () => {
+  const all = [PLAY.old, PLAY.big, PLAY.refill, PLAY.home, ...Array.from({ length: 300 }, (_, n) => playSmall(n))];
+  expect(new Set(all).size).toBe(all.length);
+  expect(all.every((a) => /^0x[0-9a-f]{40}$/.test(a))).toBe(true);
 });
 
 it("leaves nothing when it is over", async () => {

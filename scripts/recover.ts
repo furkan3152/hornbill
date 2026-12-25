@@ -139,7 +139,7 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     last = step;
   });
   const yes = async () => (await ask('Type "yes" to go on: ')).trim().toLowerCase() === "yes";
-  const trouble = () => `${k.view().trouble}${/not confirmed/.test(k.view().trouble!) ? ` It is the newest one on https://bscscan.com/address/${k.view().address}` : ""}`;
+  const trouble = () => `${k.view().trouble}${/not confirmed|last step may still/.test(k.view().trouble!) ? ` It is the newest one on https://bscscan.com/address/${k.view().address}` : ""}`;
 
   /** Null, and says why, when it is not one. */
   async function askAddress(): Promise<Address | null> {
@@ -154,14 +154,14 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     const to = await askAddress();
     if (!to) return;
     const usdt = Number(await ask("How much, in whole USDT: "));
-    if (!Number.isInteger(usdt) || usdt < 1 || usdt > most) return say(`At most ${most} at once, and at least 1. About 1 USDT stays behind: a payment that empties a deposit shows whose it was.`);
+    if (!Number.isInteger(usdt) || usdt < 1 || usdt > most) return say(`At most ${most} at once, and at least 1. About 1 to 2 USDT of each deposit stay behind: a payment that empties a deposit shows whose it was.`);
     say(`\n${usdt} USDT go out of the pool to\n${to}\nNobody can take that back. Compare the address with the one in your wallet app.`);
     if (!(await yes())) return;
     say((await pay(to, usdt)) ? "Done." : trouble());
   }
 
   async function showKey() {
-    say("\n0xbow's app calls it an account key. With it that app opens this account, shows its payments and pays out in private. So whoever has the key can take what is in the pool. We have not tried it there with real money yet.");
+    say("\n0xbow's app calls it an account key. With it that app opens this account, shows its payments and pays out in private. So whoever has the key can take what is in the pool. Nobody has tried it there yet.");
     if (!(await yes())) return;
     const account = accountOf((await k.words())!);
     const on = await readRegistration(client, account.address);

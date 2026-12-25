@@ -77,13 +77,13 @@ const handed = () => asked.filter((a) => a.path === "/v1/relay/evm/56/withdrawal
 
 const FLOOR = toHex(123456n);
 /** An account with one note of 50 shares. `spend` changes it once the proof has been made. */
-function account(o: { spend?: (n: any) => void; pays?: bigint; prove?: () => void } = {}) {
+function account(o: { spend?: (n: any) => void; pays?: bigint; prove?: () => void; makes?: () => Hex } = {}) {
   const note = { commitment: NOTE, label: "0x9" as Hex, txHash: "0x00" as Hex, tokenId: PP_USDT, value: String(e(50)), status: "ACTIVE", createdAtBlock: "0x1" as Hex, spentAtBlock: null as Hex | null };
   const notes = [note];
   const prepareYieldWithdrawRelay = vi.fn(async ({ signedFeeCommitment }: any) => {
     o.prove?.();
     o.spend?.(note);
-    const proof = { proof: { pi_a: ["0x1", "0x2", "0x3"], pi_b: [["0x1", "0x2"], ["0x1", "0x2"], ["0x1", "0x2"]], pi_c: ["0x1", "0x2", "0x3"], protocol: "groth16", curve: "bn128" }, publicSignals: ["0x3ef", MADE, "0x1"] };
+    const proof = { proof: { pi_a: ["0x1", "0x2", "0x3"], pi_b: [["0x1", "0x2"], ["0x1", "0x2"], ["0x1", "0x2"]], pi_c: ["0x1", "0x2", "0x3"], protocol: "groth16", curve: "bn128" }, publicSignals: ["0x3ef", o.makes?.() ?? MADE, "0x1"] };
     return { quotedUnderlyingOut: o.pays ?? worth(BigInt(signedFeeCommitment.amountReceived)), relayParams: { proof, noteData: [], signedFeeCommitment, inputNullifierNumber: 1, outputCommitmentNumber: 1, processorAddress: PP_USDT_ROUTER, minUnderlyingOut: FLOOR } };
   });
   const session = { exportAccount: async () => ({ notes }), discoverNotes: vi.fn(async (): Promise<unknown> => []), yieldFor: () => ({ withdraw: { prepareYieldWithdrawRelay } }) };
@@ -173,7 +173,7 @@ describe("when something goes wrong on the way", () => {
     expect(handed()).toHaveLength(1);
     await expect(pay(session, client, { repeats: saved[1] })).rejects.toThrow("may have gone through");
   });
-  it("stays open while nothing is certain, and only the same payment can be tried again", async () => {
+  it("stays open while nothing is certain, and can be tried again", async () => {
     lost();
     const { session, note, spies } = account();
     expect((await pay(session)).state).toBe("open");
@@ -198,12 +198,95 @@ describe("when something goes wrong on the way", () => {
     expect(await state(chain())).toBe("open");
 
     note.status = "ACTIVE";
-    for (const other of [{ to: THIEF }, { usdt: e(10) }]) await expect(pay(session, chain(), { repeats: attempt, ...other })).rejects.toThrow("still open");
     const before = asked.length;
     expect((await pay(session, chain(), { repeats: attempt })).state).toBe("open");
     expect(asked.length).toBe(before + 2);
     // The first try may still land, and that would be this one landing too.
     expect(saved.at(-1)!.outputs).toEqual([MADE, MADE]);
+  });
+  it("another payment can take its place, but only with the same note, so that at most one of the two goes through", async () => {
+    lost();
+    let makes = MADE;
+    const { session, note, notes, spies } = account({ makes: () => makes });
+    expect((await pay(session)).state).toBe("open");
+    const first = saved.at(-1)!;
+    // Smaller, so it would be the first choice.
+    notes.push({ ...note, commitment: toHex(8, { size: 32 }), value: String(e(30)) });
+    makes = toHex(556, { size: 32 });
+    expect((await pay(session, chain(), { repeats: first, to: THIEF, usdt: e(10) })).state).toBe("open");
+    expect(spies.prepareYieldWithdrawRelay.mock.calls.map(([x]) => x.inputCommitments)).toEqual([[NOTE], [NOTE]]);
+    const second = saved.at(-1)!;
+    // When the first one lands after all, the second does not count as arrived.
+    expect(second).toMatchObject({ to: THIEF, input: NOTE, outputs: [makes] });
+    [note.status, listed] = ["SPENT", [row(TX, NOTE, MADE)]];
+    const client = chain({ receipt: () => receipt(e(20)) });
+    expect(await settleAttempt({ session, client, attempt: second })).toBe("lost");
+    expect(await settleAttempt({ session, client, attempt: first })).toBe("done");
+  });
+  it("one that nothing came of leaves the earlier one written down, which may still go through", async () => {
+    lost();
+    const { session } = account();
+    await pay(session);
+    const first = saved.at(-1)!;
+    const other = { repeats: first, to: THIEF };
+    // Turned away, turned down by the pool three times, and never handed over.
+    relay = async () => Response.json({ error: "Too many requests. Wait a minute." }, { status: 429 });
+    await expect(pay(session, chain(), other)).rejects.toThrow("turned away");
+    expect(saved.at(-1)).toEqual(first);
+    relay = async () => new Response("reverted with 0xbc158616", { status: 400 });
+    await expect(pay(session, chain(), other)).rejects.toThrow("turned away");
+    expect(saved.at(-1)).toEqual(first);
+    terms = [{ expires: -1 }];
+    await expect(pay(session, chain(), other)).rejects.toThrow("nothing was sent");
+    expect(saved.at(-1)).toEqual(first);
+  });
+  it("says nothing about a payment that was refused only after its first try got no answer, for that one may have gone through", async () => {
+    const answers = [
+      () => Response.json({ error: "Too many requests. Wait a minute." }, { status: 429 }),
+      () => new Response("reverted with 0xbc158616", { status: 400 }),
+      // By then the offer has run out, and the SDK sends nothing more.
+      () => (terms[0]!.expires = -1, vi.setSystemTime(Date.now() + 180_000), Promise.reject(new TypeError("fetch failed"))),
+    ];
+    for (const second of answers) {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+      terms = [{}];
+      let tries = 0;
+      relay = async () => (++tries === 1 ? Promise.reject(new TypeError("fetch failed")) : second());
+      const { session, note } = account();
+      const paid = await pay(session);
+      expect(paid).toMatchObject({ state: "open", attempt: { outputs: [MADE] } });
+      expect(saved.at(-1)).toMatchObject({ outputs: [MADE] });
+      expect(saved.at(-1)!.turnedAway).toBeUndefined();
+      expect(tries).toBe(2);
+      // It went through, and the page finds it.
+      note.status = "SPENT";
+      listed = [row(TX, NOTE, MADE)];
+      expect(await settleAttempt({ session, client: chain({ receipt: () => receipt(e(20)) }), attempt: saved.at(-1)! })).toBe("done");
+      listed = [];
+    }
+  });
+  it("sends the same proof up to four times while the line is broken, and takes the first answer", async () => {
+    let tries = 0;
+    relay = async () => (++tries < 4 ? Promise.reject(new TypeError("fetch failed")) : Response.json({ txHash: TX }));
+    const { session } = account({ spend: (n) => (n.status = "SPENT") });
+    expect(await pay(session, chain({ receipt: () => receipt(e(20)) }))).toMatchObject({ state: "done", txHash: TX });
+    expect(new Set(handed().map((h) => JSON.stringify(h.body))).size).toBe(1);
+    expect(tries).toBe(4);
+    relay = async () => (tries++, Promise.reject(new TypeError("fetch failed")));
+    tries = 0;
+    expect((await pay(account().session)).state).toBe("open");
+    expect(tries).toBe(4);
+  });
+  it("names the most that can go next, when the part that the last try spends is too small for this one", async () => {
+    lost();
+    const { session, notes, note } = account();
+    await pay(session);
+    notes.push({ ...note, commitment: toHex(8, { size: 32 }), value: String(e(400)) });
+    // 50 shares are 50.3 USDT. One share stays behind, and the fee comes out of the rest.
+    const most = "only the part of your money that it was to use can leave the pool next. That is enough for 49 USDT at most, so nothing was sent.";
+    await expect(pay(session, chain(), { usdt: e(50), repeats: saved.at(-1)! })).rejects.toThrow(most);
+    expect((await pay(session, chain(), { usdt: e(49), repeats: saved.at(-1)! })).state).toBe("open");
   });
   it("can be tried again when the fee has risen, although less than usual stays behind", async () => {
     lost();
@@ -291,7 +374,7 @@ describe("when something goes wrong on the way", () => {
       // Smaller, so it would be the first choice. The larger one would be the only choice.
       notes.push({ ...note, commitment: OTHER, value: String(e(30)) }, { ...note, commitment: toHex(9, { size: 32 }), value: String(e(500)) });
       // The note has 50 shares. Whoever takes nearly all of them names the owner, so the second sum is too much as well.
-      for (const usdt of [e(100), worth(e(49.5))]) await expect(pay(session, chain(), { repeats, to: THIEF, usdt })).rejects.toThrow("Choose a smaller amount");
+      for (const usdt of [e(100), worth(e(49.5))]) await expect(pay(session, chain(), { repeats, to: THIEF, usdt })).rejects.toThrow("USDT at most, so nothing was sent");
       expect(await pay(session, chain({ receipt: () => receipt(e(10), THIEF) }), { repeats, to: THIEF, usdt: e(10), home: true })).toEqual({ state: "done", txHash: TX, received: e(10) });
       expect(spies.prepareYieldWithdrawRelay.mock.calls.map(([x]) => x.inputCommitments)).toEqual([[NOTE], [NOTE]]);
       // What the first one would have made belongs to another side than this one.
@@ -306,7 +389,6 @@ describe("when something goes wrong on the way", () => {
       await expect(pay(session, chain(), { repeats: saved.at(-1)! })).rejects.toThrow(AWAY);
       expect(saved.at(-1)).toMatchObject({ outputs: [MADE, MADE] });
       expect(saved.at(-1)).not.toHaveProperty("turnedAway");
-      await expect(pay(session, chain(), { repeats: saved.at(-1)!, to: THIEF })).rejects.toThrow("still open");
     });
     it("and terms that are turned away are no word of the relayer", async () => {
       terms = [{ refused: 429 }];
@@ -337,6 +419,26 @@ describe("when something goes wrong on the way", () => {
     await expect(pay(session, chain(), { repeats: older })).rejects.toThrow("out of memory");
     expect(saved.at(-1)).toBe(older);
     expect(handed()).toEqual([]);
+  });
+  it("an open one stays written down until the one that takes its place is on its way, even when nothing more can be saved", async () => {
+    lost();
+    const { session } = account();
+    await pay(session);
+    const older = saved.at(-1)!;
+    let room = 1;
+    const kept: (Attempt | null)[] = [older];
+    const full = async (a: Attempt | null) => {
+      if (room-- <= 0) throw new Error("This browser could not save");
+      kept.push(a);
+    };
+    // The page may close at any moment, or the disk may be full from here on.
+    const other = { repeats: older, to: THIEF, usdt: e(10) };
+    await expect(pay(account({ prove: () => { throw new Error("out of memory"); } }).session, chain(), { ...other, save: full })).rejects.toThrow("out of memory");
+    for (const a of kept) expect(a).toBe(older);
+    room = 0;
+    await expect(pay(account().session, chain(), { ...other, save: full })).rejects.toThrow("could not save");
+    expect(kept.at(-1)).toBe(older);
+    expect(handed()).toHaveLength(1);
   });
   it("takes new terms when the old ones ran out during the proof", async () => {
     let slow = 1;
@@ -539,4 +641,41 @@ describe("all payments of this account", () => {
 it("refuses receivers nobody can take money out of", () => {
   for (const a of [zeroAddress, "0x0000000000000000000000000000000000001000", "0x000000000000000000000000000000000000dEaD", USDT, PP_USDT, PP_USDT_ROUTER, POOL.poolVault, POOL.relaySwaps, POOL.relay.toLowerCase(), "0xcA11bde05977b3631167028862bE2a173976CA11"] as Address[]) expect(() => assertReceiver(a)).toThrow("Nothing was sent");
   expect(() => assertReceiver(SMALL)).not.toThrow();
+});
+
+describe("the terms and the wait", () => {
+  it("lets an offer count for two minutes at most, however long the relayer says it does: our own server lets nothing older through", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    terms = [{ expires: Date.now() + 3_600_000 }];
+    const mine = account({ prove: () => void vi.setSystemTime(Date.now() + 125_000) });
+    const p = settled(payOut({ session: mine.session, client: chain(), relayer, to: SMALL, usdt: e(20), gas: false, save }));
+    await expect(p).rejects.toThrow("so nothing was sent");
+    expect(handed()).toEqual([]);
+    expect(saved.at(-1)).toBeNull();
+  });
+  it("waits half a minute for BNB Chain before it calls a payment open", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    const began = Date.now();
+    const { note, session } = account();
+    const p = payOut({ session, client: chain({ receipt: () => receipt(e(20)) }), relayer, to: SMALL, usdt: e(20), gas: false, save });
+    p.catch(() => {});
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(handed()).toHaveLength(1);
+    // The transaction's number is kept before the wait: a reload finds it by that.
+    expect(saved.at(-1)).toMatchObject({ txHash: TX, outputs: [MADE] });
+    note.status = "SPENT";
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await p).toMatchObject({ state: "done", txHash: TX });
+    expect(Date.now() - began).toBeLessThan(31_000);
+  });
+  it("takes no offer in which a part is missing", () => {
+    const want = { to: SMALL, net: 100n, gas: false };
+    const good = { feeAmount: "5", feeCommitment: { data: encodeAbiParameters(PAYOUT_ROUTING_ABI, [{ recipient: SMALL, feeRecipient: RELAYER_ADDRESS, feeAmount: 5n, nativeGas: 0n }] as never), asset: PP_USDT, amountSent: "105", amountReceived: "100", feeAmount: "5", expiration: 5, signedRelayerCommitment: "0x1" } };
+    expect(checkPayout(good as never, want)).toMatchObject({ shares: 105n, fee: 5n });
+    for (const key of ["data", "expiration", "signedRelayerCommitment"]) expect(() => checkPayout({ ...good, feeCommitment: { ...good.feeCommitment, [key]: undefined } } as never, want), key).toThrow("parts missing");
+    expect(() => checkPayout({ ...good, feeAmount: "4" } as never, want)).toThrow("two different fees");
+    expect(() => checkPayout({ ...good, feeCommitment: { ...good.feeCommitment, feeAmount: "4" } } as never, want)).toThrow("two different fees");
+  });
 });

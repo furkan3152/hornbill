@@ -147,13 +147,20 @@ export async function sharesToUsdt({ chain, address, send }: Pick<Pool, "chain" 
   return txHash;
 }
 
-/** Takes one note out in public, to the wallet that owns it, as USDT. It needs neither the pool's index nor the relayer. */
-export async function takeOutInPublic(pool: Pool, commitment: Hex, onStep?: (s: Step) => void): Promise<Hex> {
+/** Somebody has spent this note or taken it out, perhaps on another device. */
+export class Gone extends Error {
+  constructor() {
+    super("This deposit is no longer in the pool. Look at your balances before you go on.");
+  }
+}
+
+/** Takes one note out in public, to the wallet that owns it, as USDT. It needs neither the pool's index nor the relayer. `onLeft`: it is out of the pool, whatever becomes of the last step. */
+export async function takeOutInPublic(pool: Pool, commitment: Hex, onStep?: (s: Step) => void, onLeft?: () => void): Promise<Hex> {
   const { session, chain, address } = pool;
   // Fresher is better, but this way out must not depend on it: the pool itself refuses a spent deposit.
   await session.discoverNotes().catch(() => {});
   const note = (await session.exportAccount()).notes.find((n) => n.commitment === commitment);
-  if (!note || note.tokenId.toLowerCase() !== PP_USDT.toLowerCase() || note.status === "SPENT" || note.status === "EXITED") throw new Error("This deposit is no longer in the pool. Look at your balances before you go on.");
+  if (!note || note.tokenId.toLowerCase() !== PP_USDT.toLowerCase() || note.status === "SPENT" || note.status === "EXITED") throw new Gone();
   await assertMyKeystore(pool);
   onStep?.("proof");
   const prepared = await session.prepareRageQuit({ commitment: note.commitment });
@@ -163,6 +170,7 @@ export async function takeOutInPublic(pool: Pool, commitment: Hex, onStep?: (s: 
   if (!out.some((l) => l.address.toLowerCase() === POOL.poolVault.toLowerCase() && l.args.commitment === BigInt(commitment) && l.args.value === BigInt(note.value) && l.args.ragequitter.toLowerCase() === address.toLowerCase())) {
     throw new Error("The pool did not record this withdrawal. Your money is still in the pool.");
   }
+  onLeft?.();
   try {
     return await sharesToUsdt(pool, BigInt(note.value), onStep);
   } catch (e) {

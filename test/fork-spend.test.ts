@@ -100,9 +100,7 @@ it("while the relayer is silent the payment stays open, and the same money pays 
   expect(k.view().open).toMatchObject({ to: small.address, usdt: String(parseEther("10")), outputs: [expect.any(String)] });
 
   w.fork.relays = "well";
-  // Nothing else goes out before this one is settled, and the words stay.
-  expect(await k.refill(20)).toBe(false);
-  expect(k.view().trouble).toContain("not the same one");
+  // The words stay until this one is settled.
   expect(await k.forget()).toBe(false);
   expect(await k.refill(10), k.view().trouble ?? "").toBe(true);
   expect(k.view().open).toBeNull();
@@ -114,6 +112,29 @@ it("while the relayer is silent the payment stays open, and the same money pays 
   expect(await small.got()).toBe("10.000");
   expect(Number(formatEther(before - left()))).toBeCloseTo(10 / 1.006 + 0.047, 1);
 }, 120_000);
+
+it("while a payment is open another one can take its place, and only one of the two goes through", async () => {
+  const [first, second, home] = [wallet(), wallet(), wallet()];
+  await k.use(first.address);
+  const before = left();
+  w.fork.relays = "not at all";
+  expect(await k.refill(10)).toBe(false);
+  // The owner has a new small wallet meanwhile, but the relayer is still silent. Then the money goes home.
+  await k.use(second.address);
+  expect(await k.refill(20)).toBe(false);
+  expect(k.view().open).toMatchObject({ to: second.address, usdt: String(parseEther("20")) });
+  w.fork.relays = "well";
+  expect(await k.home(home.address, 15), k.view().trouble ?? "").toBe(true);
+  expect(k.view().open).toBeNull();
+
+  // Now the relayer finds both of the others.
+  const late = new Map(w.fork.aside.map((p) => [JSON.stringify(p), p]));
+  expect(late.size).toBe(2);
+  for (const p of late.values()) expect((await mined(w.client, await w.fork.relay(p))).status).toBe("reverted");
+  await k.look();
+  expect(await Promise.all([first, second, home].map((x) => x.got()))).toEqual(["0.000", "0.000", "15.000"]);
+  expect(Number(formatEther(before - left()))).toBeCloseTo(15 / 1.006 + 0.047, 1);
+}, 180_000);
 
 it("two devices: neither spends what the other has spent, nor takes the other's payment for its own", async () => {
   const small = wallet();

@@ -180,3 +180,12 @@ it("makes the key that 0xbow's own app takes, and it opens the same account", as
     expect(deriveKeys(address, signature)).toEqual(keys);
   }
 });
+
+it("notices that this wallet has got another key since it was opened, before anything goes in or out", async () => {
+  const mine = await registered();
+  // The list of accounts only grows: the old leaf stays on it, so the list alone would say that all is well.
+  const { pool, did, pause } = await account({ ...mine, nullifyingKeyHash: 5n }, mine);
+  await expect(assertMyKeystore(pool)).rejects.toThrow("other keys");
+  await expect(registerKeystore(pool, pause)).rejects.toThrow("other keys");
+  expect(did).toEqual([]);
+});

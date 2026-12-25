@@ -55,8 +55,10 @@ export const LEFT_IN = 10n ** 18n;
 export const mostOut = (ready: readonly { shares: bigint }[]): bigint => ready.reduce((most, n) => (n.shares - LEFT_IN > most ? n.shares - LEFT_IN : most), 0n);
 /** What the relayer takes for a refill with BNB, in pool shares, as of December 2026. It moves by a few hundredths of a cent. */
 export const FEE_SHARES = 47n * 10n ** 15n;
+/** With room for the days when it takes a little more: nothing is offered that could not be paid in the end. */
+const FEE_ROOM = 60n * 10n ** 15n;
 /** The most that one payment home can bring, in whole USDT. Its fee is paid out of the same note. */
-export const mostHome = (ready: readonly { shares: bigint }[], rate: bigint): number => Math.max(0, Number(((mostOut(ready) - FEE_SHARES) * rate) / 10n ** 36n));
+export const mostHome = (ready: readonly { shares: bigint }[], rate: bigint): number => Math.max(0, Number(((mostOut(ready) - FEE_ROOM) * rate) / 10n ** 36n));
 /** The refill that is chosen before anybody has chosen one: 20 USDT, or the largest that there is money for. */
 export const firstRefill = (notes: readonly { shares: bigint }[], rate: bigint): Refill => REFILLS.filter((r) => r <= Math.min(20, mostHome(notes, rate))).at(-1) ?? REFILLS[0];
 /** A watcher makes a list of suspects for a refill and looks at the first few first. From this place on the refill hides, as far as we can tell. */
@@ -98,5 +100,5 @@ export const PLAY = {
   big: "0x4444444444444444444444444444444444444444",
   home: "0x5555555555555555555555555555555555555555",
 } as const satisfies Record<string, Address>;
-/** A small wallet has its refills, then the next one takes its place. */
-export const playSmall = (n: number): Address => (n ? `0x${n.toString(16).padStart(40, "2")}` : PLAY.small);
+/** A small wallet has its refills, then the next one takes its place. Zeros keep the number apart from the twos before it. */
+export const playSmall = (n: number): Address => (n ? `0x${n.toString(16).padStart(6, "0").padStart(40, "2")}` : PLAY.small);
