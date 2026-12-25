@@ -77,6 +77,17 @@ This is an estimate, and somebody who knows these rules [guesses better](attack.
 
 A practice run counts thousands of possible histories, and a proof takes a processor some seconds. None of that runs where the page is drawn. The page sends a question to a [worker](../src/threads) and goes on. In a browser that cannot start one, the same code runs in the page. The street is a set of short films that are ready when they arrive, so no device has to work them out. A slow one shows fewer pictures, and then one that stands still.
 
+## Compared with other ways
+
+| Way to refill | Hides your savings from people you pay | What it costs |
+| --- | --- | --- |
+| From the savings wallet | No | The link stays for good |
+| From an exchange | Yes | Fast and cheap, but a company knows you and every refill. If that is fine with you, do this |
+| [OneKey's Private Send](https://help.onekey.so/en/articles/15388307-private-send) | Yes | A partner company moves the money, knows both wallets and takes a fee |
+| [RAILGUN](https://docs.railgun.org/wiki/learn/railgun-deductions) | Yes, with far more USDT in its pool | 0.25% in and 0.25% out, and one more kind of wallet to learn |
+| A second account in 0xbow's own app | Yes, the same pool | You look for old links and judge the crowd yourself. [WenWithdraw](https://wenwithdraw.xyz) gives advice on the day. Its keys come from a signature, and the viewing key is published |
+| **Overcoat** | Yes, from whoever looks one step back | About 0.05 USDT a refill, two to four weeks of waiting before the first, or longer, new software that nobody has audited |
+
 ## What is new, and what is not
 
 0xbow's own app already pays any receiver, exact amounts with the fee on top and BNB along. It has yield, public exits, payment links and [hints about round amounts](https://docs.privacypools.com/using/withdrawing-everything). A second account, filled by hand and connected there, gives the same separation today.
@@ -90,31 +101,4 @@ New here:
 - who hears what, split and tested
 - an account whose notes are locked with a key that is never shown
 
-## What was tested
-
-On 25 December 2026 all unit tests passed, and so did four fork tests, which run the real code on a local copy of BNB Chain:
-
-- [the whole way](../test/fork-keeper.test.ts) with refills, and a search through everything that each side was asked
-- [a relayer](../test/fork-spend.test.ts) that lies, stays silent or loses its answer, a list of approved deposits that changes in the middle, and two devices at once
-- [the way out](../test/fork-recover.test.ts) with the 12 words alone, [without Overcoat](recovery.md)
-- [the seal](../test/fork-seal.test.ts), attacked with every private key
-
-A [browser test](../test/fork-browser.ts) then walks the built page in Chromium, from the front page to the way home, and once more while 0xbow's index and relayer do not answer.
-
-- **Real:** the pool's contracts, the proofs, the relayer's signed terms, 0xbow's public list up to the copied block.
-- **Played:** the money, 0xbow's approval, the relayer's own transaction, list entries for what happened on the copy, the small wallet's payment history, the gas price, old event logs.
-
-Nobody has used Overcoat with real money or audited its code yet.
-
-## Run it
-
-```sh
-npm ci
-npm run circuits   # the pool's proof files, 118 MB
-npm run dev
-npm test
-npm run test:fork  # asks live services
-npm run test:browser
-```
-
-Node 22.18 or newer. The practice run and the tests need no key. For the rest, set `BSC_RPC_URL` to an Alchemy endpoint of your own, and `BSC_RPC_UNITS` to the units your plan has in a month if it is not the free one. Without it the server asks a public node about the small wallet too, and cannot check its history at all.
+[What we tested, and how to do it again](testing.md)

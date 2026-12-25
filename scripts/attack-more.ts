@@ -1,7 +1,8 @@
 /**
  * More ways to the owner, on made-up refills like those of attack.ts, for somebody
  * who has read our rules: a round sum put in, or one that the page names, the rest of
- * the money that goes home later, and two small wallets of one person.
+ * the money that goes home later, two small wallets of one person, the hour of the
+ * refill, and all small wallets at once.
  *
  *   npm run attack:more                                 on the pool's record of this moment
  *   npm run attack:more -- test/fixtures/record.json    for the numbers in docs/attack.md
@@ -10,10 +11,10 @@ import { readFile } from "node:fs/promises";
 import { Worker, parentPort, workerData } from "node:worker_threads";
 import { parseEther } from "viem";
 import { FAR, LEFT_IN, PP_USDT, REFILLS, type Refill, mostHome } from "../src/core/config.ts";
-import { type Deal, deal } from "../src/core/crowd.ts";
+import { type Deal, deal, dice } from "../src/core/crowd.ts";
 import { type Trace, lists, stand, traces } from "../src/core/guess.ts";
 import { LIVE, type PublicDeposit, type PublicRecord, fetchPublicRecord, parsePublicRecord } from "../src/core/record.ts";
-import { DAY, ME, PEOPLE, PUT_IN, type Plan, RATE, deposit, endOf, knowing, like, lived, onlyUsdt, place, rank, refill, roller, toldToGo, until } from "./attack.ts";
+import { DAY, ME, PEOPLE, PUT_IN, type Plan, RATE, alikes, deposit, endOf, knowing, like, lived, onlyUsdt, patient, place, rank, refill, roller, toldToGo, until } from "./attack.ts";
 
 const n = (shares: bigint) => Number(shares) / 1e18;
 const itsMe = (t: Trace) => t.who.includes(ME);
@@ -130,18 +131,111 @@ export async function twice(record: PublicRecord, person: number, people: number
   });
 }
 
+/** When people refill, by the clock where they live: at some minute between nine and nine, which is what the calendar entry names, or just after ten, as an earlier version said every time. */
+const HOURS = { ten: [10, 10.25], day: [9, 21] } satisfies Record<string, Range>;
+/** Where they live, in hours before or after UTC, each as likely. */
+const ZONES = Array.from({ length: 15 }, (_, i) => i - 5);
+const hour = (time: number, zone: number) => (((time / 3_600 + zone) % 24) + 24) % 24;
+/** Where it was such a time of day at that moment. */
+export const zones = (time: number, [from, to]: Range) => ZONES.filter((z) => hour(time, z) >= from && hour(time, z) < to);
+/** Where the right one stands by the rules, and when suspects who paid in at night count less. */
+export interface Hour { kind: keyof typeof HOURS; usdt: Refill; rules: number; zone: number }
+/** One person pays in between 8 and 24 o'clock and refills once. The attacker takes one deposit in ten to be made at night. */
+export async function daytime(record: PublicRecord, plan: Plan): Promise<Hour[]> {
+  const lives = lived(plan, endOf(record) - DAY);
+  const roll = roller(plan.person, plan.days, plan.putIn, 41);
+  const zone = ZONES[Math.floor(roll() * ZONES.length)]! * 3_600;
+  const midnight = (time: number) => Math.floor((time + zone) / DAY) * DAY - zone;
+  const mine = { ...lives.mine, time: midnight(lives.mine.time) + Math.floor((8 + 16 * roll()) * 3_600) };
+  const full = { ...record, deposits: [mine, ...record.deposits] };
+  const now = await dealt(full);
+  const found: Hour[] = [];
+  for (const [kind, [from, to]] of Object.entries(HOURS) as [Hour["kind"], Range][]) {
+    const time = midnight(lives.time) + Math.floor((from + (to - from) * roll()) * 3_600);
+    if (time <= mine.time) continue;
+    const before = await dealt(until(full, time));
+    /** How well the last five deposits of a suspect fit the day of the zones that are left. */
+    const awake = (who: readonly string[]) => {
+      const times = full.deposits.filter((d) => who.includes(d.from) && d.time < time).slice(-5);
+      return zones(time, [from, to]).reduce((s, z) => s + times.reduce((p, d) => p * (hour(d.time, z) >= 8 ? 1 : 0.1), 1), 0);
+    };
+    for (const usdt of REFILLS) {
+      const paid = refill(usdt, time);
+      if (paid.shares + LEFT_IN > mine.shares || !says(before, paid)) continue;
+      const [l, rules] = [traces(now, [paid]), knowing(now, before, [paid])];
+      const at = (rule: typeof rules) => place(rank(l, rule, roller(plan.person, 5)), ME);
+      found.push({ kind, usdt, rules: at(rules), zone: at((t) => rules(t) * awake(t.who)) });
+    }
+  }
+  return found;
+}
+
+/**
+ * How likely each person has paid the first of these small wallets, when each of them
+ * belongs to somebody else. `fits`: for each small wallet how well each person fits it
+ * alone. All ways to share the wallets out cannot be counted, so it walks among them.
+ */
+export function paired(fits: readonly (readonly number[])[], roll: () => number, steps = 200_000): number[] {
+  const able = fits.map((l) => l.flatMap((x, who) => (x > 0 ? [who] : [])));
+  /** Whose each wallet is, or -1, and which wallet each person has. */
+  const [owner, has] = [fits.map(() => -1), new Map<number, number>()];
+  // A wallet without an owner, or with one who could not have paid it, is hardly ever kept.
+  const points = (wallet: number, who: number) => (who < 0 ? -60 : fits[wallet]![who]! > 0 ? Math.log(fits[wallet]![who]!) : -80);
+  const times = fits[0]!.map(() => 0);
+  for (let k = 0; k < steps; k++) {
+    const wallet = Math.floor(roll() * fits.length);
+    const who = able[wallet]![Math.floor(roll() * able[wallet]!.length)];
+    const old = owner[wallet]!;
+    if (who !== undefined && who !== old) {
+      // Whoever had the other wallet changes places.
+      const other = has.get(who);
+      const gain = points(wallet, who) - points(wallet, old) + (other === undefined ? 0 : points(other, old) - points(other, who));
+      if (gain >= 0 || roll() < Math.exp(gain)) {
+        has.delete(old);
+        for (const [w, p] of [[wallet, who], ...(other === undefined ? [] : [[other, old]])] as [number, number][]) {
+          owner[w] = p;
+          if (p >= 0) has.set(p, w);
+        }
+      }
+    }
+    if (k > steps / 5 && owner[0]! >= 0) times[owner[0]!]!++;
+  }
+  const all = times.reduce((a, b) => a + b, 0) || 1;
+  return times.map((n) => n / all);
+}
+/** Where the right one stands for somebody who looks at one small wallet, and for somebody who looks at those of all the others like ours as well. */
+export interface Together { alone: number; all: number }
+/** The simulation of attack.ts: 20 out of 500 USDT after about a week, and so many more people like ours. `draw`: other people each time, 0 for those of attack.ts. */
+export async function together(record: PublicRecord, person: number, more: number, draw: number): Promise<Together> {
+  const [{ time, mine }, days] = [lived({ person, days: 7, putIn: 500 }, endOf(record)), 7];
+  const others = alikes(more, time, days, draw ? roller(person, more, 3, draw) : roller(person, more, 3));
+  // All their refills are the question, so they are dealt to nobody.
+  const d = await dealt({ ...record, deposits: [mine, ...others.deposits, ...record.deposits] });
+  const fits = [[refill(20, time)], ...others.spends.filter((l) => l.length)].map((paid) => {
+    const [l, rule] = [traces(d, paid), patient(d, paid[0]!.time, days)];
+    return d.people.map((who) => ((t) => (t ? rule(t) : 0))(l.find((t) => t.who === who)));
+  });
+  const roll = roller(person, 9, draw);
+  const me = d.people.findIndex((p) => p.includes(ME));
+  const at = (l: readonly number[]) => 1 + l.map((x) => ({ x, any: roll() })).filter((a, i, all) => i !== me && (a.x > l[me]! || (a.x === l[me] && a.any > all[me]!.any))).length;
+  return { alone: at(fits[0]!), all: at(paired(fits, roll)) };
+}
+
 const percent = (x: number) => `${Math.round(100 * x)}%`;
 const often = <T>(l: readonly T[], f: (x: T) => boolean) => percent(l.filter(f).length / l.length);
 const right = (l: readonly number[]) => `${often(l, (x) => x === 1)} / ${often(l, (x) => x <= 3)}`;
 
-type Job = { kind: "round" | "odd" | "later" | keyof typeof NAMED; plan: Plan } | { kind: "pairs"; person: number; putIn: number; gap: number; apart: boolean };
+type Answer = Found | Pair | Hour | Together;
+type Job = { kind: "round" | "odd" | "later" | "hour" | keyof typeof NAMED; plan: Plan } | { kind: "pairs"; person: number; putIn: number; gap: number; apart: boolean } | { kind: "together"; person: number; more: number; draw: number };
 const plans: Plan[] = Array.from({ length: PEOPLE }, (_, person) => [7, 14].flatMap((days) => PUT_IN.map((putIn) => ({ person, days, putIn })))).flat();
 const TWO = 40;
-const run = (record: PublicRecord, job: Job): Promise<(Found | Pair)[]> => (job.kind === "pairs" ? twice(record, job.person, TWO, job.putIn, job.gap, job.apart) : once(record, job.plan, { odd: job.kind === "odd", range: job.kind === "now" || job.kind === "before" ? NAMED[job.kind] : undefined, later: job.kind === "later" ? 14 : 0 }));
+const MORE = [5, 10, 25, 50];
+const DRAWS = 5;
+const run = async (record: PublicRecord, job: Job): Promise<Answer[]> => (job.kind === "pairs" ? twice(record, job.person, TWO, job.putIn, job.gap, job.apart) : job.kind === "together" ? [await together(record, job.person, job.more, job.draw)] : job.kind === "hour" ? daytime(record, job.plan) : once(record, job.plan, { odd: job.kind === "odd", range: job.kind === "now" || job.kind === "before" ? NAMED[job.kind] : undefined, later: job.kind === "later" ? 14 : 0 }));
 
 const work = workerData as { record: PublicRecord; jobs?: Job[] } | null;
 if (work?.jobs) {
-  const answers: (Found | Pair)[][] = [];
+  const answers: Answer[][] = [];
   for (const job of work.jobs) answers.push(await run(work.record, job));
   parentPort!.postMessage(answers);
 } else if (process.argv[1]?.endsWith("attack-more.ts")) {
@@ -153,9 +247,11 @@ if (work?.jobs) {
     // Each of them draws a sum, so what the plan says does not count.
     ...(["now", "before"] as const).flatMap((kind) => plans.filter((plan) => plan.putIn === 500).map((plan) => ({ kind, plan }))),
     ...[false, true].flatMap((apart) => [30, 7].flatMap((gap) => Array.from({ length: TWO }, (_, person) => [500, 1000].map((putIn) => ({ kind: "pairs" as const, person, putIn, gap, apart }))).flat())),
+    ...plans.map((plan) => ({ kind: "hour" as const, plan })),
+    ...MORE.flatMap((more) => Array.from({ length: DRAWS * PEOPLE }, (_, i) => ({ kind: "together" as const, person: i % PEOPLE, more, draw: Math.floor(i / PEOPLE) }))),
   ];
   const cores = availableParallelism();
-  const parts = await Promise.all(Array.from({ length: cores }, (_, k) => new Promise<(Found | Pair)[][]>((done, fail) => {
+  const parts = await Promise.all(Array.from({ length: cores }, (_, k) => new Promise<Answer[][]>((done, fail) => {
     new Worker(new URL(import.meta.url), { workerData: { record, jobs: jobs.filter((_, i) => i % cores === k) } }).once("message", done).once("error", fail);
   })));
   const of = <T>(pick: (j: Job) => boolean) => jobs.flatMap((j, i) => (pick(j) ? parts[i % cores]![Math.floor(i / cores)]! : [])) as T[];
@@ -185,4 +281,14 @@ if (work?.jobs) {
       const l = of<Pair>((j) => j.kind === "pairs" && j.apart === apart && j.gap === gap);
       if (l.length) console.log(`${apart ? "Two owners" : "One owner"}, ${gap} days apart, ${l.length} pairs: exactly one wallet fits both in ${often(l, (x) => x.fits === 1)}, and the owner of the first one does in ${often(l, (x) => x.fits > x.others)}`);
     }
+  console.log();
+  for (const [kind, name] of [["ten", "just after ten o'clock"], ["day", "at some minute between nine and nine"]] as const) {
+    const l = of<Hour>((j) => j.kind === "hour").filter((x) => x.kind === kind);
+    console.log(`Refilled ${name}, ${l.length} cases. By our rules: ${right(l.map((x) => x.rules))}. And by the time zone: ${right(l.map((x) => x.zone))}`);
+  }
+  console.log();
+  for (const more of MORE) {
+    const l = of<Together>((j) => j.kind === "together" && j.more === more);
+    console.log(`A simulation with ${more} more people like ours, ${l.length} cases. One small wallet alone: ${right(l.map((x) => x.alone))}. All of them at once: ${right(l.map((x) => x.all))}`);
+  }
 }

@@ -6,7 +6,7 @@
  *   npm run attack                                 on the pool's record of this moment
  *   npm run attack -- test/fixtures/record.json    on the one of 23 December 2026, for the numbers in docs/attack.md
  *
- * Nobody has refilled with real money yet, so the users are made up. The people around
+ * Overcoat has no users yet, so these are made up. The people around
  * them are the real ones of the pool's public record. It takes some minutes, uses every
  * core and prints totals, never an address. The same record gives the same numbers.
  */
@@ -81,15 +81,17 @@ export interface Plan {
   more?: number;
 }
 export const roller = (...of: number[]) => dice(of.reduce((a, b) => a * 1_009 + Math.ceil(b), 7));
-/** More people like ours, for the day when more use the app. Each puts in such a sum some time in the month before, waits as long and takes 20 USDT a week, three times at most. */
-function alikes(n: number, time: number, days: number, roll: () => number): Pick<PublicRecord, "deposits" | "spends"> {
-  const [deposits, spends]: [PublicDeposit[], PublicSpend[]] = [[], []];
+/** More people like ours, for the day when more use the app. Each puts in such a sum some time in the month before, waits as long and takes 20 USDT a week, three times at most. `spends`: a list for each of them. */
+export function alikes(n: number, time: number, days: number, roll: () => number): { deposits: PublicDeposit[]; spends: PublicSpend[][] } {
+  const [deposits, spends]: [PublicDeposit[], PublicSpend[][]] = [[], []];
   for (let k = 0; k < n; k++) {
     const [at, usdt] = [Math.floor(time - roll() * MONTH), PUT_IN[Math.floor(roll() * PUT_IN.length)]!];
     const who = `${ME} as well, no. ${k}`;
     deposits.push({ ...deposit(usdt, at), from: who, commitment: who });
     const first = Math.floor(at + days * DAY * (0.75 + roll() / 2));
-    for (let i = 0; i < 3 && first + 7 * i * DAY < time && 20 * (i + 1) < usdt; i++) spends.push({ ...refill(20, first + 7 * i * DAY), asset: PP_USDT, outputs: [], nullifiers: [], hash: "0x" });
+    const theirs: PublicSpend[] = [];
+    for (let i = 0; i < 3 && first + 7 * i * DAY < time && 20 * (i + 1) < usdt; i++) theirs.push({ ...refill(20, first + 7 * i * DAY), asset: PP_USDT, outputs: [], nullifiers: [], hash: "0x" });
+    spends.push(theirs);
   }
   return { deposits, spends };
 }
@@ -118,13 +120,18 @@ export function knowing(now: Deal, before: Deal, paid: readonly Paid[]): Rule {
   const [go, ours, { both }] = [toldToGo(before, paid), like(now, paid[0]!.time), lists(now.waits)];
   return (t) => (ours(t) ? both(t) * (t.who.some((w) => go.has(w)) ? 1 : 1e-6) : 0);
 }
+/** For somebody who knows our limits and that everybody waits about so many days. */
+export function patient(d: Deal, time: number, days: number): Rule {
+  const ours = like(d, time);
+  return (t) => (ours(t) ? bySize(t) * (Math.abs(t.wait / DAY / days - 1) < 0.26 ? 1 : 1e-6) : 0);
+}
 /** `look`: the wallets that have sent as many transactions as a refill wallet, if that is known. */
 export async function attack(record: PublicRecord, plan: Plan, look?: ReadonlySet<string>): Promise<Case[]> {
   const { person, days, more = 0 } = plan;
   const end = endOf(record);
   const { time, mine } = lived(plan, end);
   const crowded = alikes(more, time, days, roller(person, more, 3));
-  const full = { ...record, deposits: [mine, ...crowded.deposits, ...record.deposits], spends: [...crowded.spends, ...record.spends] };
+  const full = { ...record, deposits: [mine, ...crowded.deposits, ...record.deposits], spends: [...crowded.spends.flat(), ...record.spends] };
   const then = until(full, time);
   // The refill is the question, so it is dealt to nobody. One deal answers for every size.
   // The attacker looks today, and what others did after the refill helps too.
@@ -148,8 +155,7 @@ export async function attack(record: PublicRecord, plan: Plan, look?: ReadonlySe
       rules: at(rules),
       // The same, and wallets that look like a refill wallet come before all others.
       look: look ? place(rank(l, (t) => rules(t) * (t.who.some((w) => w.startsWith(ME) || look.has(w)) ? 1 : 1e-12), roller(person, 8)), ME) : Infinity,
-      // For somebody who knows our limits and that everybody waits about so many days.
-      waited: at((t) => (ours(t) ? bySize(t) * (Math.abs(t.wait / DAY / days - 1) < 0.26 ? 1 : 1e-6) : 0)),
+      waited: at(patient(d, time, days)),
       // For somebody who can open every account but the sealed ones one day, and crosses them out.
       opened: place(rank(l, (t) => (t.who.every((w) => w.startsWith(ME)) ? both(t) : 0), roller(person, 6)), ME),
       alike: sum(l.filter((t) => ours(t) && !itsMe(t)).map((t) => t.could)),

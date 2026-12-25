@@ -1,0 +1,756 @@
+{
+  "rounds": [
+    {
+      "round": 1,
+      "before": "0595ba9",
+      "after": "28d756b"
+    },
+    {
+      "round": 2,
+      "before": "28d756b",
+      "after": "4cf8616"
+    },
+    {
+      "round": 3,
+      "before": "4cf8616",
+      "after": "2b208c2"
+    },
+    {
+      "round": 4,
+      "before": "2b208c2",
+      "after": "7009654"
+    },
+    {
+      "round": 5,
+      "before": "7009654",
+      "after": "429692d"
+    },
+    {
+      "round": 6,
+      "before": "429692d",
+      "after": "c2dcff4"
+    }
+  ],
+  "findings": [
+    {
+      "round": 1,
+      "kind": "privacy",
+      "found": "An address that failed as a way home could still become the small wallet. Public nodes then heard of it together with the refill wallet.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "takes no address for a small wallet that the nodes have heard of as a way home",
+      "fails": "expected undefined to deeply equal"
+    },
+    {
+      "round": 1,
+      "kind": "dead end",
+      "found": "A payment that never arrived blocked every other private payment. If it could not be repeated either, only the public way out was left.",
+      "repair": "ec47d8c",
+      "file": "test/spend.test.ts",
+      "test": "another payment can take its place, but only with the same note, so that at most one of the two goes through",
+      "fails": "Your last payment is still open, and this is not the same one. Nothing was sent."
+    },
+    {
+      "round": 1,
+      "kind": "dead end",
+      "found": "When pool shares could not be turned into USDT, the public way out stopped after the first deposit and left the others in the pool.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "takes every note out of the pool also while ppUSDT cannot be turned into USDT",
+      "fails": "expected [ Array(1) ] to deeply equal [ …(2) ]"
+    },
+    {
+      "round": 1,
+      "kind": "dead end",
+      "found": "While 0xbow's index was down, the public way out looked only once and said \"nothing in the pool\" about money that came in later.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "finds the money that came in after it had read the chain alone for the first time",
+      "fails": "There is nothing in the pool to take"
+    },
+    {
+      "round": 1,
+      "kind": "dead end",
+      "found": "\"Send it back\" kept all USDT in the refill wallet as long as a small rest of pool shares could not be turned into USDT.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "sends the USDT back also while ppUSDT cannot be turned into USDT",
+      "fails": "expected [] to deeply equal"
+    },
+    {
+      "round": 1,
+      "kind": "dead end",
+      "found": "A deposit that the chain had refused for want of BNB was shown as on its way, which blocked a new try for ten minutes.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "does not call a deposit under way that the chain refused at once for want of BNB",
+      "fails": "to match object { sent: null"
+    },
+    {
+      "round": 1,
+      "kind": "dead end",
+      "found": "One stranger could use up the lookups that all visitors share, and other people's pages could then not judge the next refill.",
+      "repair": "faa03fa",
+      "file": "test/payouts.test.ts",
+      "test": "lets nobody use up the questions of the others with numbers of their own",
+      "fails": "expected 2000 to be 500"
+    },
+    {
+      "round": 1,
+      "kind": "dead end",
+      "found": "About ten visitors who downloaded pictures again and again could use up the day's share for the page's own code. New visitors then saw nothing.",
+      "repair": "faa03fa",
+      "file": "test/server.test.ts",
+      "test": "still has the way out, the code and the first pictures for everybody when many have used up the rest",
+      "fails": "expected [ 200, 200, 503, 503 ] to deeply equal [ 200, 200, 200, 200 ]"
+    },
+    {
+      "round": 1,
+      "kind": "wrong statement",
+      "found": "\"Send it again\" could not replace a deposit that was stuck: the new one queued up behind it.",
+      "repair": "ec47d8c",
+      "file": "test/words.test.ts",
+      "test": "takes the place of one that got stuck instead of queueing behind it, so that at most one of the two goes through",
+      "fails": "expected 8 to be 7"
+    },
+    {
+      "round": 1,
+      "kind": "wrong statement",
+      "found": "With a second tab open, the page could put up to 1,000 USDT more into the pool than the promised limit of 1,000.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "counts what another tab has put in meanwhile before it puts in more",
+      "fails": "expected true to be false"
+    },
+    {
+      "round": 1,
+      "kind": "wrong statement",
+      "found": "The page could say \"Your money has not moved\" when a part of the money had already left the pool.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "says what became of the rest when only a part of the money came out in public",
+      "fails": "expected 'BNB Chain did not answer. Your money"
+    },
+    {
+      "round": 1,
+      "kind": "wrong statement",
+      "found": "With two tabs open, the page could say that the last payment went through although it never had.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "does not say that a payment went through when another tab has found out that it never will",
+      "fails": "expected 'Your last payment went through after"
+    },
+    {
+      "round": 1,
+      "kind": "wrong statement",
+      "found": "After a public exit whose last step had failed, the page counted the same money twice, as 200 instead of 100.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "counts nothing twice when a note has left the pool and only the last step failed, and the next press just finishes it",
+      "fails": "expected 200000000000000000000n to be 100000000000000000000n"
+    },
+    {
+      "round": 1,
+      "kind": "wrong statement",
+      "found": "When gas was expensive, the page asked for 0.001 BNB, and after that had come it asked for the same sum again.",
+      "repair": "ec47d8c",
+      "file": "test/keeper.test.ts",
+      "test": "asks for as much BNB as is really missing, once",
+      "fails": "to contain 'Send 0.003 BNB to it from your"
+    },
+    {
+      "round": 2,
+      "kind": "money",
+      "found": "During one refill, a dishonest or hacked server of ours could have taken nearly all that was left of the deposit as a fee.",
+      "repair": "9f19c26",
+      "file": "test/spend.test.ts",
+      "test": "is refused when the fee is called worth less than it is, by a node that belongs to whoever would get it",
+      "fails": "promise resolved \"{ state: 'open'"
+    },
+    {
+      "round": 2,
+      "kind": "money",
+      "found": "A node that named a false gas price could have made the refill wallet spend most of its little BNB on one step.",
+      "repair": "9f19c26",
+      "file": "test/words.test.ts",
+      "test": "pays no price that BNB Chain never had, whoever names it",
+      "fails": "promise resolved \"'0x"
+    },
+    {
+      "round": 2,
+      "kind": "money",
+      "found": "With a false gas price, our server could have made the page ask for 3.5 BNB for the network fees.",
+      "repair": "9f19c26",
+      "file": "test/keeper.test.ts",
+      "test": "asks for no more BNB than the fees can cost, whatever price a server names",
+      "fails": "expected 'The refill wallet has too little BNB"
+    },
+    {
+      "round": 2,
+      "kind": "privacy",
+      "found": "\"Take money out, in private\" filled in nearly the whole deposit, without a word that such a sum is easy to match to you.",
+      "repair": "4cf8616",
+      "file": "test/screens.test.ts",
+      "test": "in private says what is easy to match, and never fills in nearly all",
+      "fails": "to contain 'is easy to match to you.'"
+    },
+    {
+      "round": 2,
+      "kind": "privacy",
+      "found": "The warning before a public exit did not name the new address that had got money in private, which the exit would tie to you.",
+      "repair": "4cf8616",
+      "file": "test/screens.test.ts",
+      "test": "in public names whoever the last payments went to",
+      "fails": "to contain 'the one that paid your small wallet,"
+    },
+    {
+      "round": 2,
+      "kind": "dead end",
+      "found": "One transfer inside the pool, sent by another app from the same wallet, blocked all refills for good.",
+      "repair": "9f19c26",
+      "file": "test/spend.test.ts",
+      "test": "knows a move inside the pool, which another app with the same keys can make, for one that pays nobody",
+      "fails": "Your earlier payments could not be read in full."
+    },
+    {
+      "round": 2,
+      "kind": "dead end",
+      "found": "When 0xbow took back the approval behind an open payment, the page said to try the same one again, which could never work.",
+      "repair": "9f19c26",
+      "file": "test/now.test.ts",
+      "test": "for this small wallet: only taking the deposit out helps",
+      "fails": "expected { title: 'Still on its way'"
+    },
+    {
+      "round": 2,
+      "kind": "dead end",
+      "found": "Visitors could use up our node's free month within days. After that, neither balances nor the public way out worked.",
+      "repair": "73f377b",
+      "file": "test/budget.test.ts",
+      "test": "asks the node for no more in a month than it gives, and keeps the last part for the pool's past",
+      "fails": "expected 465000000 to be less than or equal to 20000000"
+    },
+    {
+      "round": 2,
+      "kind": "dead end",
+      "found": "With about 120 visitors a day, the films used up so much of the month's traffic that the server refused the files for a refill.",
+      "repair": "73f377b",
+      "file": "test/traffic.test.ts",
+      "test": "has the files for a refill all month long while some hundred new people a day look at the films",
+      "fails": "expected [ 19, 'refill'"
+    },
+    {
+      "round": 2,
+      "kind": "dead end",
+      "found": "While 0xbow's index was down, open pages asked every ten seconds. Two could use up the daily share that the public way out needs.",
+      "repair": "9f19c26",
+      "file": "test/keeper.test.ts",
+      "test": "asks less and less often while nobody answers, and within seconds again after the first answer",
+      "fails": "expected 360 to be less than or equal to 12"
+    },
+    {
+      "round": 2,
+      "kind": "wrong statement",
+      "found": "The page could say that a payment had been handed over although nothing had left the device, and then refused every other one.",
+      "repair": "9f19c26",
+      "file": "test/keeper.test.ts",
+      "test": "asks nobody what became of a payment that never left this device: any other may go next",
+      "fails": "Your last payment is still open: it was handed over"
+    },
+    {
+      "round": 2,
+      "kind": "wrong statement",
+      "found": "When 0xbow's index left a deposit out of its list, the page showed an empty pool, without any warning.",
+      "repair": "9f19c26",
+      "file": "test/core.test.ts",
+      "test": "does not call a wallet empty when the index leaves notes out, also when the contract knows its list as an older one",
+      "fails": "to match object { pool: null"
+    },
+    {
+      "round": 2,
+      "kind": "wrong statement",
+      "found": "When a payment that was tried again had arrived, the page could go on saying that nothing was sent.",
+      "repair": "9f19c26",
+      "file": "test/keeper.test.ts",
+      "test": "does not go on saying that nothing was sent when the payment that was tried again has arrived meanwhile",
+      "fails": "to match object { open: null, trouble: null }"
+    },
+    {
+      "round": 2,
+      "kind": "wrong statement",
+      "found": "When BNB Chain did not answer after a step, the recovery script went on showing the old balances as if they were current.",
+      "repair": "d05b4bb",
+      "file": "test/recover.test.ts",
+      "test": "says that the numbers may be old when nobody has answered since",
+      "fails": "expected [ false, false, false, false ] to deeply equal [ false, true, true, false ]"
+    },
+    {
+      "round": 3,
+      "kind": "money",
+      "found": "The app gave up a payment on the public list's word alone. With a false entry there, somebody could pay again and both could arrive.",
+      "repair": "976df43",
+      "file": "test/spend.test.ts",
+      "test": "another payment can take its place, but only with the same note, so that at most one of the two goes through",
+      "fails": "expected 'lost' to be 'open'"
+    },
+    {
+      "round": 3,
+      "kind": "money",
+      "found": "When the relayer said no but sent the payment all the same, the page went on saying that nothing was sent. Pressing again could pay twice.",
+      "repair": "976df43",
+      "file": "test/keeper.test.ts",
+      "test": "does not go on saying that nothing was sent once it has seen the payment",
+      "fails": "to match object { …(2) }"
+    },
+    {
+      "round": 3,
+      "kind": "money",
+      "found": "After a refill from one browser tab had arrived, a second tab could still offer the same refill, and pressing it could pay a second time.",
+      "repair": "976df43",
+      "file": "test/keeper.test.ts",
+      "test": "offers no payment while it is not read again what became of one that another tab has settled",
+      "fails": "to match object { payments: null, counts: null }"
+    },
+    {
+      "round": 3,
+      "kind": "money",
+      "found": "Two swapped words among the 12 can open another, empty wallet. The page did not say that it was empty and led on to paying in.",
+      "repair": "f94d8af",
+      "file": "test/screens.test.ts",
+      "test": "an empty wallet is named, for two words that changed places can open another one",
+      "fails": "to contain 'Compare your 12 words with your paper.'"
+    },
+    {
+      "round": 3,
+      "kind": "privacy",
+      "found": "When other nodes failed, one public node could be asked about both the refill wallet and the small wallet, and so could tie the two together.",
+      "repair": "f531f70",
+      "file": "test/budget.test.ts",
+      "test": "asks no node about a small wallet that the browser asks about the refill wallet: one that hears of both could write them down together",
+      "fails": "expected [ 'https://bsc-dataseed.bnbchain.org' ] to deeply equal"
+    },
+    {
+      "round": 3,
+      "kind": "privacy",
+      "found": "Taking several deposits out in public ties the wallets that they last paid to each other. The page did not say so.",
+      "repair": "f94d8af",
+      "file": "test/screens.test.ts",
+      "test": "in public ties together what the deposits have paid, because each names its last payment",
+      "fails": "to contain 'the one that paid your small wallets."
+    },
+    {
+      "round": 3,
+      "kind": "privacy",
+      "found": "The recovery script could take out a refused deposit only together with all the rest, which also showed which small wallet had been refilled.",
+      "repair": "976df43",
+      "file": "test/recover.test.ts",
+      "test": "can take out the refused part alone, so that nobody sees what was paid from the rest",
+      "fails": "to contain '5  Take only the refused part out of"
+    },
+    {
+      "round": 3,
+      "kind": "dead end",
+      "found": "When a payment was turned away and its deposit was then refused, nothing else could be paid in private, though other money was approved.",
+      "repair": "976df43",
+      "file": "test/keeper.test.ts",
+      "test": "a payment that was turned away holds up no other when its deposit is refused after all",
+      "fails": "expected false to be true"
+    },
+    {
+      "round": 3,
+      "kind": "dead end",
+      "found": "The address of the USDT contract was accepted as somebody's savings wallet. After that the page could no longer show the money in the pool.",
+      "repair": "976df43",
+      "file": "test/keeper.test.ts",
+      "test": "takes no contract, no wallet of its own and not the small wallet itself for the savings wallet",
+      "fails": "promise resolved \"{ link: 'new', needsGas: true }\" instead of rejecting"
+    },
+    {
+      "round": 3,
+      "kind": "dead end",
+      "found": "When a false entry in the public list made the pool look empty, the page hid the way to take the money out in public.",
+      "repair": "f94d8af",
+      "file": "test/screens.test.ts",
+      "test": "stays open in public when the pool looks empty and nobody could check that",
+      "fails": "to contain 'Take it out in public'"
+    },
+    {
+      "round": 3,
+      "kind": "dead end",
+      "found": "One node that wrongly denied the account was enough for the page to show an empty pool without a warning, while the money was still there.",
+      "repair": "976df43",
+      "file": "test/keeper.test.ts",
+      "test": "believes no node that denies what it has seen itself: that this wallet has an account in the pool",
+      "fails": "to match object { …(2) }"
+    },
+    {
+      "round": 3,
+      "kind": "wrong statement",
+      "found": "A payment was turned away because its deposit was no longer approved. The page said the money may have gone through, but it had not moved.",
+      "repair": "976df43",
+      "file": "test/spend.test.ts",
+      "test": "and its deposit is no longer approved (REJECTED): the money has gone nowhere",
+      "fails": "but got 'The money of your last try is no long"
+    },
+    {
+      "round": 3,
+      "kind": "wrong statement",
+      "found": "The right 12 words were called wrong when they carried invisible characters from a note or a chat, or came from a Turkish keyboard.",
+      "repair": "976df43",
+      "file": "test/words.test.ts",
+      "test": "say what is wrong with them",
+      "fails": "is not one of the words that wallets use"
+    },
+    {
+      "round": 3,
+      "kind": "wrong statement",
+      "found": "When the list of approved deposits could not be read, money approved long ago was shown as still being checked, without a warning.",
+      "repair": "976df43",
+      "file": "test/deposit.test.ts",
+      "test": "says so when the list of approved deposits cannot be read: the SDK would only show them as not approved",
+      "fails": "expected null to match object"
+    },
+    {
+      "round": 4,
+      "kind": "money",
+      "found": "With the same wallet on two devices, a refill turned away on one and then paid on the other could go out again from the first.",
+      "repair": "66af424",
+      "file": "test/spend.test.ts",
+      "test": "is not made on such a screen either when the last try was turned away: another device may have paid the same sum from another deposit",
+      "fails": "promise resolved \"{ state: 'open'"
+    },
+    {
+      "round": 4,
+      "kind": "money",
+      "found": "Whoever stopped the recovery script after a payment was handed over was not told that it may still arrive, and could pay it twice.",
+      "repair": "9afb81d",
+      "file": "test/recover.test.ts",
+      "test": "says to whoever stops that a payment may still arrive, from the moment it is handed over until it has landed",
+      "fails": "expected false to be true"
+    },
+    {
+      "round": 4,
+      "kind": "privacy",
+      "found": "When the first free node gave an unusable answer, no other was asked, and the page could not count how many others a refill hides among.",
+      "repair": "f15baa2",
+      "file": "test/payouts.test.ts",
+      "test": "asks the next free node for whatever the one before gave no usable answer to, and only for that",
+      "fails": "{ got: [ null ] } ] to deeply equal"
+    },
+    {
+      "round": 4,
+      "kind": "privacy",
+      "found": "Right after a private payment, the recovery script said that a way out in public shows no small wallet. It would show the wallet just paid.",
+      "repair": "9afb81d",
+      "file": "test/recover.test.ts",
+      "test": "says also right after a payment that a way out in public shows whose it was",
+      "fails": "to deeply equal"
+    },
+    {
+      "round": 4,
+      "kind": "privacy",
+      "found": "Pressing Ctrl-Z while typing the 12 words into the recovery script switched the terminal's normal display back on, so the next words could be read.",
+      "repair": "9afb81d",
+      "file": "test/recover.test.ts",
+      "test": "shows nothing of the words, not even after Ctrl-Z",
+      "fails": "to deeply equal [ 'legal winner', '0 of 12: \\n', true ]"
+    },
+    {
+      "round": 4,
+      "kind": "privacy",
+      "found": "A refill and the rest taken home in private later add up to the deposit, so somebody could match them. The page did not say that.",
+      "repair": "9086a12",
+      "file": "test/screens.test.ts",
+      "test": "in private says what is easy to match, and never fills in nearly all",
+      "fails": "to contain 'is easy to match to you. So is your r"
+    },
+    {
+      "round": 4,
+      "kind": "dead end",
+      "found": "The recovery script refused the right 12 words from a Turkish keyboard or with invisible characters in them, although the page took them.",
+      "repair": "9afb81d",
+      "file": "test/recover.test.ts",
+      "test": "takes the words as the page does, and counts them when there are too many",
+      "fails": "No answer to \"0 of 12: \" after"
+    },
+    {
+      "round": 4,
+      "kind": "dead end",
+      "found": "A browser with WebAssembly switched off let people pay in from their savings. Only then did the next step fail, without naming the reason.",
+      "repair": "42fb926",
+      "file": "test/app.test.ts",
+      "test": "says before anybody pays in that this browser can make no proof, and lets whoever has a wallet here get to the 12 words",
+      "fails": "expected [ 'the wallet' ] to deeply equal []"
+    },
+    {
+      "round": 4,
+      "kind": "dead end",
+      "found": "If the relayer had only changed the account it sends from, the page, opened anew, would have refused it and left only the public way out.",
+      "repair": "66af424",
+      "file": "test/deposit.test.ts",
+      "test": "refuses a relayer that names any other contract, whichever way it is asked",
+      "fails": "The relayer names other contracts than the ones Overcoat knows"
+    },
+    {
+      "round": 4,
+      "kind": "dead end",
+      "found": "After a small loss at Aave, where the pool keeps the money, every refill and every private way home would have been refused.",
+      "repair": "66af424",
+      "file": "test/spend.test.ts",
+      "test": "still works after a loss at Aave, when a share is worth a little less than 1 USDT",
+      "fails": "The pool's price for one share looks wrong"
+    },
+    {
+      "round": 4,
+      "kind": "wrong statement",
+      "found": "When the connection broke while a deposit was being sent, it was not sent again afterwards, and the page said that it had been sent.",
+      "repair": "9afb81d",
+      "file": "test/words.test.ts",
+      "test": "offers the same signed bytes again until a node has them",
+      "fails": "It was sent, but BNB Chain has not confirmed it yet"
+    },
+    {
+      "round": 4,
+      "kind": "wrong statement",
+      "found": "The page could say that money was back in the savings although nothing was sent: another device had just put it into the pool.",
+      "repair": "66af424",
+      "file": "test/keeper.test.ts",
+      "test": "does not say that money is back, nor ask for more of it, when another device has put it into the pool meanwhile",
+      "fails": "expected true to be false"
+    },
+    {
+      "round": 4,
+      "kind": "wrong statement",
+      "found": "If the pool had been paused, the app would still have handed payments over, though none could go through, and called them on their way.",
+      "repair": "66af424",
+      "file": "test/spend.test.ts",
+      "test": "is not handed over while the pool is paused, and says what still works",
+      "fails": "promise resolved \"{ state: 'open'"
+    },
+    {
+      "round": 4,
+      "kind": "wrong statement",
+      "found": "When a node was behind, the recovery script could show an empty pool and call it the end, without a word that its numbers were old.",
+      "repair": "9afb81d",
+      "file": "test/recover.test.ts",
+      "test": "says that the numbers are old when a node is behind, on either side, and does not call it the end then",
+      "fails": "to deeply equal [ undefined, undefined, '24', …(2) ]"
+    },
+    {
+      "round": 5,
+      "kind": "privacy",
+      "found": "The sum that the page suggested always lay between 441 and 559 USDT. Few wallets paid that in, so following the advice stood out.",
+      "repair": "29cec20",
+      "file": "test/screens.test.ts",
+      "test": "names a sum that is not round, and another one to everybody: a round one is rare in the pool",
+      "fails": "600: expected false to be true"
+    },
+    {
+      "round": 5,
+      "kind": "privacy",
+      "found": "On a new device the page could suggest the address that somebody had taken money home to as the small wallet for the next refills.",
+      "repair": "29cec20",
+      "file": "test/screens.test.ts",
+      "test": "is not taken for the address that got money home",
+      "fails": "to contain '0x2222…2222'"
+    },
+    {
+      "round": 5,
+      "kind": "dead end",
+      "found": "Once the pool had more than 2,000 payments, whoever had refilled before could not have refilled again from a newly opened page.",
+      "repair": "0bf6944",
+      "file": "test/payouts.test.ts",
+      "test": "names a list that is longer than our server takes in pieces, all of it and in its order",
+      "fails": "The list of payments could not be read."
+    },
+    {
+      "round": 5,
+      "kind": "dead end",
+      "found": "On a very slow connection no refill and no private way home went through: the relayer's offer ran out while the app still asked other questions.",
+      "repair": "0bf6944",
+      "file": "test/spend.test.ts",
+      "test": "asks nothing more of its own while the relayer's terms run, so that a slow connection does not use them up: a refill",
+      "fails": "to deeply equal [ 'proof', 'proof', 'proof' ]"
+    },
+    {
+      "round": 5,
+      "kind": "dead end",
+      "found": "A deposit that got lost while the device's clock was a day ahead blocked paying in and sending back for a day.",
+      "repair": "0bf6944",
+      "file": "test/keeper.test.ts",
+      "test": "does not wait for what was written down while the device's clock was wrong: a time that has not come yet counts as lost, with room for a clock that is a little off",
+      "fails": "Your deposit is on its way, but BNB Chain has not confirmed it yet"
+    },
+    {
+      "round": 5,
+      "kind": "dead end",
+      "found": "Nothing stopped a visitor who loaded the front page on and on. One alone could have used up the month's traffic for everybody.",
+      "repair": "3ab4cb4",
+      "file": "test/server.test.ts",
+      "test": "stops a visitor who asks for files on and on, whatever the answers are, and nobody else",
+      "fails": "[ 200, 404, 304, 200, 405, 416, …(2) ] to deeply equal [ 429, 429"
+    },
+    {
+      "round": 5,
+      "kind": "dead end",
+      "found": "When a step failed for too little BNB, the page asked to send more to the refill wallet but showed its address nowhere.",
+      "repair": "29cec20",
+      "file": "test/screens.test.ts",
+      "test": "shows where the BNB has to go when a step was missing some, also in a wallet that is not sealed",
+      "fails": "to contain '0x1111111111"
+    },
+    {
+      "round": 5,
+      "kind": "wrong statement",
+      "found": "A payment that had failed on BNB Chain was called still on its way, and nothing said that it had failed.",
+      "repair": "0bf6944",
+      "file": "test/spend.test.ts",
+      "test": "the pool turns it down every time: it stays written down, for the relayer still has the proof, with a mark that it has failed",
+      "fails": "to match object { state: 'open', attempt:"
+    },
+    {
+      "round": 5,
+      "kind": "wrong statement",
+      "found": "The page could say that the rest was back in the savings although nothing had been sent.",
+      "repair": "0bf6944",
+      "file": "test/keeper.test.ts",
+      "test": "does not say that the last BNB is back when it is too little to send",
+      "fails": "expected true to be false"
+    },
+    {
+      "round": 5,
+      "kind": "wrong statement",
+      "found": "Above the button that forgets the 12 words, the page said that nothing was inside, while BNB still lay in the wallet.",
+      "repair": "29cec20",
+      "file": "test/screens.test.ts",
+      "test": "names what still lies there before the words are forgotten",
+      "fails": "to contain 'Still inside: 0.00090 BNB."
+    },
+    {
+      "round": 5,
+      "kind": "wrong statement",
+      "found": "When 0xbow had refused the money, the page said that there was not enough in the pool for a private payment.",
+      "repair": "29cec20",
+      "file": "test/screens.test.ts",
+      "test": "in private names the real reason when nothing can come out",
+      "fails": "to contain '0xbow refused your money, so it can c"
+    },
+    {
+      "round": 5,
+      "kind": "wrong statement",
+      "found": "The button offered to put 800 USDT into the pool where only 396 more would fit and go in.",
+      "repair": "29cec20",
+      "file": "test/screens.test.ts",
+      "test": "names what fits next to the money that is in already",
+      "fails": "to contain '12 to 396 USDT'"
+    },
+    {
+      "round": 5,
+      "kind": "wrong statement",
+      "found": "The site was called closed for real money, but anybody who typed 12 valid words was led on to paying in.",
+      "repair": "29cec20",
+      "file": "test/screens.test.ts",
+      "test": "takes none from whoever types the words of an empty wallet",
+      "fails": "to contain 'Nothing here or in the pool.'"
+    },
+    {
+      "round": 5,
+      "kind": "wrong statement",
+      "found": "The page could say that a transaction was sent, and link to it, although no node had ever taken it.",
+      "repair": "0bf6944",
+      "file": "test/words.test.ts",
+      "test": "does not say that it was sent when a node only says that its number is used up: another one may have it, and it waits for its own as long as before",
+      "fails": "to match object { count: 7, taken: false, …(1) }"
+    },
+    {
+      "round": 6,
+      "kind": "money",
+      "found": "Whoever typed the words of their own wallet app got their savings opened as a refill wallet, and was offered to put all of it into the pool.",
+      "repair": "c2dcff4",
+      "file": "test/screens.test.ts",
+      "test": "leads home whatever lies in a wallet that has nothing in the pool, for the words may be those of somebody's savings",
+      "fails": "Where should the refills go?"
+    },
+    {
+      "round": 6,
+      "kind": "privacy",
+      "found": "The calendar entry always reminded at ten o'clock sharp, and refills at that hour stood out.",
+      "repair": "c2dcff4",
+      "file": "test/remind.test.ts",
+      "test": "reminds at some minute of the day after the moment, by the clock of the device, and not always at the same one",
+      "fails": "to include 'DTSTART:20261230T090000'"
+    },
+    {
+      "round": 6,
+      "kind": "privacy",
+      "found": "A stranger could make the page say that two wallets were tied, and so stop a refill, with a coin of their own that names both.",
+      "repair": "c2dcff4",
+      "file": "test/links.test.ts",
+      "test": "is no payment in a coin that anybody can make: such a coin stops nobody's refill, whichever way it says the money went, but the wallet has had payments",
+      "fails": "expected [ 'linked'"
+    },
+    {
+      "round": 6,
+      "kind": "dead end",
+      "found": "The files for a proof began anew after every break of the line, so on a bad line neither a refill nor the public way out went through.",
+      "repair": "c2dcff4",
+      "file": "test/circuits.test.ts",
+      "test": "goes on where it stopped, if it is still the same file",
+      "fails": "network error"
+    },
+    {
+      "round": 6,
+      "kind": "dead end",
+      "found": "On a very slow line no public node ever answered in time, however often somebody tried.",
+      "repair": "c2dcff4",
+      "file": "test/nodes.test.ts",
+      "test": "gets more time once no public node has answered in time, until answers are quick again",
+      "fails": "'still waiting'"
+    },
+    {
+      "round": 6,
+      "kind": "dead end",
+      "found": "From about 350 visitors a day the month's traffic could run out for the public way out as well.",
+      "repair": "c2dcff4",
+      "file": "test/traffic.test.ts",
+      "test": "lets people out of the pool when everything else has used up its part of the month, and pages stay open all the time",
+      "fails": "expected 0 to be greater than 90"
+    },
+    {
+      "round": 6,
+      "kind": "dead end",
+      "found": "With more than 500 payments in the pool, whoever had just refilled had to wait before the next one, and longer with every new payment.",
+      "repair": "c2dcff4",
+      "file": "test/payouts.test.ts",
+      "test": "looks up the newest first when there are too many for one minute, so whoever has paid lately can go on at once",
+      "fails": "expected [ 500, +0, 499 ]"
+    },
+    {
+      "round": 6,
+      "kind": "dead end",
+      "found": "Three busy networks could keep everybody else away from our server's node.",
+      "repair": "c2dcff4",
+      "file": "test/server.test.ts",
+      "test": "has a place for somebody new while a few networks hold all they can get and the node answers slowly, also after those have come and gone",
+      "fails": "429 ] to deeply equal"
+    },
+    {
+      "round": 6,
+      "kind": "wrong statement",
+      "found": "A refill made against the app's own warning was called hidden afterwards.",
+      "repair": "c2dcff4",
+      "file": "test/now.test.ts",
+      "test": "does not call a refill hidden that was made against the warning",
+      "fails": "Whoever looks one step back now finds"
+    },
+    {
+      "round": 6,
+      "kind": "wrong statement",
+      "found": "A payment that BNB Chain had turned down was said not to have shown up.",
+      "repair": "c2dcff4",
+      "file": "test/now.test.ts",
+      "test": "says of a payment that BNB Chain has turned down that it failed, also when the next one goes to another wallet",
+      "fails": "has not shown up"
+    }
+  ]
+}

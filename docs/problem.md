@@ -97,7 +97,7 @@ So **at least 20,000 wallets** had just been filled from another personal one on
 
 A second account in 0xbow's app, filled with a plain send, gives the same separation today, by hand.
 
-## What speaks against us
+## Who needs it, and who does not
 
 - **Many people do not care enough.** Asked what would make them pay with stablecoins, 19% of 3,845 crypto holders named privacy and 30% lower fees ([BVNK and YouGov](https://www.bvnk.com/utility), report of February 2026, page 42). In an experiment at MIT, students who said that they cared more about privacy [behaved like the others](https://www.gsb.stanford.edu/insights/pizza-over-privacy-paradox-digital-age).
 - **An exchange already solves it for some.** About one in ten new wallets on BNB Chain gets its first money [straight from Binance](https://bitquery.io/investigations/binance-withdrawal-halt), a rough figure from October 2026. Whoever looks back there finds the exchange.

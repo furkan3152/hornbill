@@ -1,10 +1,11 @@
 /** The attack on made-up users, among the real people of the pool's record of 23 December 2026. */
 import { expect, it } from "vitest";
 import { type Day, onAverage, right } from "../scripts/attack-days.ts";
-import { NAMED, fits, named, once, priceAt, roundOnes, twice, within } from "../scripts/attack-more.ts";
-import { type Case, attack, inARow, letThrough, rank } from "../scripts/attack.ts";
+import { goes, later } from "../scripts/attack-forward.ts";
+import { NAMED, daytime, fits, named, once, paired, priceAt, roundOnes, together, twice, within, zones } from "../scripts/attack-more.ts";
+import { type Case, attack, deposit, endOf, inARow, letThrough, lived, onlyUsdt, rank, refill } from "../scripts/attack.ts";
 import { FAR, PP_USDT, REFILLS } from "../src/core/config.ts";
-import { deal } from "../src/core/crowd.ts";
+import { deal, dice } from "../src/core/crowd.ts";
 import { type Count, byClock, bySize, traces } from "../src/core/guess.ts";
 import { parsePublicRecord } from "../src/core/record.ts";
 import snapshot from "./fixtures/record.json";
@@ -173,4 +174,42 @@ it("names our own person once everything has gone home, and by a round sum put i
   const others = (await Promise.all([1, 9, 17, 25].map((person) => twice(only, person, 40, 1_000, 30, true)))).flat();
   expect(others.length).toBeGreaterThan(0);
   expect(others.some((x) => x.at === 1)).toBe(true);
+}, 60_000);
+
+it("starts from the savings wallet as well: which later payments could be the refill out of this deposit", async () => {
+  const usdt = onlyUsdt(record);
+  const mine = deposit(500, NOW - 9 * 24 * HOUR);
+  const paid = (sum: number, time: number) => ({ ...usdt.spends[0]!, ...refill(sum, time) });
+  const stranger = { ...deposit(300, NOW - 48 * HOUR), from: "a stranger", commitment: "a stranger" };
+  const [early, twenty, odd, large] = [paid(20, mine.time - HOUR), paid(20, NOW), paid(23.45, NOW), paid(505, NOW)];
+  const empties = { ...paid(300, NOW - HOUR), shares: stranger.shares };
+  // Not what came before the deposit or is larger, and not what somebody else visibly paid.
+  expect(later({ ...usdt, deposits: [stranger], spends: [early, twenty, odd, large, empties] }, mine)).toEqual({ any: [twenty, odd], round: [twenty] });
+  // Whoever knows the app also leaves out a payment on which it would have said wait.
+  const plan = { person: 50, days: 14, putIn: 500 };
+  const { time, mine: ours } = lived(plan, endOf(usdt));
+  expect((await attack(record, plan)).find((c) => c.usdt === 20)!.shown).toBeGreaterThanOrEqual(FAR);
+  expect((await goes(usdt, ours, time))(refill(20, time))).toBe(true);
+  expect((await goes(usdt, ours, ours.time + HOUR))(refill(20, ours.time + HOUR))).toBe(false);
+});
+
+it("tells in which time zones a refill was made by day, and suspects those less who paid in at night there", async () => {
+  const at = Date.parse("2026-12-20T10:05:00Z") / 1000;
+  expect(zones(at, [10, 10.25])).toEqual([0]);
+  expect(zones(at, [9, 21])).toEqual([-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const l = (await Promise.all([4, 10, 30, 50].map((person) => daytime(onlyUsdt(record), { person, days: 14, putIn: 500 })))).flat();
+  const places = (kind: "ten" | "day", by: "rules" | "zone") => l.filter((x) => x.kind === kind).reduce((a, x) => a + x[by], 0);
+  for (const kind of ["ten", "day"] as const) expect(places(kind, "zone")).toBeLessThan(places(kind, "rules"));
+}, 60_000);
+
+it("looks at all small wallets at once, each with an owner of its own", async () => {
+  // The second one can only be the second person's, so the first one is the first person's.
+  expect(paired([[1, 5], [0, 1]], dice(1))[0]).toBeGreaterThan(0.999);
+  // Two ways to share them out, one twice as likely as the other.
+  expect(paired([[2, 1], [1, 1]], dice(1))[0]).toBeCloseTo(2 / 3, 1);
+  const l = await Promise.all([10, 30, 50].map((person) => together(onlyUsdt(record), person, 25, 0)));
+  const cases = (await Promise.all([10, 30, 50].map((person) => attack(record, { person, days: 7, putIn: 500, more: 25 })))).flat().filter((c) => c.usdt === 20);
+  // Alone it is the attacker of the simulation.
+  l.forEach((x, i) => expect(Math.abs(x.alone - cases[i]!.waited)).toBeLessThanOrEqual(3));
+  expect(l.reduce((a, x) => a + x.all, 0)).toBeLessThan(l.reduce((a, x) => a + x.alone, 0));
 }, 60_000);

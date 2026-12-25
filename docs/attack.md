@@ -7,6 +7,7 @@ Overcoat refills a small wallet out of [Privacy Pools](https://docs.privacypools
 - **So the app now attacks you before anybody else does.** Before every refill it puts everybody who could have sent it in order: by time, by amount, and by both. It takes the worst of your three places and says how many would be suspected before you. While those are fewer than 3 it asks you to wait, or to take less.
 - **Whoever knows our rules still guesses well.** They cross out everybody outside our limits. That leaves 4 to 7 others today, and their first suspect is right in 43 to 72% of the cases. Only more people help against that.
 - **The look of the wallet gives you away to them.** A refill wallet has sent four transactions: two to register, one to allow, one to deposit. On 24 December 2026 only 4 of the pool's 53 wallets had sent exactly four. Whoever also puts those first is right in 92% of the cases. Whoever has read our code, and looks at the seconds between the four as well, is right every time.
+- **Whoever knows your savings wallet starts at the other end.** They see its deposit and look for the refill among the payments that came later. Few of those bring a round sum, and by our rules the first guess is right in 43% of the cases.
 - **The first day gives you away as well.** Most people would refill on the day the app first says go. Somebody who expects that is right in 95% of the cases. On a random day among the 10 after it they are right in about two of three, among 21 in about half. So the app picks a random day.
 - **One small wallet is mostly good for one refill.** All its refills belong together for everybody, and those who could have sent the first one become fewer with every week. The app says how many it expects to let through.
 
@@ -16,7 +17,7 @@ So today Overcoat hides you from people who look one step back, not from somebod
 
 ## How we did it
 
-Nobody has refilled with real money yet, so we made 60 people up. Each puts money in, waits, and refills at some moment of the last 30 days. The people around them are the real ones: 106 deposits by 53 wallets and 130 payments out, as of 23 December 2026, 15:13 UTC.
+Overcoat has no users yet, so we made 60 people up. Each puts money in, waits, and refills at some moment of the last 30 days. The people around them are the real ones: 106 deposits by 53 wallets and 130 payments out, as of 23 December 2026, 15:13 UTC.
 
 The attacker works out who still had the money, in one deposit large enough for the refill, and puts the suspects in order. This is the [same code](../src/core/guess.ts) that runs in the app:
 
@@ -102,6 +103,19 @@ These are at most 39 made-up people, counted on many days and with several sums,
 
 So the app names a random day for the first refill of each small wallet: one of 10, and one of 21 while you have another one to pay from that was filled in the last month. In real life the first day is not always known, because nobody looks every day. While too few others are in, the app starts from an estimate instead, and when it is still too early on the day it named, it names another one. The test covers neither that part nor the later small wallets of one person, who has less in the pool by then and has refilled before. And whoever also counts transactions does not need the day.
 
+**Somebody who knows your savings wallet**, for example because they pay into it, goes the other way. They see it fill the refill wallet and that one pay into the pool, and ask which later payment is the refill. In the same 1,216 cases 20.5 other payments could have come out of the deposit on average, and any guess among them is right in 7%. But only 3.5 of these brought exactly 5, 10, 20, 50 or 100 USDT, which makes it 27%. Whoever also leaves out those on which the app would have said wait has 2.5 others left:
+
+| Put in | Cases | First / among three | Others left |
+| --- | --- | --- | --- |
+| 50 USDT | 45 | 76% / 100% | 0.5 |
+| 100 USDT | 88 | 70% / 100% | 0.6 |
+| 250 USDT | 191 | 51% / 100% | 1.5 |
+| 500 USDT | 367 | 39% / 77% | 2.7 |
+| 1,000 USDT | 525 | 35% / 69% | 3.2 |
+| Together | 1,216 | 43% / 80% | 2.5 |
+
+More wallets in the pool do not help against this, only more payments of such sums. A refill of the last five days is found in 80%, because few have followed it yet, one that is 10 to 30 days old in 24 to 27%.
+
 **Several refills belong together for everybody.** 30 people took 20 USDT a week out of 250 to 1,000 USDT, the first after about a week. After the first refill 3.4 others were likely, after the fourth 2.5.
 
 **Two small wallets can give you away too.** We gave 40 people with 500 or 1,000 USDT in two small wallets each, and one refill for each of them, about a month apart, both on a day on which the app says go. Whoever guesses that both belong together asks which wallet could have sent both and fits our rules both times. They named the right one first in 91% of 75 such pairs, and in four of five nobody else fitted at all. The pool's record does not tell them whether the guess is right: when the second refill came from somebody else, exactly one wallet fitted both times in 80% of 290 pairs, against 81% with one owner, and it was almost always the first of the two people. Another sum the second time does not help: 90% of 219 pairs. A week apart it was 34% and 32%, with two others left on average. The app does not count this. It warns of it in its list of limits.
@@ -167,7 +181,7 @@ Refills are 5, 10, 20, 50 or 100 USDT. The pool counts in shares, and 0xbow's do
 
 ## What this attack leaves out
 
-IP addresses, what our server or 0xbow hears, the hour of the day, matching amounts in other wallets, and what the wallets do later. Each could make an attacker better.
+IP addresses, what our server or 0xbow hears, matching amounts in other wallets, and what the wallets do later. Each could make an attacker better.
 
 ## Do it again
 
@@ -175,9 +189,10 @@ IP addresses, what our server or 0xbow hears, the hour of the day, matching amou
 npm run attack                                # the pool's record of now, and the look of its wallets
 npm run attack -- test/fixtures/record.json   # most of the other numbers on this page
 npm run attack:days                           # on which day to refill
-npm run attack:more -- test/fixtures/record.json   # round sums, sums that the app names, money home, two small wallets
+npm run attack:more -- test/fixtures/record.json   # round sums, sums that the app names, money home, two small wallets, the hour, all small wallets at once
+npm run attack:forward -- test/fixtures/record.json   # from the savings wallet to the small one
 ```
 
-The first two take about five minutes each on four cores, the last two about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts), [scripts/attack-days.ts](../scripts/attack-days.ts) and [scripts/attack-more.ts](../scripts/attack-more.ts).
+The first two take about five minutes each on four cores, the last two about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts), [scripts/attack-days.ts](../scripts/attack-days.ts), [scripts/attack-more.ts](../scripts/attack-more.ts) and [scripts/attack-forward.ts](../scripts/attack-forward.ts).
 
 Some numbers on this page cannot be repeated from this repo. The pool's record of 24 December 2026 and the numbers of transactions on that day are not in it, because they hold real wallets, so the first command gives those of today. The code for the pauses, the extra transactions, the second set of people and the one longer run is not in it either. We measured these four before the app left out wallets that have no single deposit large enough. That changed the other numbers little, except for refills of 100 USDT out of 1,000.
