@@ -238,7 +238,7 @@ try {
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);
   await look(page);
-  await sees(/could be taken for the sender today/, 60_000);
+  await sees(/could be the sender today/, 60_000);
   await shot("too-early");
   await press("Refill now anyway");
   await title("You would be easy to pick out");
@@ -260,7 +260,7 @@ try {
   await page.getByRole("button", { name: "Change", exact: true }).click({ timeout: 60_000 });
   await page.getByRole("radio", { name: "10", exact: true }).check();
   // Nobody has come in since, so this small wallet hides no better than before.
-  await title("Time for a new wallet", 60_000);
+  await title("Time for a new small wallet", 60_000);
   await shot("new-pocket");
   await press("Refill this one anyway");
   await press("Refill anyway");
@@ -296,7 +296,7 @@ try {
   await phone.press("Refill a wallet");
   await phone.title("Your refill wallet");
   await phone.shot("phone-words");
-  await phone.press("I have 12 words");
+  await phone.press("I already have one");
   await phone.page.getByLabel(/^The 12 words/).fill(words);
   await phone.press("Open");
   await phone.page.getByRole("button", { name: "Take that one again" }).click({ timeout: 60_000 });

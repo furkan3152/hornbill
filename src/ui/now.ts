@@ -3,7 +3,7 @@ import { FAR, LEAST_IN, LINKED, LOST_AFTER, MOST_IN, REFILLS, type Refill, first
 import { filled, startOf, stays } from "../core/day.ts";
 import type { View } from "../core/keeper.ts";
 import { NAME } from "../name.ts";
-import { CENT, SAYS, cents, current, inside, outside, same, when } from "./bits.tsx";
+import { CENT, SAYS, cents, current, inside, outside, same, short, when } from "./bits.tsx";
 
 const ONE = 10n ** 18n;
 const DAY = 86_400;
@@ -128,8 +128,11 @@ export function sayNow(v: View, m: Moment): Now {
   if (came) {
     const last = v.payments?.at(-1);
     // What left the pool for it, less what arrived, to the nearest cent.
-    const fee = last?.to && same(last.to, v.small.at(-1)?.at ?? "") ? (last.shares * rate) / ONE - last.usdt + CENT / 2n : 0n;
-    return say(`${came.usdt} USDT arrived`, `Whoever looks one step back now finds the pool, not your savings.${fee >= CENT ? ` The fee was ${cents(fee)} USDT.` : ""}`, "see", [play ? "pass" : "on"]);
+    const mine = !!last?.to && same(last.to, current(v) ?? "");
+    // Another page of this browser may have taken a new one meanwhile.
+    const older = !mine && v.small.find((w) => last?.to && same(w.at, last.to));
+    const fee = mine ? (last.shares * rate) / ONE - last.usdt + CENT / 2n : 0n;
+    return say(`${came.usdt} USDT arrived`, `Whoever looks one step back now finds the pool, not your savings.${fee >= CENT ? ` The fee was ${cents(fee)} USDT.` : ""}${older ? ` It went to your older small wallet ${short(older.at)}.` : ""}`, "see", [play ? "pass" : "on"]);
   }
   if (v.trouble?.endsWith(LINKED)) return say("Tied to your other wallets", undefined, "small");
   // Until this deposit is out, nobody knows whether the payment can still go through, so no other can begin.
@@ -158,9 +161,13 @@ export function sayNow(v: View, m: Moment): Now {
   if (left > CENT) part({ text: "Not finished", sum: left, act: "back" }, () => say("One step is left", `${cents(left)} USDT are out of the pool, but not turned back into USDT yet.`, "back"));
   if (refused.length) part({ text: "Refused by 0xbow", sum: usdtOf(refused, rate), act: "refused" }, () => say("0xbow refused this deposit", "You can take the money out in public.", "refused"));
   const checks = say("0xbow checks your money", play ? "A few seconds here. In real life often under an hour, at most 7 days." : "Often under an hour, at most 7 days. You can close this page meanwhile.", undefined, smaller ? ["instead"] : []);
+  /** Waiting alone does not bring these in. */
+  const asked = waiting.filter((n) => n.asks);
+  const checked = waiting.filter((n) => !n.asks);
   /** The money that is ready is too little for this refill, and more of it is waiting. */
-  const soon = waiting.length > 0 && size > reach;
-  if (waiting.length && !(soon && reach >= REFILLS[0])) part({ text: "0xbow still checks", sum: usdtOf(waiting, rate) }, () => checks);
+  const soon = checked.length > 0 && size > reach;
+  if (checked.length && !(soon && reach >= REFILLS[0])) part({ text: "0xbow still checks", sum: usdtOf(checked, rate) }, () => checks);
+  if (asked.length) part({ text: "0xbow wants to know more", sum: usdtOf(asked, rate) }, () => say("0xbow wants to know more", "It has not approved your money, and asks where it comes from. Write to 0xbow, or take the money out in public.", "refused"));
   // As long as a deposit or another step is on its way, its money may still be seen where it was.
   if (loose >= BigInt(LEAST_IN) * ONE && !v.sent && !(v.step && now - v.step.at < LOST_AFTER)) {
     const room = BigInt(MOST_IN - LEAST_IN) * ONE >= usdtOf(inside(v), rate);
@@ -192,11 +199,11 @@ export function sayNow(v: View, m: Moment): Now {
       ? `None of your deposits has ${size} USDT left, and one payment never takes from two of them, or everyone would see that they are one person’s.`
       : `Too little is left for ${size} USDT. The fee comes on top, and 1 to 2 USDT of each deposit stay behind.`, "instead");
     if (!c || draw) return say("Your next refill", v.unread ? `Your earlier payments could not be read, so nobody can count. ${NAME} tries again by itself.` : undefined, "pay");
-    if (spent) return say("Time for a new wallet", "All refills of one small wallet belong together. So let a new one get ready while you still pay from this one.", "small", [...anyway, ...pass]);
+    if (spent) return say("Time for a new small wallet", "All refills of one small wallet belong together. So let a new one get ready while you still pay from this one.", "small", [...anyway, ...pass]);
     if (high && smaller) return say("Too easy to pick out", `A refill of ${smaller} USDT hides better.`, "instead", [...anyway, ...pass]);
     if (named || (early && !high)) return say(wait, `${high ? "By then more people may have paid in." : meanwhile ? "Pay from your old small wallet meanwhile." : "Enough people are here."} The day is picked at random, so it is harder to guess.${play ? " Here you can skip the wait." : ""}`, play ? "pass" : "remind", anyway);
     if (high) return say(from === null ? "Too easy to pick out" : "Too early", from === null ? "Waiting alone may not change that: few people come in and stay. More money in the pool helps." : `As people come in at the moment, it may be time ${when(c.enough!)}.`, play ? "pass" : "anyway", [], !play);
-    return say("Good to go", play && !paid ? "They are real wallets in the pool, counted as if you had paid in days ago." : `This small wallet is good for ${c.lasts > 1 ? `about ${c.lasts}${paid ? " more" : ""} refills of ${size}, one a week` : `one${paid ? " more" : ""} refill of ${size}`}. Then take a new one.`, "pay", paid ? pass : []);
+    return say("Good to go", play && !paid ? "They are real wallets in the pool, counted as if you had paid in days ago." : c.lasts > 1 ? `This small wallet is good for about ${c.lasts}${paid ? " more" : ""} refills of ${size}, one a week. Then take a new one.` : "In a week this small wallet may no longer hide you. So take what you need for some weeks, then a new one.", "pay", paid ? pass : []);
   };
   const page = refill();
   return { ...page, also: again ? ["fill", ...page.also] : page.also, asides };

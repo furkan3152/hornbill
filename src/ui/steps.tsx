@@ -12,12 +12,14 @@ import { CENT, Copy, Panel, Path, Pays, SAYS, Whole, amount, cents, inside, isTe
 
 /** Two words that have changed places can open another wallet, one time in eighteen without any other sign. */
 const Empty = () => <p className="notice">Nothing here or in the pool. Expected money? Compare your 12 words with your paper.</p>;
+/** In the pool and in the refill wallet itself. */
+const usdtIn = (v: View) => (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 10n ** 18n)) / 10n ** 18n + outside(v);
 const isEmpty = (v: View) => v.payments?.length === 0 && !!v.pool && !inside(v).length && !!v.loose && v.loose.usdt + v.loose.bnb + v.loose.shares === 0n;
 
 const Trouble = ({ v }: Pick<Place, "v">) => v.trouble && <p className="error" role="alert">{v.trouble}</p>;
 
-export function Words({ keeper, v, play, fresh: words, gone, onTyped, onClose }: Place & { /** There was a wallet, and this browser no longer has it. */ gone?: boolean; onTyped: (yes: boolean) => void; onClose: () => void }) {
-  const [way, setMode] = useState<"new" | "quiz" | "old">("new");
+export function Words({ keeper, v, play, fresh: words, old, gone, onTyped, onClose }: Place & { /** There was a wallet, and this browser no longer has it. */ gone?: boolean; onTyped: (yes: boolean) => void; onClose: () => void }) {
+  const [way, setMode] = useState<"new" | "quiz" | "old">(old ? "old" : "new");
   /** New words would take the place of those that hold the money, also when this comes out while they are on the screen. */
   const lost = v.damaged || !!gone;
   const mode = lost ? "old" : way;
@@ -39,7 +41,7 @@ export function Words({ keeper, v, play, fresh: words, gone, onTyped, onClose }:
           <p className="hint">Only the words that {NAME} made. Never type those of another wallet here, or on any page.</p>
           <Trouble v={v} />
           <div className="row">
-            {!lost && <button type="button" className="plain" onClick={() => { void keeper.hush(); setMode("new"); }}>Back</button>}
+            {!lost && <button type="button" className="plain" onClick={() => { void keeper.hush(); old ? onClose() : setMode("new"); }}>Back</button>}
             <button className="go" disabled={busy}>Open</button>
           </div>
         </form>
@@ -69,11 +71,11 @@ export function Words({ keeper, v, play, fresh: words, gone, onTyped, onClose }:
       <Path at={0} />
       <p><span className="roomy">It stands between your savings and the small wallet you pay with. </span>These twelve words are its key.</p>
       <ol className="twelve" translate="no">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
-      <p>{play ? "Play words. In real life you write them down, because whoever has them has the money." : `Write them on paper, and “${NAME}” beside them. Whoever has them, or can open this browser, has the money. Nobody can bring them back.`}</p>
+      <p>{play ? "Play words. In real life you write them down, because whoever has them has the money." : `Write them on paper, and “${globalThis.location?.host || NAME}” beside them. Whoever has them, or can open this browser, has the money. Nobody can bring them back.`}</p>
       <Trouble v={v} />
       <div className="row">
         {play ? <button className="go" disabled={busy} onClick={() => void keep(words)}>Go on</button> : <>
-          <button className="plain" onClick={() => setMode("old")}>I have 12 words</button>
+          <button className="plain" onClick={() => setMode("old")}>I already have one</button>
           <button className="go" onClick={() => void keeper.quiz(words).then((q) => { setAsked(q); setMode("quiz"); })}>I wrote them down</button>
         </>}
       </div>
@@ -113,7 +115,7 @@ export function Small({ keeper, v, play, typed, onTied, onDone, onOut, onWords, 
     );
   return (
     <Panel title={v.small.length ? "A new small wallet" : "Where should the refills go?"} step="small" onClose={close}>
-      {typed && !found && !v.small.length && isEmpty(v) ? <Empty /> : !v.small.length && <Path at={1} />}
+      {typed && !found && !v.small.length && isEmpty(v) ? <Empty /> : full && usdtIn(v) > CENT ? <p className="notice">{cents(usdtIn(v))} USDT of yours are here.</p> : !v.small.length && <Path at={1} />}
       <p>{v.small.length ? "Spend what is left on the old one, and never pay from one to the other." : "Into the small wallet you pay with. Everybody you pay can look it up, so it must have no tie to your savings."} {!play ? "Make a new one in your wallet app, then paste its address." : v.small.length ? "In real life you make the new one in your wallet app now." : "Which one do you take?"}</p>
       {play && status}
       {play ? (
@@ -130,7 +132,7 @@ export function Small({ keeper, v, play, typed, onTied, onDone, onOut, onWords, 
           {found?.link === "apart" && (
             <label>It has had payments before. Was one with your savings wallet? Paste its address too
               <input value={big} onChange={(e) => setBig(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
-              <small>It stays on your device. A new small wallet is still safer.</small>
+              <small>It stays on your device. If you have none, take a new small wallet.</small>
             </label>
           )}
           {found?.link === "unknown" && <p className="error" role="alert">Its history could not be read in full, so {NAME} cannot tell whether it is tied to your other wallets. Try again in a minute.</p>}
@@ -152,6 +154,9 @@ function Code({ address }: { address: Address }) {
   return <svg className="code" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="The address as a code for your phone’s camera"><path d={dots} /></svg>;
 }
 
+/** Close to 500 and not round, for few in the pool have put in a round sum. Another one for everybody, or it would be a mark of its own. */
+export const oddSum = () => `${441 + Math.floor(Math.random() * 118)}.${Math.floor(Math.random() * 10)}${1 + Math.floor(Math.random() * 9)}`;
+
 export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClose }: Place & { /** What has just come home. */ returned?: string | null; onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
   const [agreed, setAgreed] = useState(!!play);
   const { usdt, bnb } = v.loose!;
@@ -165,6 +170,7 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
   /** Sending more to what is here already. */
   const [more, setMore] = useState(false);
   const start = () => (onDone(), void keeper.start());
+  const odd = useMemo(oddSum, []);
   return (
     <Panel title={here && !more ? "Now into the pool" : "Pay in from your savings"} step="fill" onClose={onClose}>
       <div className="stack">
@@ -182,14 +188,14 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
                 </div>
                 <Code address={v.address!} />
               </div>
-              <p className="hint">{more ? "Take the address from here every time, never from your payment history." : "It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest."}</p>
+              <p className="hint">{more ? "Take the address from here every time, never from your payment history." : "It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then more."}</p>
             </>
           )}
-          <ul className="arrive">
+          <ul className="arrive" aria-live="polite">
             <li className={enough ? "yes" : ""}><b>{play && !enough ? "500 USDT" : `${LEAST_IN} to ${MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match. The rest stays yours.</p> : !more && <p className="hint">More hides better. For refills of 20 put in about 500 USDT, for 10 about 250. The rest stays yours.{!some && !isTest() ? " But put in only what you can afford to lose." : ""}{here && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>}
+          {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match, best if it is not round. The rest stays yours.</p> : !more && <p className="hint">For refills of 20 send about 500, like {odd}: a round sum stands out. The rest stays yours.{!some && !isTest() ? " But put in only what you can afford to lose." : ""}{here && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>}
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
           {play && !some && <div className="row"><button className="go" onClick={() => void play.give()}>Send both (play money)</button></div>}
           {some && !play && !more && (
@@ -217,8 +223,9 @@ export function Working({ v, play }: Place) {
   return (
     <Panel title="Your money joins the crowd" step="working">
       {!v.payments?.length && <Path at={2} />}
+      {/* A list that is told to whoever cannot see it only says what is new in it, so a step that begins comes in anew. */}
       <ol className="steps" aria-live="polite">
-        {STEPS.map((s, i) => <li key={s} className={i < n ? "done" : i === n ? "now" : ""}>{SAYS[s]}</li>)}
+        {STEPS.map((s, i) => <li key={`${s} ${i <= n}`} aria-current={i === n ? "step" : undefined} className={i < n ? "done" : i === n ? "now" : ""}>{SAYS[s]}</li>)}
       </ol>
       <p>{play ? "This runs by itself. With real money it takes about a minute." : "This runs by itself and takes about a minute. Keep the page open."}</p>
     </Panel>

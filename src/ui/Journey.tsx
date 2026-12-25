@@ -20,14 +20,16 @@ export interface Trip {
   play?: FarKeeper<Practice>;
   /** Twelve new words, in case there is no refill wallet yet. */
   fresh: string;
+  /** Somebody comes back with the words of one. */
+  old?: boolean;
 }
 export interface Place extends Trip {
   v: View;
 }
 
 /** Everything that happens with one refill wallet: the steps to fill it, then the refills. */
-export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onScene: (s: Shown) => void; onClose: () => void }) {
-  const v = useSyncExternalStore(keeper.watch, keeper.view);
+export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & { onScene: (s: Shown) => void; onClose: () => void }) {
+  const v = useSyncExternalStore(keeper.watch, keeper.view, keeper.view);
   const [chosen, setSize] = useState<Refill | null>(null);
   const [open, setOpen] = useState<{ sheet: "see" } | { sheet: "out"; way?: Exit } | null>(null);
   const out = (way?: Exit) => setOpen({ sheet: "out", way });
@@ -58,14 +60,16 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
   /** This page had a wallet open. If there is none now, somebody has emptied the browser's storage. */
   const had = useRef(false);
   if (v.address) had.current = true;
-  /** It was opened with words that somebody typed. */
-  const typed = useRef(false);
+  /** It was opened with words that somebody typed. Null when this browser had kept it. */
+  const typed = useRef<boolean | null>(null);
+  /** Only one that was made just now is empty for sure. */
+  const unread = typed.current !== false && (!v.loose || !v.pool);
 
-  const place = { keeper, v, play, fresh };
+  const place = { keeper, v, play, fresh, old };
   const back = again && (() => setAgain(null));
   const step = () => {
     if (!v.address) return <Words {...place} gone={had.current} onTyped={(yes) => (typed.current = yes)} onClose={onClose} />;
-    if (!at || again === "small") return <Small {...place} typed={typed.current} onTied={setTied} onDone={() => (setAgain(null), setSize(null))} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
+    if ((!at && !unread) || again === "small") return <Small {...place} typed={!!typed.current} onTied={setTied} onDone={() => (setAgain(null), setSize(null))} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
     if (v.job?.what === "start") return <Working {...place} />;
     if (!v.loose || !v.pool) {
       return (
@@ -73,7 +77,7 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
           {v.trouble ? <p className="error" role="alert">{v.trouble}</p> : <p className="busy" role="status">Reading what is in it</p>}
           {v.trouble && v.loose && (
             <>
-              <p>{NAME} looks again by itself. If it stays like this, your money can still come home.</p>
+              {typeof WebAssembly !== "undefined" && <p>{NAME} looks again by itself. If it stays like this, your money can still come home.</p>}
               <div className="row"><button className="plain" onClick={() => out()}>Take money out</button></div>
             </>
           )}

@@ -5,10 +5,13 @@ import type { Address, Hex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAY } from "../src/core/config.ts";
 import { EMPTY, type View } from "../src/core/keeper.ts";
+import { readable } from "../src/readable.ts";
+import { Front } from "../src/ui/Front.tsx";
 import { Home } from "../src/ui/Home.tsx";
+import { Journey } from "../src/ui/Journey.tsx";
 import { Out } from "../src/ui/Out.tsx";
 import { isTest, keys, whole } from "../src/ui/bits.tsx";
-import { Fill, Small, Words } from "../src/ui/steps.tsx";
+import { Fill, Small, Words, Working, oddSum } from "../src/ui/steps.tsx";
 
 const e = (n: number) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
 const SMALL: Address = "0x2222222222222222222222222222222222222222";
@@ -45,7 +48,59 @@ describe("the 12 words", () => {
   });
 });
 
+describe("whoever comes back on another device", () => {
+  const none = { address: null, small: [], loose: null, pool: null, payments: null };
+  it("reads on the paper where the page is", () => {
+    vi.stubGlobal("location", { hash: "", host: "example.org" });
+    expect(show(Words, { v: view(none) }).text).toContain("Write them on paper, and “example.org” beside them.");
+  });
+  it("gets to the field for the 12 words at once, and past no new ones", () => {
+    const { text, html } = show(Words, { v: view(none), old: true });
+    expect(text).toContain("Open it with your 12 words");
+    expect(text).not.toContain("winner");
+    expect(html).toContain(">Back<");
+    expect(text).not.toContain("no longer");
+  });
+  const trip = (v: View) => show(Journey as FunctionComponent<any>, { v, keeper: { watch: () => nothing, view: () => v }, onScene: nothing } as never).text;
+  it("sees the sum that was found, or that it is still being read, before the page asks for a small wallet", () => {
+    const found = view({ small: [], payments: [], loose: { usdt: e(3), bnb: e(0.00093), shares: 0n } });
+    expect(trip(found)).toContain("503.00 USDT of yours are here.");
+    expect(trip(view({ small: [], pool: null, payments: null }))).toContain("Reading what is in it");
+    expect(trip(view({ small: [], pool: null, payments: null, trouble: "BNB Chain did not answer. Try again in a minute." }))).toContain("Take money out");
+    // Another look cannot switch it on.
+    const stuck = view({ small: [], pool: null, payments: null, trouble: readable(new Error("WebAssembly is not defined")) });
+    expect(trip(stuck)).toContain("looks again by itself");
+    vi.stubGlobal("WebAssembly", undefined);
+    const off = trip({ ...stuck, trouble: readable(new Error("WebAssembly is not defined")) });
+    vi.unstubAllGlobals();
+    expect(off).toContain("Open this page in another browser with your 12 words");
+    expect(off).toContain("Take money out");
+    expect(off).not.toContain("looks again");
+    // Only the BNB for the fees is no sum to speak of.
+    expect(trip(view({ small: [], payments: [], pool: { ready: [], waiting: [], refused: [] } }))).not.toContain("of yours are here");
+  });
+});
+
 describe("paying in", () => {
+  it("names a sum that is not round, and another one to everybody: a round one is rare in the pool", () => {
+    const l = Array.from({ length: 200 }, oddSum);
+    for (const s of l) {
+      expect(s).toMatch(/^\d{3}\.\d{2}$/);
+      expect(Number(s)).toBeGreaterThan(440);
+      expect(Number(s)).toBeLessThan(560);
+      // No whole number, and no ten cents.
+      expect(s.at(-1)).not.toBe("0");
+    }
+    expect(new Set(l).size).toBeGreaterThan(150);
+    const { text } = show(Fill, { v: at(0, 0) });
+    expect(text).toMatch(/For refills of 20 send about 500, like \d{3}\.\d{2}: a round sum stands out\./);
+  });
+  it("tells whoever cannot see the page that the first of the two has arrived", () => expect(show(Fill, { v: at(50, 0) }).html).toMatch(/<ul class="arrive" aria-live="polite">/));
+  it("tells them each step of the way in", () => {
+    const step = (s: string) => show(Working, { v: view({ ...empty, job: { what: "start", step: s } as never }) }).html;
+    for (const s of ["register", "proof", "allow", "deposit"]) expect(step(s).match(/aria-current="step"/g)).toHaveLength(2);
+    expect(step("proof")).toMatch(/aria-current="step" class="now"/);
+  });
   const empty = { pool: { ready: [], waiting: [], refused: [] } };
   const at = (usdt: number, bnb: number) => view({ ...empty, loose: { usdt: e(usdt), bnb: e(bnb), shares: 0n } });
   it("says before the address that this is a test with real money, until everybody may do it", () => {
@@ -111,7 +166,7 @@ describe("taking money out", () => {
   });
   const sum = (v: View) => /value="(\d+)" ?[^>]*inputMode|inputMode="numeric" value="(\d+)"/i.exec(show(Out, { v, first: "private" }).html)?.slice(1).find(Boolean);
   it("in private says what is easy to match, and never fills in nearly all", () => {
-    expect(show(Out, { v: view(), first: "private" }).text).toContain("is easy to match to you.");
+    expect(show(Out, { v: view(), first: "private" }).text).toContain("is easy to match to you. So is your refill then.");
     expect(sum(view())).toBe("20");
     // An equal sum would tie the new address to the small wallet.
     expect(sum(view({ payments: [paid(SMALL)] }))).toBe("10");

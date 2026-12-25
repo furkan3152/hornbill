@@ -47,6 +47,8 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
   /** Several of them name several payments, and so tie together whoever got those. */
   const ties = (refusedOnly ? refused : inside(v)).filter((n) => n.time !== n.since).length > 1 && new Set(v.payments?.map((p) => p.to?.toLowerCase())).size !== 1;
   const elsewhere = v.payments?.some((p) => !p.to || !v.small.some((w) => same(w.at, p.to!)));
+  // Whoever has ticked it has read another text.
+  useEffect(() => setRead(false), [names, paid, ties, elsewhere]);
   /** This browser may not know all small wallets: another device can have filled one. */
   const unsure = !play && (!v.payments || v.payments.some((p) => p.to && same(p.to, to.trim())));
   const go = (work: () => Promise<boolean>, then: () => void) => (e: FormEvent) => (e.preventDefault(), void work().then((done) => done && then()));
@@ -75,7 +77,7 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
         {address("To which address")}
         <label>How much, in whole USDT
           <input value={sum} inputMode="numeric" onChange={(e) => setSum(e.target.value)} disabled={busy} />
-          <small>{`At most ${most} at once: 1 to 2 USDT of each deposit can only come out in public. Nearly all you put in, or any sum soon after, is easy to match to you.`}</small>
+          <small>{`At most ${most} at once: 1 to 2 USDT of each deposit can only come out in public. Nearly all you put in, or any sum soon after, is easy to match to you. So is your refill then.`}</small>
         </label>
         {state}
         <div className="row"><button className="go" disabled={busy || missing || (unsure && !sure) || !(n >= 1 && n <= most)}>{n > 0 ? `Take out ${n} USDT` : "Take out"}</button></div>

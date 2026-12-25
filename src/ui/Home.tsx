@@ -8,7 +8,7 @@ import type { Place } from "./Journey.tsx";
 import type { Exit } from "./Out.tsx";
 import { CENT, Choices, Links, Panel, Path, Pays, Sheet, TxLink, type Way, cents, outside, same } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
-import { type Act, awaited, gaveElsewhere, read, sayNow, underWay } from "./now.ts";
+import { type Act, awaited, read, sayNow, underWay } from "./now.ts";
 
 const ONE = 10n ** 18n;
 
@@ -92,7 +92,7 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
     pass: () => ({ text: days === 1 ? "Skip a day" : early ? `Skip ${days} days` : "Skip a week", icon: "days", off: busy, go: () => void skip() }),
     remind: () => ({ text: "Remind me", icon: "days", go: () => remind(v.small.at(-1)!.day!) }),
     small: () => ({ text: "Take a new small wallet", icon: "pocket", off: busy, go: () => onAgain("small") }),
-    fill: () => ({ text: v.loose!.usdt >= BigInt(LEAST_IN) * ONE ? "Pay it in" : v.loose!.usdt > CENT ? "Pay in more" : "Pay in again", icon: "pocket", off: busy, go: () => onAgain("fill") }),
+    fill: () => ({ text: v.loose!.usdt >= BigInt(LEAST_IN) * ONE ? "Put it in the pool" : v.loose!.usdt > CENT ? "Pay in more" : "Pay in again", icon: "pocket", off: busy, go: () => onAgain("fill") }),
     again: () => ({ text: "Send it again", icon: "pocket", pays: true, off: busy, go: () => void keeper.start() }),
     on: () => ({ text: "Go on", icon: "pocket", go: () => setCame(null) }),
     see: () => ({ text: "What do they see?", icon: "prints", go: onSee }),
@@ -118,7 +118,7 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
         {v.payments?.length === 0 && v.small.length === 1 && !came && <Path at={v.sent && !refills ? 2 : 3} />}
         {refills && size <= reach && (c ? (
           <p className={`total ${high ? "" : "fine"}`} aria-live="polite"><strong className="figure">{before(c.place)}</strong>{" "}
-            <span>{high ? `could be taken for the sender today. You need at least ${FAR - 1}.` : "could be taken for the sender. Enough at a glance, not for somebody who studies the pool."}</span></p>
+            <span>{high ? `could be the sender today. You need at least ${FAR - 1}.` : "could be the sender. Enough at a glance, not for somebody who studies the pool."}</span></p>
         ) : !v.unread && <p className="busy" role="status">Counting whom you can hide behind</p>)}
         {idle && returned && <p className="notice" role="status">{returned}</p>}
         {idle && v.trouble ? <p className="error" role="alert"><span>{v.trouble}</span>{tx} <button className="link" onClick={() => void keeper.hush()}>Close</button></p> : say.text && <p role="status"><span>{say.text}</span>{tx}</p>}
@@ -129,7 +129,6 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
         {refills && (choosing
           ? <Choices legend="Refill, in USDT" name="size" options={REFILLS.map((r) => ({ value: r, label: String(r) }))} value={size} onChange={setSize} disabled={busy} />
           : <p className="sum">Refill: <b>{`${size} USDT`}</b> <button className="link" onClick={change}>Change</button></p>)}
-        {refills && gaveElsewhere(v, size) && <p className="hint">Another address of yours got {size} USDT too. Equal sums can tie the two together.</p>}
         <dl className="places">
           <div><dt>{meanwhile ? "In the new small wallet" : "In your small wallet"}</dt><dd>{v.holds ? `${cents(v.holds.usdt)} USDT` : "…"}</dd></div>
           <div><dt>In the pool</dt><dd>{v.unread && worth === 0n ? "not known" : `${cents(worth)} USDT`}</dd></div>
@@ -141,8 +140,8 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
         </nav>
       </Panel>
       {asking && (
-        <Sheet title={asking.why === "high" ? "You would be easy to pick out" : asking.why === "early" ? "Your day has not come" : "Its history could not be read"} onClose={() => setAsking(null)}>
-          <p>{asking.why === "early" ? `Whoever knows ${NAME} looks for refills on the first day it says go. In our test they named the right wallet in 95% of those, and in about half to two thirds on a random day. A refill stays on the chain for good.` : asking.why === "high" ? `${asking.place === 1 ? "Nobody else" : `Only ${before(asking.place)}`} could be taken for the sender, so whoever looks closely gets to you ${asking.place === 1 ? "at once" : "soon"}. And a refill stays on the chain for good. Better wait until there are at least ${FAR - 1}.` : UNREAD}</p>
+        <Sheet title={asking.why === "high" ? "You would be easy to pick out" : asking.why === "early" ? "Too early" : "Its history could not be read"} onClose={() => setAsking(null)}>
+          <p>{asking.why === "early" ? `Whoever knows ${NAME} looks for refills on the first day it says go. In our test they named the right wallet in 95% of those, and in about half to two thirds on a random day. A refill stays on the chain for good.` : asking.why === "high" ? `${asking.place === 1 ? "Nobody else" : `Only ${before(asking.place)}`} could be the sender, so whoever looks closely gets to you ${asking.place === 1 ? "at once" : "soon"}. And a refill stays on the chain for good. Better wait until there are at least ${FAR - 1}.` : UNREAD}</p>
           <div className="row">
             <Pays className="plain" sleeps go={() => void refill(asking.why === "unread")}>Refill anyway</Pays>
             <button className="go" onClick={() => setAsking(null)}>Wait</button>

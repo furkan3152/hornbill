@@ -208,6 +208,36 @@ it("names the fee that was really paid, and none when nobody can read it", () =>
   for (const payments of [null, paid(0.05, OLD), []]) expect(text({ payments })).toBe("Whoever looks one step back now finds the pool, not your savings.");
 });
 
+it("names the small wallet that was paid when it is not the one in use", () => {
+  const two = { small: [{ at: OLD, since: 1 }, { at: SMALL, since: 2 }] };
+  expect(say({ ...two, payments: [paidOut(OLD, 0)] }, { came: { usdt: 20 } }).text).toContain("It went to your older small wallet 0x3333…3333.");
+  for (const p of [{ ...two, payments: [paidOut(OLD), paidOut(SMALL, 0)] }, { ...two, payments: [paidOut(null, 0)] }, { ...two, payments: null }]) expect(say(p, { came: { usdt: 20 } }).text).not.toContain("older");
+});
+
+describe("a deposit that 0xbow asks about", () => {
+  const asked = (usdt: number) => ({ ...note(usdt), asks: true as const });
+  it("is no longer one that only has to be waited for", () => {
+    const n = say({ pool: { ...pool({}), waiting: [asked(50)] } });
+    expect(n).toMatchObject({ title: "0xbow wants to know more", next: "refused", asides: [] });
+    expect(n.text).not.toContain("7 days");
+    // Nor does a smaller refill, or a larger one, wait for it.
+    expect(say({ pool: { ...pool({ ready: 15 }), waiting: [asked(100)] } })).toMatchObject({ title: "Not enough for this one", asides: [{ text: "0xbow wants to know more", sum: e(100) }] });
+  });
+  it("hides neither the refill of money that is ready nor another one that is being checked", () => {
+    expect(say({ pool: { ...pool({ ready: 300 }), waiting: [asked(50)] } })).toMatchObject({ title: "Good to go", next: "pay", asides: [{ text: "0xbow wants to know more", sum: e(50) }] });
+    expect(say({ pool: { ...pool({}), waiting: [note(70), asked(50)] } })).toMatchObject({ title: "0xbow checks your money", asides: [{ sum: e(50) }] });
+    expect(say({ pool: { ...pool({ ready: 300 }), waiting: [note(70), asked(50)] } }).asides.map((a) => [a.text, a.sum])).toEqual([["0xbow still checks", e(70)], ["0xbow wants to know more", e(50)]]);
+  });
+});
+
+it("promises no second refill a week later from a small wallet that is good for one", () => {
+  const one = Object.fromEntries(REFILLS.map((r) => [r, { ...count(8), lasts: 1 }])) as View["counts"];
+  for (const p of [{}, { payments: [paidOut(SMALL)] }]) {
+    expect(say({ counts: one, ...p }).text).toBe("In a week this small wallet may no longer hide you. So take what you need for some weeks, then a new one.");
+    expect(say(p).text).toContain("good for about 5");
+  }
+});
+
 describe("the words fit the state", () => {
   const some = (place: Partial<Record<5 | 10 | 20 | 50 | 100, number>>, enough: number | null = null) => ({ ...counts(1, enough), ...Object.fromEntries(Object.entries(place).map(([r, p]) => [r, count(p, null)])) }) as View["counts"];
   const paid = { payments: [paidOut(SMALL)] };
@@ -224,7 +254,7 @@ describe("the words fit the state", () => {
     ["nobody can name a better day", { counts: some({}, Infinity) }, {}, { title: "Too easy to pick out", next: "anyway", plain: true }],
     ["it gets better by itself", { counts: some({}, T + 6 * DAY), small: [{ at: SMALL, since: T - DAY, day: T + 9 * DAY }] }, {}, { title: expect.stringContaining("Come back on") }],
     ["a smaller one hides", { counts: some({ 5: 9, 10: 9 }) }, {}, { title: "Too easy to pick out", text: "A refill of 10 USDT hides better.", next: "instead", also: ["anyway", "out"] }],
-    ["this small wallet is used up", { counts: some({ 5: 9, 10: 9 }), ...paid }, {}, { title: "Time for a new wallet", next: "small" }],
+    ["this small wallet is used up", { counts: some({ 5: 9, 10: 9 }), ...paid }, {}, { title: "Time for a new small wallet", next: "small" }],
     ["the day has not come", early, {}, { title: expect.stringContaining("Come back on"), next: "remind" }],
     ["the day has not come, but it was only for the first refill", { ...early, ...paid }, {}, { title: "Good to go", next: "pay" }],
     ["all is well", {}, {}, { title: "Good to go", next: "pay" }],
