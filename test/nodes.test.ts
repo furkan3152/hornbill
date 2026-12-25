@@ -70,6 +70,63 @@ it("waits only once for a public node that never answers, and asks it last from 
   }
 });
 
+describe("a line on which every answer takes long", () => {
+  /** Milliseconds that an answer takes. */
+  let slow: number;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    const usual = fetch;
+    vi.stubGlobal("fetch", async (url: string, i: RequestInit) => {
+      const answer = await usual(url, i);
+      return new Promise((ok, no) => {
+        setTimeout(ok, down.has(url) ? 1e9 : slow, answer);
+        i.signal!.addEventListener("abort", () => no(i.signal!.reason));
+      });
+    });
+  });
+  afterEach(() => void vi.useRealTimers());
+  /** What became of a question after so many seconds, and how many were asked for that. */
+  const after = async (seconds: number, asked: Promise<unknown>) => {
+    heard = [];
+    let end: unknown = "still waiting";
+    asked.then((n) => (end = n), () => (end = "no answer"));
+    await vi.advanceTimersByTimeAsync(seconds * 1000);
+    return [end, heard.length];
+  };
+
+  it("gets more time once no public node has answered in time, until answers are quick again", async () => {
+    const { balance } = open();
+    slow = 20_000;
+    // Four rounds of two nodes, 15 seconds each, and the pauses between the rounds.
+    expect(await after(119, balance(REFILL))).toEqual(["still waiting", 8]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    for (let i = 0; i < 3; i++) expect(await after(21, balance(REFILL))).toEqual([5n, 1]);
+    // It is no longer wait than before when they do not answer at all.
+    slow = 1e9;
+    expect(await after(121, balance(REFILL))).toEqual(["no answer", 2]);
+    // One answer that comes just in time says little about the next.
+    slow = 14_000;
+    expect(await after(15, balance(REFILL))).toEqual([5n, 1]);
+    slow = 20_000;
+    expect(await after(21, balance(REFILL))).toEqual([5n, 1]);
+    slow = 100;
+    expect(await after(1, balance(REFILL))).toEqual([5n, 1]);
+    down = new Set([who()[0]!]);
+    expect(await after(16, balance(REFILL))).toEqual([5n, 2]);
+  });
+  it("does not make a transaction go out in any other form than the signed one", async () => {
+    const { chain } = open();
+    slow = 1e9;
+    const send = () => chain.sendRawTransaction({ serializedTransaction: "0x02ab" });
+    expect(await after(122, send())).toEqual(["no answer", 8]);
+    expect(new Set(heard.map((h) => JSON.parse(h.text).params[0]))).toEqual(new Set(["0x02ab"]));
+    // Nobody offers it again but the one who has asked for that.
+    expect(await after(300, Promise.resolve())).toEqual([undefined, 0]);
+    slow = 20_000;
+    expect(await after(21, send())).toEqual([expect.stringMatching(/^0x/), 1]);
+  });
+});
+
 describe("who is asked", () => {
   it("public nodes about the refill wallet, our server about the small wallet and everything else", async () => {
     const { chain, balance } = open();

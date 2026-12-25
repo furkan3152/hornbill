@@ -1,4 +1,5 @@
 /** How much may be downloaded in a day and in a month, counted without sending anything. */
+import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const DAY = 24 * 3_600_000;
@@ -99,6 +100,29 @@ it("has the files for a refill all month long while some hundred new people a da
     for (let i = 0; i < 120; i++) for (const name of ["page", "picture", "film", "film"] as const) get(name, `10.${day}.1.${i}`);
     for (const name of ["code", "deposit", "refill"] as const) expect([day, name, get(name, `10.${day}.2.1`)]).toEqual([day, name, null]);
   }
+});
+it("lets people out of the pool when everything else has used up its part of the month, and pages stay open all the time", () => {
+  /** Ordinary new people, day after day, until nobody gets the page any more. */
+  let day = 0;
+  for (let opened = true; opened; vi.advanceTimersByTime(DAY), day++) for (let i = 0; i < 40; i++) opened = !get("code", `10.${day}.1.${i}`);
+  expect([day < 31, get("code", ip(0))]).toEqual([true, expect.stringMatching(/^Many people have downloaded this page this month\./)]);
+  // Whoever has the page already asks for the pool's lists and for answers from BNB Chain on and on.
+  for (const share of [traffic.answers, null]) for (let i = 0; i < 200; i++) for (let n = 0; n < 40; n++) traffic.sent(share, ip(i), 1e6);
+  let out = 0;
+  while (out < 1000 && !get("wayOut", `10.99.${out >> 8}.${out & 255}`)) (out++, out % 50 || vi.advanceTimersByTime(DAY));
+  expect(out).toBeGreaterThan(90);
+});
+it("says on the front page, which still opens then, that it can take days, and names the way to the money without the page", async () => {
+  const late = /<p class="late">(.*?)<\/p>/s.exec(await readFile(new URL("../index.html", import.meta.url), "utf8"))![1]!;
+  expect(late).not.toMatch(/minute/);
+  expect(late).toContain("When too many people have come, it can stay shut for days.");
+  expect(late).toContain("docs/recovery.md");
+});
+it("lets a network out of the pool that has used up its own part of the month with everything else", () => {
+  for (let day = 0; day < 10; day++, vi.advanceTimersByTime(DAY)) for (const name of ["preview", "film", "refill", "code"] as const) often(name, ip(0));
+  for (let n = 0; n < 1000; n++) traffic.sent(null, ip(0), 1e6);
+  expect(get("code", ip(0))).toBe("Your network has downloaded this page too often this month. Try again in 21 days.");
+  for (let i = 0; i < 8; i++) expect([i, get("wayOut", ip(0))]).toEqual([i, null]);
 });
 it("sends no more in a month than the host gives, and keeps the last part of it for what is needed most", () => {
   let day = 0;

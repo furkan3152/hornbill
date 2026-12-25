@@ -1,7 +1,7 @@
 /** The refill wallet's keeper: what it does by itself, what it refuses, and what it never does twice. The pool and the chain are played here. */
 import { PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, TransactionReceiptNotFoundError, decodeFunctionData, erc20Abi, getAddress, parseEther, toHex } from "viem";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POOL, USDT } from "../src/core/config.ts";
 import { DRAWN_FROM } from "../src/core/day.ts";
 import * as flows from "../src/core/flows.ts";
@@ -78,8 +78,10 @@ let sealed: boolean;
 let missed: Error | null;
 /** How often that list was compared with the contract. It takes a phone a moment. */
 let compared: number;
-/** The list of approved deposits is not the one in the contract. */
-let differs: Error | null;
+/** The list of approved deposits is not the one in the contract. Undefined: nobody could say. */
+let differs: Error | null | undefined;
+/** Comparing the two goes on when this is done. */
+let comparing: (() => Promise<void>) | null;
 /** Those who run the pool have stopped it. */
 let paused: boolean;
 let marks: { home: Mark[]; away: Mark[]; open: boolean };
@@ -144,7 +146,7 @@ function tools(): Tools {
       opened.push(o);
       if (down === "index" && !o.exitOnly) throw SILENT;
       const pays = !o.exitOnly && !onlyOut;
-      return { session, relayer: pays && !down ? THROUGH_US : null, home: pays ? async () => (straight++, down === "relayer" ? null : STRAIGHT) : null, address: D, chain: client, keys: { viewingPublicKey: "0x99" }, sealed, latest: () => record, screening: () => (o.exitOnly ? null : lists), missed: () => missed, differs: async () => (compared++, differs) } as never;
+      return { session, relayer: pays && !down ? THROUGH_US : null, home: pays ? async () => (straight++, down === "relayer" ? null : STRAIGHT) : null, address: D, chain: client, keys: { viewingPublicKey: "0x99" }, sealed, latest: () => record, screening: () => (o.exitOnly ? null : lists), missed: () => missed, differs: async () => (compared++, await comparing?.(), differs) } as never;
     },
     send: () => async (tx, onSent) => (sent.push(tx), onSent?.(HASH, nonce), HASH),
     pause: async () => {},
@@ -163,7 +165,7 @@ beforeEach(() => {
   [usdt, bnb, shares, registered, nonce, down, missed] = [0n, 0n, 0n, false, 3, null, null];
   [notes, sent, opened, incoming, asked, price] = [[], [], [], [], [], 50_000_000n];
   [partners, receipts, marks] = [{}, {}, { home: [], away: [], open: false }];
-  [differs, paused, compared, silentNode] = [null, false, 0, false];
+  [differs, comparing, paused, compared, silentNode] = [null, null, false, 0, false];
   [near, looked, mute, counting, lists, sealed, meanwhile, listed, straight, onlyOut] = [0, [], false, null, null, true, null, 0, 0, false];
   record = { toBlock: 1n, stateLeaves: {} as never, keystoreLeaves: {} as never, deposits: [], ragequits: [], spends: [] };
   vi.clearAllMocks();
@@ -1697,6 +1699,86 @@ it("says so when money seems to wait for an approval only because 0xbow's list a
   notes = [note(e(100))];
   await k.look();
   expect(compared).toBe(2);
+});
+
+describe("money that waits for 0xbow's approval may have it already", () => {
+  const [HOUR, DAY] = [3_600_000, 86_400_000];
+  /** What this look says about that each time it shows such money, until the end. */
+  async function said() {
+    const all: boolean[] = [];
+    const leave = k.watch(() => void (k.view().pool?.waiting.length && all.push(k.view().doubt)));
+    await k.look();
+    leave();
+    expect(k.view().pool!.waiting).toHaveLength(1);
+    return [...new Set(all)];
+  }
+  /** The first look of a page. */
+  const opens = () => {
+    [registered, notes, kept] = [true, [note(e(100), "PENDING")], { words: WORDS, small: [{ at: SMALL, since: 1 }], payers: [] }];
+    k = createKeeper(tools());
+    return said();
+  };
+  afterEach(() => void vi.useRealTimers());
+
+  it("says so whenever it shows such money while the list and the chain do not agree, or could not be compared", async () => {
+    expect(await opens()).toEqual([false]);
+    differs = new Error("0xbow's list of approved deposits and BNB Chain do not agree right now.");
+    expect(await opens()).toEqual([true]);
+    expect(k.view().trouble).toBe(differs.message);
+    [differs, missed] = [null, SILENT];
+    expect(await opens()).toEqual([true]);
+    // BNB Chain did not say which list it has. That is no trouble of its own.
+    [differs, missed] = [undefined, null];
+    expect(await opens()).toEqual([true]);
+    expect([k.view().trouble, k.view().payments]).toEqual([null, []]);
+    comparing = async () => Promise.reject(new Error("Nobody can read this list."));
+    expect(await opens()).toEqual([true]);
+    expect(k.view().trouble).toBe("Nobody can read this list.");
+    [differs, comparing] = [null, null];
+    expect(await said()).toEqual([true, false]);
+    expect(k.view().trouble).toBeNull();
+  });
+  it("does not say so while money that is really late waits, however often the page looks", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 8 * DAY });
+    expect(await opens()).toEqual([false]);
+    for (let i = 0; i < 5; i++) {
+      vi.setSystemTime(Date.now() + 300_000);
+      expect(await said()).toEqual([false]);
+    }
+    // Counting the people says nothing about 0xbow.
+    counting = async () => Promise.reject(new Error("no answer"));
+    expect(await said()).toEqual([false]);
+  });
+  it("says so while a page that was asleep shows what it had read long ago, and when it cannot look", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: HOUR });
+    expect(await opens()).toEqual([false]);
+    vi.setSystemTime(8 * DAY);
+    expect(await said()).toEqual([true, false]);
+    session.discoverNotes.mockRejectedValueOnce(SILENT);
+    expect(await said()).toEqual([false, true]);
+    expect(await said()).toEqual([true, false]);
+  });
+  it("says so when this device's clock was days ahead as the deposit went out", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 100 * DAY });
+    /** `ahead`: of BNB Chain, in milliseconds. */
+    const deposits = async (ahead: number) => {
+      [usdt, bnb, notes] = [e(100), e(0.001), []];
+      await start({ small: [{ at: SMALL, since: 1 }] });
+      vi.mocked(flows.shield).mockImplementationOnce(async (_, amount, o) => {
+        await o!.onSent!(HASH, 3, NOTE);
+        [usdt, receipts[HASH]] = [0n, "success"];
+        notes = [{ ...note(amount, "PENDING"), createdAtBlock: toHex(Math.floor((Date.now() - ahead) / 1000) + 5) }];
+        return HASH;
+      });
+      expect(await k.start(), k.view().trouble ?? "").toBe(true);
+      return k.view().doubt;
+    };
+    expect(await deposits(8 * DAY)).toBe(true);
+    expect(await said()).toEqual([true]);
+    // A clock that is a little off, or behind, makes no money look older than a week.
+    expect(await deposits(60_000)).toBe(false);
+    expect(await deposits(-8 * DAY)).toBe(false);
+  });
 });
 
 it("says that 0xbow's list and the chain do not agree when that is why no proof can be made", async () => {

@@ -159,7 +159,13 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   if (req.method !== "GET" && req.method !== "HEAD") return say(res, 405, "This address does not take that method.", { allow: "GET, HEAD" });
   const f = files.get(path === "/" ? "/index.html" : path);
   if (!f) return void res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end(`There is no page here. ${NAME} lives at the front page: /`);
-  const packed = takesGzip(req) ? f.gzip : undefined;
+  // Players ask for a film piece by piece, and Safari shows nothing without that. A page asks for the rest of a proof file when its line has broken off.
+  const parts = f.type.startsWith("video/") || path.startsWith("/circuits/");
+  // Whoever has the beginning of another file gets the whole of this one. The edge may turn our tag into a weak one.
+  const same = !req.headers["if-range"] || String(req.headers["if-range"]).replace(/^W\//, "") === `"${f.etag}"`;
+  const asked = parts && same ? /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "") : null;
+  // Places are counted in the file as it is.
+  const packed = takesGzip(req) && !asked ? f.gzip : undefined;
   // Names under /assets carry a hash of the content, and the page asks for a proof file with its own. The rest is checked each time, which costs no download when it is unchanged.
   const named = path.startsWith("/assets/") || req.url!.split("?v=")[1]?.startsWith(f.etag);
   const keep = named ? "public, max-age=31536000, immutable" : "no-cache";
@@ -168,9 +174,6 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   if (req.headers["if-none-match"]?.includes(f.etag)) return void res.writeHead(304, head).end();
   if (path.startsWith("/circuits/") && !["same-origin", undefined].includes(req.headers["sec-fetch-site"] as string)) return say(res, 403, OURS);
   const { at, size } = packed ?? f;
-  // Players ask for a film piece by piece, and Safari shows nothing without that.
-  const film = f.type.startsWith("video/");
-  const asked = film ? /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "") : null;
   const start = Number(asked?.[1] ?? 0);
   const end = Math.min(Number(asked?.[2] || size), size - 1);
   const length = end - start + 1;
@@ -178,7 +181,7 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   const from = shareOf(path, f.type);
   const no = usedUp(from, who, length);
   if (no) return say(res, no.status, no.error, { "retry-after": no.wait });
-  res.writeHead(asked ? 206 : 200, { ...head, "content-length": length, ...(film && { "accept-ranges": "bytes" }), ...(asked && { "content-range": `bytes ${start}-${end}/${size}` }), ...(packed && { "content-encoding": "gzip" }) });
+  res.writeHead(asked ? 206 : 200, { ...head, "content-length": length, ...(parts && !packed && { "accept-ranges": "bytes" }), ...(asked && { "content-range": `bytes ${start}-${end}/${size}` }), ...(packed && { "content-encoding": "gzip" }) });
   if (req.method === "HEAD" || !length) return void res.end();
   // Closes the file too when the visitor leaves halfway.
   await pipeline(createReadStream(at, { start, end }), meter(from, who), res);

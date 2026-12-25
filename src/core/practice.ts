@@ -30,7 +30,7 @@ const GIVEN = { usdt: e(500), bnb: e(0.001) };
 const RATE = e(1.007);
 const BNB_ALONG = e(0.00003);
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
-const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, sealed: true, payments: null, unread: false, counts: null, rate: RATE, sent: null, step: null, open: null, job: null, trouble: null, by: null };
+const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, doubt: false, sealed: true, payments: null, unread: false, counts: null, rate: RATE, sent: null, step: null, open: null, job: null, trouble: null, by: null };
 
 const DAY = 86_400;
 const STEP_MS = 1_000;

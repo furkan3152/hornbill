@@ -58,6 +58,8 @@ export interface View {
   loose: { usdt: bigint; bnb: bigint; shares: bigint } | null;
   /** Null until it has been read. */
   pool: PoolNotes | null;
+  /** Nobody may say how long the money in there has waited: 0xbow's list is unread, old or not the one on BNB Chain, or this device's clock is wrong. */
+  doubt: boolean;
   /** False when what stands on the chain can lead to this account's payments one day, because another app has made it. Null until it has been read. */
   sealed: boolean | null;
   /** Everything that left the pool, oldest first. Null when it could not be read in full. */
@@ -121,7 +123,7 @@ export interface Keeper {
 const ONE = 10n ** 18n;
 const CENT = 10n ** 16n;
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
-export const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, sealed: null, payments: null, unread: false, counts: null, rate: null, sent: null, step: null, open: null, job: null, trouble: null, by: null };
+export const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, doubt: false, sealed: null, payments: null, unread: false, counts: null, rate: null, sent: null, step: null, open: null, job: null, trouble: null, by: null };
 
 /** Something was handed over, and nobody can say yet what became of it. */
 class Pending extends Error {
@@ -495,6 +497,8 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     if (my === life && dealt) patch({ counts: counts(dealt.deal, { rate, now: seconds(), paid, me: address, poolShares, since, put, has: inside }) });
   }
 
+  /** When the screen last got what is in the pool, in seconds. */
+  let seen = 0;
   let read = "";
   /** What was in the pool, and which of it had left, when the payments were last read. */
   let moves = "";
@@ -517,7 +521,8 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const { address } = me;
     mark(k);
     if (view.address !== address) patch({ ...EMPTY, address, trouble, by });
-    patch({ damaged: false, ...stands(k) });
+    // A page that was asleep still shows what it read before.
+    patch({ damaged: false, ...stands(k), ...(view.pool && ago(seen, seconds()) > LOST_AFTER && { doubt: true }) });
 
     const step = await ended(k, "step");
     if (gone()) return;
@@ -540,7 +545,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const [holds, rate] = await Promise.all([at ? Promise.all([balance(USDT, at), client.getBalance({ address: at })]).then(([usdt, bnb]) => ({ usdt, bnb })) : null, readRate()]);
     if (gone()) return;
     patch({ holds, rate });
-    if (!registered) return patch({ pool: NONE, sealed: true, payments: [] });
+    if (!registered) return patch({ pool: NONE, doubt: false, sealed: true, payments: [] });
 
     const fresh = !opened;
     const pool = await session(me);
@@ -548,14 +553,20 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     const lists = pool.screening();
     const notes = await screened(await notesOf(pool), lists);
     const denied = lists?.refused.size ? await deniedBefore(pool.session, lists, notes.refused) : [];
+    // Known before the notes are shown, or the page would call an approval late for a moment. Undefined: nobody could say.
+    const off = pool.missed() ?? (notes.waiting.length ? await pool.differs().catch((e: unknown) => e) : null);
+    // A deposit of this page has the time of this device's clock, and its note that of BNB Chain.
+    const ahead = notes.waiting.some((n) => [...tried.deposit.values()].some((d) => d.commitment === n.commitment && d.at - n.time > LOST_AFTER));
     if (gone()) return;
     const spent = await spentIn(pool);
     // Nobody may pay on what was counted before a payment that this page did not see.
     const more = [...spent].some((n) => !shown?.has(n));
     shown = spent;
-    patch({ pool: denied.length ? { ...notes, denied } : notes, sealed: pool.sealed, ...(more && { payments: null, counts: null }) });
+    seen = seconds();
+    patch({ pool: denied.length ? { ...notes, denied } : notes, doubt: off !== null || ahead, sealed: pool.sealed, ...(more && { payments: null, counts: null }) });
     await settlePayment(k, pool);
-    const missed = pool.missed() ?? (notes.waiting.length ? await pool.differs() : null);
+    // That may have looked at the notes once more.
+    const missed = off ?? pool.missed();
     if (gone()) return;
     if (missed) throw missed;
     // A payment changes the notes, so the list is read again only after one.
@@ -604,6 +615,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   const look = () =>
     (looking ??= (async () => {
       clearTimeout(timer);
+      const old = view.pool;
       try {
         await inTurn(() => ((reading = true), lookNow()));
         await recount();
@@ -611,6 +623,8 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         quiet("look");
       } catch (e) {
         failed = true;
+        // What stands there is from an earlier look.
+        if (old && view.pool === old) patch({ doubt: true });
         // The words of a command are worth more than another "did not answer".
         if (view.by !== "command") say("look", e);
       } finally {

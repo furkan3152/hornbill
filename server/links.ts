@@ -1,6 +1,6 @@
 /**
- * Which addresses a small wallet had payments with, and who filled it last, from
- * the node's own index. The browser asks about the small wallet alone and compares
+ * Which addresses a small wallet had payments with in USDT, USDC or BNB, and who filled it
+ * last, from the node's own index. The browser asks about the small wallet alone and compares
  * at home, so no question ever names two wallets together. The address comes in
  * the body, which our code writes to no log.
  */
@@ -71,6 +71,7 @@ export async function POST(req: Request): Promise<Response> {
   if (spent) return fail(429, spent);
 
   // BNB sent for fees ties two wallets together as well as USDT does, so it asks for both, also when a contract passed them on.
+  // But not for payments of nothing: in USDT and USDC too, anybody can write those down for any two wallets.
   const search = { fromBlock: "0x0", toBlock: "latest", category: ["external", "internal", "erc20"], excludeZeroValue: true, maxCount: PAGE, order: "desc", withMetadata: true };
   const searches = [{ toAddress: of }, { fromAddress: of }].map((side, id) => ({ jsonrpc: "2.0", id, method: "alchemy_getAssetTransfers", params: [{ ...search, ...side }] }));
   // The same key opens other chains as well, and there this wallet may have no past at all.
@@ -93,12 +94,16 @@ export async function POST(req: Request): Promise<Response> {
     for (const { result } of answers) {
       // Read in full or not at all: a part taken for the whole would call a linked wallet clean.
       if (!Array.isArray(result?.transfers)) throw new Error("no list");
-      for (const t of result.transfers)
+      for (const t of result.transfers) {
+        const coin = t.category === "erc20" ? String(t.rawContract?.address).toLowerCase() : "";
+        // Anybody can make a coin that says of any two wallets that one paid the other. So it counts as a partner itself, and names nobody else.
+        const foreign = ADDRESS.test(coin) && !COINS.has(coin);
         // Whoever makes a contract pays to nobody.
-        for (const a of t.to == null ? [t.from] : [t.from, t.to]) {
+        for (const a of foreign ? [coin] : t.to == null ? [t.from] : [t.from, t.to]) {
           if (typeof a !== "string" || !ADDRESS.test(a)) throw new Error("no address");
           others.add(a.toLowerCase());
         }
+      }
     }
     others.delete(of.toLowerCase());
     const incoming = answers.find((a) => a.id === 0)!.result!.transfers!;

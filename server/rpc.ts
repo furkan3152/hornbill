@@ -26,10 +26,16 @@ const often: Limits[] = [
   { each: new Limiter(300, MINUTE), all: new Limiter(3600, MINUTE) },
   { each: new Limiter(700, MINUTE), all: new Limiter(2400, MINUTE) },
 ];
-/** How many questions may be open at one time. */
-const places: Limits = { each: new Limiter(16, Infinity), all: new Limiter(48, Infinity) };
+/** How many questions may be open at one time. The first share is there for whoever comes here too. */
+const places: Limits[] = [
+  { each: new Limiter(4, Infinity), all: new Limiter(48, Infinity) },
+  { each: new Limiter(12, Infinity), all: new Limiter(36, Infinity) },
+];
 /** Searches for logs take the node longest, and a page has at most two of them open. So some places are always left for the quick questions. */
-const logPlaces: Limits = { each: new Limiter(4, Infinity), all: new Limiter(32, Infinity) };
+const logPlaces: Limits[] = [
+  { each: new Limiter(2, Infinity), all: new Limiter(24, Infinity) },
+  { each: new Limiter(2, Infinity), all: new Limiter(8, Infinity) },
+];
 
 type Params = unknown[];
 const matches = (re: RegExp) => (v: unknown): v is string => typeof v === "string" && re.test(v);
@@ -118,7 +124,7 @@ export async function POST(req: Request): Promise<Response> {
   const who = req.headers.get("x-client-ip") || "unknown";
   const search = calls.some((c) => c.method === "eth_getLogs");
   const needed = search ? [places, logPlaces] : [places];
-  if (needed.some((p) => waitFor([p], who))) return fail(429, "Too many requests at once.", { "retry-after": "1" });
+  if (needed.some((p) => waitFor(p, who))) return fail(429, "Too many requests at once.", { "retry-after": "1" });
   if (!take(often, who, weight)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(waitFor(often, who, weight)) });
   if (wrong) return answer({ code: -32602, message: "These parameters do not pass here" });
   const spent = overspent(who, units);
@@ -127,12 +133,9 @@ export async function POST(req: Request): Promise<Response> {
   const paid = process.env.BSC_RPC_URL;
   const free = search ? [PUBLIC_LOGS_RPC] : FREE;
   const nodes = !paid ? free : !spent ? [paid, ...free] : search && !no ? [...free, paid] : free;
-  for (const p of needed) take([p], who);
-  let held = true;
-  const release = () => {
-    if (held) for (const p of needed) take([p], who, -1);
-    held = false;
-  };
+  // Each place goes back to the share that it came from, and only once.
+  const held = needed.map((p) => p.find((share) => take([share], who))!);
+  const release = () => held.splice(0).forEach((share) => take([share], who, -1));
 
   const body = JSON.stringify(Array.isArray(json) ? calls : calls[0]);
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]);

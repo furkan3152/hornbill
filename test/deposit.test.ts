@@ -240,7 +240,7 @@ describe("the pool's index, as the SDK reads it", () => {
     const said = { message: "0xbow's list of approved deposits and BNB Chain do not agree right now, so money that it has approved may look as if it were still being checked. Try again in a minute." };
     const list = async (...leaves: string[]) => (vi.stubGlobal("fetch", async () => Response.json({ leaves })), await index.provider.getLeaves());
     // Before the list was asked for there is nothing to compare.
-    expect(await index.differs()).toBeNull();
+    expect(await index.differs()).toBeUndefined();
     const root = BigInt((await PoseidonHashService.create()).hash(["0x5", "0xff"] as Hex[]));
     chain.root = async () => root;
     await list("5", "255");
@@ -249,9 +249,9 @@ describe("the pool's index, as the SDK reads it", () => {
       await list(...wrong);
       expect(await index.differs(), String(wrong)).toMatchObject(said);
     }
-    // Nobody is blamed when the contract cannot be read.
+    // Nobody is blamed when the contract cannot be read, and nobody can say that the two agree.
     chain.root = async () => Promise.reject(new Error("no answer"));
-    expect(await index.differs()).toBeNull();
+    expect(await index.differs()).toBeUndefined();
     chain.root = async () => root;
     await list("5", "255");
     expect(await index.differs()).toBeNull();

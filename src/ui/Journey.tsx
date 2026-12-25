@@ -39,6 +39,9 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
   const [went, setWent] = useState<string | null>(null);
   const returned = outside(v) < CENT ? went : null;
   useEffect(() => void (v.job && setWent(null)), [v.job]);
+  /** Everything has just been taken out of the pool here. It counts until the money is home, or goes in again. */
+  const [taken, setTaken] = useState(false);
+  useEffect(() => void (taken && (v.job?.what === "start" || (!v.job && outside(v) < CENT)) && setTaken(false)), [v]);
   /** The wallet that a small one turned out to be tied to. */
   const [tied, setTied] = useState(false);
   const size = chosen ?? (v.pool ? firstSize(v) : 20);
@@ -69,7 +72,8 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
   const back = again && (() => setAgain(null));
   const step = () => {
     if (!v.address) return <Words {...place} gone={had.current} onTyped={(yes) => (typed.current = yes)} onClose={onClose} />;
-    if (!play && !isOpen() && isEmpty(v)) return <Closed onWords={() => out("words")} onClose={onClose} />;
+    // Its way home runs in a sheet before this page, which stays as it is meanwhile.
+    if (!play && !isOpen() && v.loose && v.pool && (v.job ? v.job.what !== "start" : !v.step) && (toFill(v) || isEmpty(v))) return <Closed v={v} returned={returned} taken={taken} onOut={() => out("back")} onWords={() => out("words")} onClose={onClose} />;
     if ((!at && !unread) || again === "small") return <Small {...place} typed={!!typed.current} onTied={setTied} onDone={() => (setAgain(null), setSize(null))} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
     if (v.job?.what === "start") return <Working {...place} />;
     if (!v.loose || !v.pool) {
@@ -85,15 +89,15 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
         </Panel>
       );
     }
-    if (v.sealed !== false && (again === "fill" || toFill(v))) return <Fill {...place} returned={returned} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
-    return <Home {...place} returned={returned} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen({ sheet: "see" })} onOut={out} onAgain={setAgain} onClose={onClose} />;
+    if (v.sealed !== false && (again === "fill" || (toFill(v) && !taken))) return <Fill {...place} returned={returned} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
+    return <Home {...place} taken={taken} returned={returned} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen({ sheet: "see" })} onOut={out} onAgain={setAgain} onClose={onClose} />;
   };
   return (
     <>
       {step()}
       {play && <p className="ribbon">Practice with play money</p>}
       {open?.sheet === "see" && <SeeMine {...place} onFinish={onClose} onClose={() => setOpen(null)} />}
-      {open?.sheet === "out" && v.loose && <Out {...place} first={open.way} onBack={setWent} onClose={() => setOpen(null)} onForgot={onClose} />}
+      {open?.sheet === "out" && v.loose && <Out {...place} first={open.way} onBack={setWent} onTaken={() => setTaken(true)} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>
   );
 }

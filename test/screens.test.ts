@@ -12,7 +12,7 @@ import { Home } from "../src/ui/Home.tsx";
 import { Journey } from "../src/ui/Journey.tsx";
 import { Out } from "../src/ui/Out.tsx";
 import { isTest, keys, whole } from "../src/ui/bits.tsx";
-import { Fill, Small, Words, Working, oddSum } from "../src/ui/steps.tsx";
+import { Closed, Fill, Small, Words, Working, oddSum } from "../src/ui/steps.tsx";
 
 const e = (n: number) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
 const SMALL: Address = "0x2222222222222222222222222222222222222222";
@@ -41,7 +41,7 @@ describe("the 12 words", () => {
   });
   it.each([["has gone while it was open", { gone: true, v: view(none) }, "no longer keeps your refill wallet"], ["can no longer be read", { v: view({ ...none, damaged: true }) }, "can no longer be read"]])("are asked for, and no new ones shown, when what was kept %s", (_, props, why) => {
     const { text, html } = show(Words, props as { v: View });
-    expect(text).toContain("Open it with your 12 words");
+    expect(text).toContain("Open your refill wallet");
     expect(text).toContain(why);
     expect(text).not.toContain("winner");
     // Nor one press away.
@@ -57,7 +57,7 @@ describe("whoever comes back on another device", () => {
   });
   it("gets to the field for the 12 words at once, and past no new ones", () => {
     const { text, html } = show(Words, { v: view(none), old: true });
-    expect(text).toContain("Open it with your 12 words");
+    expect(text).toContain("Open your refill wallet");
     expect(text).not.toContain("winner");
     expect(html).toContain(">Back<");
     expect(text).not.toContain("no longer");
@@ -127,6 +127,13 @@ describe("paying in", () => {
       for (const no of ["I know that I could lose", "into the pool"]) expect(text, `${usdt} ${bnb}`).not.toContain(no);
     }
   });
+  it("does not take the dust of an earlier fee for the BNB that has to come", () => {
+    const { text, html } = show(Fill, { v: view({ loose: { usdt: e(500), bnb: 7_463_050_000_000n, shares: 0n }, pool: { ready: [], waiting: [], refused: [] } }) });
+    expect(text).toContain("0.001 BNB for fees not here yet");
+    expect(text).toContain("Copy the address");
+    expect(text).not.toContain("Put 500 USDT into the pool");
+    expect(html.match(/class="yes"/g)).toHaveLength(1);
+  });
   it("has a way back in the practice run too, once the money has been in the pool", () => {
     const play = {} as never;
     expect(show(Fill, { v: at(500, 0.001), play }).text).not.toContain("Send it back");
@@ -173,9 +180,29 @@ describe("a page that is closed for new money", () => {
       for (const no of ["Pay in from your savings", "Copy the address", "Address of the small wallet"]) expect(text).not.toContain(no);
     }
   });
-  it("still opens a wallet that holds something, has paid, or is about to", () => {
+  it("takes the dust that a last fee leaves behind for nothing, and says only what went home when that has just happened", () => {
+    expect(trip(view({ ...nothingIn, loose: { usdt: 0n, bnb: 7_463_050_000_000n, shares: 0n } }))).toContain("Nothing here or in the pool.");
+    expect(show(Closed, { v: view(nothingIn), returned: "480.00 USDT are back in your savings." }).text).toMatch(/480.00 USDT are back in your savings\. (?!Nothing here)/);
+  });
+  it("leads home whatever lies in a wallet that has nothing in the pool, for the words may be those of somebody's savings", () => {
+    const lies = { usdt: e(812.4), bnb: e(0.05), shares: 0n };
+    for (const small of [[], [{ at: SMALL, since: 1 }]]) {
+      const text = trip(view({ ...nothingIn, small, loose: lies }));
+      expect(text).toContain("812.40 USDT and 0.05000 BNB lie in this wallet, and nothing of it is in the pool.");
+      expect(text).toContain(`If Overcoat did not make these words, forget them here.`);
+      expect(text).toContain(CLOSED);
+      expect(text).toContain("Send it back");
+      for (const no of ["into the pool", "Pay in from your savings", "Address of the small wallet", "of yours are here"]) expect(text).not.toContain(no);
+    }
+    expect(trip(view({ ...nothingIn, loose: { usdt: 0n, bnb: e(0.05), shares: 0n } }))).toContain("0.05000 BNB lie in this wallet");
+    // The page behind stays the same while it goes home.
+    expect(trip(view({ ...nothingIn, small: [], loose: lies, step: { hash: HASH, count: 1, commitment: HASH, at: 1 }, job: { what: "back", step: "send" } } as never))).toContain(CLOSED);
+    // Whoever has just taken it out knows whose words these are.
+    expect(show(Closed, { v: view({ ...nothingIn, loose: lies }), taken: true }).text).toContain("One step is left: send it home.");
+  });
+  it("still opens one that has something in the pool, has paid, or is about to", () => {
     const sent = { hash: HASH, count: 1, commitment: HASH, at: 1 } as const;
-    for (const p of [{ loose: { usdt: e(5), bnb: 0n, shares: 0n } }, { loose: { usdt: 0n, bnb: e(0.001), shares: 0n } }, { pool: view().pool }, { payments: [paid(SMALL)] }, { payments: null }, { sent }, { step: sent }]) expect(trip(view({ ...nothingIn, ...p })), JSON.stringify(Object.keys(p))).not.toContain(CLOSED);
+    for (const p of [{ pool: view().pool }, { payments: [paid(SMALL)] }, { payments: null }, { sent }, { step: sent }]) expect(trip(view({ ...nothingIn, ...p })), JSON.stringify(Object.keys(p))).not.toContain(CLOSED);
   });
   it("opens for us with #test, and the practice run is always open", () => {
     expect(trip(view(nothingIn), { play: {} })).not.toContain(CLOSED);
@@ -218,6 +245,11 @@ describe("after 12 words that somebody typed", () => {
     // This is the first page after them, because a browser that gets other words forgets the small wallet.
     expect(show(Small, { v: view(nothingIn), typed: true }).text).toContain(said);
     expect(show(Small, { v: view(nothingIn) }).text).not.toContain(said);
+  });
+  it("are asked for as the ones that Overcoat made, never as those of any wallet", () => {
+    const { text } = show(Words, { v: view({ address: null, small: [], loose: null, pool: null, payments: null }), old: true });
+    expect(text).toContain("The 12 words that Overcoat made, in their order");
+    expect(text).toContain("Never type the words of your wallet app or of any other wallet, here or on any page.");
   });
   it("and one that something is in, or was, is not", () => {
     for (const p of [{ loose: { usdt: e(5), bnb: 0n, shares: 0n } }, { loose: { usdt: 0n, bnb: e(0.001), shares: 0n } }, { pool: view().pool }, { payments: [paid(SMALL)] }, { payments: null }, { pool: null }]) expect(show(Small, { v: view({ ...nothingIn, ...p }), typed: true }).text).not.toContain(said);
@@ -282,6 +314,16 @@ describe("taking money out", () => {
   });
 
   const notice = (payments: View["payments"]) => /What it shows: .*? I have read/.exec(show(Out, { v: view({ payments }), first: "public" }).text)![0];
+  it("says of one that BNB Chain has turned down that it failed, not that it has not shown up", () => {
+    const open = { to: HOME, usdt: String(e(70)), shares: String(e(70)), input: HASH, at: 9, outputs: [HASH], home: true };
+    expect(show(Out, { v: view({ open } as never), first: "private" }).text).toContain("Your last payment has not shown up. This one takes its place");
+    expect(show(Out, { v: view({ open: { ...open, failed: true } } as never), first: "private" }).text).toContain("Your last payment failed. This one takes its place");
+  });
+  it("says where the money is, and how it gets out, to whoever looks for it in the refill wallet", () => {
+    const back = (p: Partial<View> = {}) => show(Out, { v: view(p), first: "back" }).text;
+    expect(back()).toContain("Your 500.00 USDT are in the pool. Take them out in private, or in public, first. Nothing lies in the refill wallet itself but 0.00093 BNB for its fees. Those go back last.");
+    expect(back({ pool: { ready: [], waiting: [], refused: [] }, loose: { usdt: 0n, bnb: 0n, shares: 0n } })).toContain("Nothing lies in the refill wallet itself.");
+  });
   it("in public names whoever the last payments went to", () => {
     expect(notice([])).not.toContain("paid");
     expect(notice([paid(SMALL)])).toContain("the one that paid your small wallet. That");

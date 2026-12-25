@@ -87,7 +87,7 @@ beforeEach(() => {
     index();
     const session = { exportAccount: async () => ({ notes }), discoverNotes: node(() => {}) };
     pools.insides.set(session, { nullifierOf: () => 0n, latest: () => null });
-    return { session, relayer: null, home: exitOnly ? null : async () => ({ url: "http://relayer" }), sealed: true, latest: () => null, screening: (): Screening | null => null, missed: () => null } as never;
+    return { session, relayer: null, home: exitOnly ? null : async () => ({ url: "http://relayer" }), sealed: true, latest: () => null, screening: (): Screening | null => null, missed: () => null, differs: async () => null } as never;
   });
   vi.mocked(spend.payments).mockResolvedValue([]);
 });

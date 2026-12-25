@@ -210,6 +210,23 @@ describe("the RPC endpoint", () => {
     answer = plain;
     for (const ip of [...strangers, "10.0.1.1"]) expect((await post(rpc, logs(), ip)).status).toBe(200);
   });
+  it("has a place for somebody new while a few networks hold all they can get and the node answers slowly, also after those have come and gone", async () => {
+    const rpc = await loadRpc();
+    for (const [question, networks, most] of [[call("eth_blockNumber"), 3, 48], [logs(), 8, 24]] as const) {
+      for (const round of [1, 2, 3]) {
+        const held: ServerResponse[] = [];
+        answer = (_, res) => void held.push(res);
+        const open = Array.from({ length: networks }, (_, i) => Array.from({ length: 20 }, () => post(rpc, question, `10.0.${round}.${i}`))).flat();
+        await expect.poll(() => held.length).toBe(most);
+        answer = plain;
+        const said = await post(rpc, question, "10.9.9.9");
+        expect([question.method, round, said.status]).toEqual([question.method, round, 200]);
+        await said.text();
+        for (const r of held) r.end("{}");
+        for (const r of await Promise.all(open)) await r.text();
+      }
+    }
+  });
   it("gives a place back when the visitor leaves without reading", async () => {
     const rpc = await loadRpc();
     for (let i = 0; i < 40; i++) {
@@ -389,6 +406,9 @@ describe("the web server", () => {
   const PICTURE = 2_000_000;
   /** The films as they are. A browser takes one of the two kinds, and both forms only when its window changes a lot. */
   const CLIPS = new URL("../src/film/clips/", import.meta.url);
+  /** Half as long once it is packed, as a real one is. */
+  const wasm = Buffer.from(randomBytes(100_000).toString("hex"));
+  const print = createHash("sha256").update(wasm).digest("hex");
   let films: string[];
   let root: string;
   let server: Server;
@@ -401,6 +421,7 @@ describe("the web server", () => {
     await writeFile(join(root, "dist/assets/a.js"), "let a = 1;\n".repeat(1000));
     await writeFile(join(root, "dist/circuits/deposit/zkey"), Buffer.alloc(PROOF, 7));
     await writeFile(join(root, "dist/circuits/ragequit/zkey"), Buffer.alloc(WAY_OUT, 7));
+    await writeFile(join(root, "dist/circuits/ragequit/wasm"), wasm);
     await writeFile(join(root, "dist/assets/long.webm"), Buffer.alloc(CLIP, 7));
     await writeFile(join(root, "dist/assets/large.js"), Buffer.alloc(CODE, 32));
     await writeFile(join(root, "dist/og.png"), Buffer.alloc(PICTURE, 7));
@@ -470,6 +491,52 @@ describe("the web server", () => {
     expect(await piece("bytes=4-99")).toEqual([206, "456789", "bytes 4-9/10"]);
     expect((await piece("bytes=10-"))[0]).toBe(416);
     expect((await ask("/demo.mp4", {}, "HEAD")).headers["accept-ranges"]).toBe("bytes");
+  });
+  it("sends the rest of a proof file to whoever has the beginning of the same one, and the whole of any other", async () => {
+    const piece = async (more: Record<string, string> = {}) => {
+      const { status, headers, body } = await ask("/circuits/ragequit/wasm", { ...own, "accept-encoding": "gzip", ...more });
+      return [status, headers["content-encoding"], headers["content-range"], headers["accept-ranges"], body.length];
+    };
+    const packed = await piece();
+    expect(packed).toEqual([200, "gzip", undefined, undefined, expect.any(Number)]);
+    expect(packed[4]).toBeLessThan(150_000);
+    expect(await piece({ "accept-encoding": "identity" })).toEqual([200, undefined, undefined, "bytes", 200_000]);
+    // Places are counted in the file as it is, never in the packed copy.
+    const rest = [206, undefined, "bytes 150000-199999/200000", "bytes", 50_000];
+    expect(await piece({ range: "bytes=150000-" })).toEqual(rest);
+    for (const tag of [`"${print.slice(0, 32)}"`, `W/"${print.slice(0, 32)}"`]) expect(await piece({ range: "bytes=150000-", "if-range": tag })).toEqual(rest);
+    expect((await ask("/circuits/ragequit/wasm", { ...own, range: "bytes=150000-" })).body).toEqual(wasm.subarray(150_000));
+    for (const tag of ['"old"', `"${print.slice(0, 32)}-gz"`]) expect(await piece({ range: "bytes=150000-", "if-range": tag })).toEqual(packed);
+    expect((await piece({ range: "bytes=200000-" }))[0]).toBe(416);
+    expect((await piece({ range: "bytes=150000-", "sec-fetch-site": "cross-site" }))[0]).toBe(403);
+  });
+  it("counts of a file that comes in pieces only the pieces", async () => {
+    const part = async (range?: string) => (await ask("/circuits/ragequit/zkey", { ...own, "cf-connecting-ip": "10.7.0.1", ...(range && { range }) })).status;
+    for (let i = 0; i < 40; i++) expect(await part("bytes=8000000-")).toBe(206);
+    expect([await part(), await part(), await part("bytes=8000000-")]).toEqual([200, 429, 206]);
+  });
+  it("brings a page its proof file over a line that breaks off all the time, and sends no byte twice", async () => {
+    const real = fetch;
+    const ranges: (string | undefined)[] = [];
+    vi.stubGlobal("fetch", async (path: string, o: RequestInit) => {
+      ranges.push((o.headers as Record<string, string> | undefined)?.range);
+      const { body, status, headers } = await real(`${url}${path}`, o);
+      let left = 60_000;
+      const line = new TransformStream<Uint8Array, Uint8Array>({
+        transform(b, c) {
+          c.enqueue(b.slice(0, left));
+          left = Math.max(0, left - b.length);
+        },
+        flush: (c) => void (left || c.error(new TypeError("network error"))),
+      });
+      return new Response(body!.pipeThrough(line), { status, headers });
+    });
+    const { circuitsAt } = await import("../src/core/circuits.ts");
+    const all = { wasmSha256: print, provingKeySha256: print, verificationKeySha256: print };
+    expect(Buffer.from(await circuitsAt("/circuits", { ragequit: all }).getWasm("ragequit")).equals(wasm)).toBe(true);
+    vi.unstubAllGlobals();
+    // Never much more than the line has brought at once: what it swallows counts for this visitor all the same.
+    expect(ranges).toEqual([undefined, "bytes=60000-179999", "bytes=120000-239999", "bytes=180000-299999"]);
   });
   it("hands out the scenes as they are, and lets the page play what it has fetched", async () => {
     for (const [name, type] of [["scene.mp4", "video/mp4"], ["scene.webm", "video/webm"], ["scene.webp", "image/webp"]] as const) {

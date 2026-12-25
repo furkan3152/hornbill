@@ -8,15 +8,12 @@ import type { Place } from "./Journey.tsx";
 import type { Exit } from "./Out.tsx";
 import { CENT, Choices, FeeTo, Links, Panel, Path, Pays, Sheet, TxLink, type Way, cents, outside, same } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
-import { type Act, awaited, read, sayNow, underWay } from "./now.ts";
+import { type Act, type Moment, awaited, before, read, sayNow, underWay } from "./now.ts";
 
 const ONE = 10n ** 18n;
 
-/** How many stand before you on the list of suspects. */
-const before = (place: number) => (place === 2 ? "1 other" : `${place - 1} others`);
-
 /** The refills: how many people one can hide behind, and the next step. */
-export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays, onSee, onOut, onAgain, onClose }: Place & { /** What has just gone back to the savings. */ returned: string | null; size: Refill; setSize: (r: Refill) => void; /** Days go by. */ onDays: () => void; onSee: () => void; onOut: (way?: Exit) => void; onAgain: (step: "small" | "fill") => void; onClose: () => void }) {
+export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, onDays, onSee, onOut, onAgain, onClose }: Place & { /** Everything has just been taken out of the pool. */ taken?: boolean; /** What has just gone back to the savings. */ returned: string | null; size: Refill; setSize: (r: Refill) => void; /** Days go by. */ onDays: () => void; onSee: () => void; onOut: (way?: Exit) => void; onAgain: (step: "small" | "fill") => void; onClose: () => void }) {
   /** What the page warns of before it pays. It keeps the place it has warned of. */
   const [asking, setAsking] = useState<{ why: "high" | "early" | "unread"; place: number } | null>(null);
   const [skipping, setSkipping] = useState(false);
@@ -25,15 +22,17 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
   /** Another amount is being chosen. */
   const [choosing, setChoosing] = useState(false);
   /** The refill that has just come in. */
-  const [came, setCame] = useState<{ usdt: number; home?: boolean } | null>(null);
+  const [came, setCame] = useState<Moment["came"]>(null);
   const open = underWay(v);
   /** This page only ever tries it again as it was. */
   const late = awaited(v);
   const size = late && !late.home ? (Number(BigInt(late.usdt) / ONE) as Refill) : chosen;
-  const moment = { size, now: Date.now() / 1000, play: !!play, came, skipping, paying };
+  const moment = { size, now: Date.now() / 1000, play: !!play, came, skipping, paying, taken };
   const { c, reach, high, early, spent, meanwhile, going, busy, draw, from, days, worth, payable } = read(v, moment);
   const say = sayNow(v, moment);
   const [tries, setTries] = useState(0);
+  /** The day that is in the file for the calendar. */
+  const [saved, setSaved] = useState(0);
   useEffect(() => {
     if (!draw) return;
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -56,6 +55,7 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
     if (it) setCame({ usdt: Number(usdt / ONE), home: h.a.home });
   }, [open, v.payments]);
   const refill = async (anyway?: boolean) => {
+    const easy = high ? c?.place : undefined;
     setAsking(null);
     setCame(null);
     setChoosing(false);
@@ -64,7 +64,7 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
     setPaying(true);
     const done = await keeper.refill(size, anyway, v.open);
     setPaying(false);
-    if (done) setCame({ usdt: size });
+    if (done) setCame({ usdt: size, easy });
     else if (keeper.view().trouble === UNREAD) setAsking({ why: "unread", place: 0 });
   };
   const warn = (why: "high" | "early") => setAsking({ why, place: c!.place });
@@ -90,7 +90,7 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
       return { text: `Take ${smaller} instead`, icon: "pocket", off: busy, go: () => setSize(smaller!) };
     },
     pass: () => ({ text: days === 1 ? "Skip a day" : early ? `Skip ${days} days` : "Skip a week", icon: "days", off: busy, go: () => void skip() }),
-    remind: () => ({ text: "Remind me", icon: "days", go: () => remind(v.small.at(-1)!.day!) }),
+    remind: () => ({ text: "Remind me", icon: "days", go: () => (remind(v.small.at(-1)!.day!), setSaved(v.small.at(-1)!.day!)) }),
     small: () => ({ text: "Take a new small wallet", icon: "pocket", off: busy, go: () => onAgain("small") }),
     fill: () => ({ text: v.loose!.usdt >= BigInt(LEAST_IN) * ONE ? "Put it in the pool" : v.loose!.usdt > CENT || reach >= REFILLS[0] ? "Pay in more" : "Pay in again", icon: "pocket", off: busy, go: () => onAgain("fill") }),
     again: () => ({ text: "Send it again", icon: "pocket", pays: true, off: busy, go: () => void keeper.start() }),
@@ -115,13 +115,14 @@ export function Home({ keeper, v, play, returned, size: chosen, setSize, onDays,
   return (
     <>
       <Panel title={say.title} onClose={onClose}>
-        {v.payments?.length === 0 && v.small.length === 1 && !came && <Path at={v.sent && !refills ? 2 : 3} />}
+        {v.payments?.length === 0 && v.small.length === 1 && !came && !taken && <Path at={v.sent && !refills ? 2 : 3} />}
         {refills && size <= reach && (c ? (
           <p className={`total ${high ? "" : "fine"}`} aria-live="polite"><strong className="figure">{before(c.place)}</strong>{" "}
             <span>{high ? `would be suspected before you today. You need at least ${FAR - 1}.` : "would be suspected before you. Enough at a glance, not for somebody who studies the pool."}</span></p>
         ) : !v.unread && <p className="busy" role="status">Counting whom you can hide behind</p>)}
         {idle && returned && <p className="notice" role="status">{returned}</p>}
         {idle && v.trouble ? <p className="error" role="alert"><span>{v.trouble}</span>{tx} <button className="link" onClick={() => void keeper.hush()}>Close</button></p> : say.text && <p role="status"><span>{say.text}</span>{tx}</p>}
+        {idle && say.next === "remind" && saved === v.small.at(-1)!.day && <p className="notice" role="status">Open the saved file {NAME.toLowerCase()}.ics to put it into your calendar.</p>}
         {idle && <FeeTo v={v} />}
         {idle && !came && say.asides.map((a) => {
           const way = a.act && ways[a.act]();

@@ -39,8 +39,19 @@ function needsProofs(e: unknown): boolean {
   return false;
 }
 
+/** What this app says when a proof file does not come. */
+const missing = new Set<string>();
+export const unloaded = (text: string): Error => (missing.add(text), new Error(text));
+/** The SDK hands on nothing but the words of such an error, behind some of its own. Only what this app has said itself is taken out again. */
+export function whyUnloaded(e: unknown): string | undefined {
+  const text = /^Failed to load artifacts for circuit "\w+": (.+)$/s.exec((e as Error | null)?.message ?? "")?.[1];
+  return text && missing.has(text) ? text : undefined;
+}
+
 /** What to tell the person. Only our own sentences pass as they are; a library's words say nothing useful to somebody with money at stake. */
 export function readable(e: unknown): string {
+  const why = whyUnloaded(e);
+  if (why) return readable(new Error(why));
   const x = (e ?? {}) as { code?: number; name?: string; message?: string };
   const text = x.message ?? "";
   if (isNoFee(e)) return new NoFee().message;

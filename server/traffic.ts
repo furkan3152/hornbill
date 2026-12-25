@@ -8,11 +8,13 @@ const MB = 1e6;
 const DAY = 24 * 3_600_000;
 /**
  * Every file counts here with its headers, and every answer under /api without them. The films
- * stop after the first third, and the last one is kept for what opens the page and gets money
- * out. The count starts anew with the server.
+ * stop after the first third, the pictures and the files for a refill after the second, and the
+ * page's code before the last ninth. That is kept for the way out of the pool, and nothing else
+ * takes from it. The count starts anew with the server.
  */
 const MONTH = { each: 1_000 * MB, all: 4_500 * MB };
 const month: Limits = { each: new Limiter(MONTH.each, 31 * DAY), all: new Limiter(MONTH.all, 31 * DAY) };
+const KEPT = 1 / 9;
 
 export interface Share {
   what: string;
@@ -63,15 +65,16 @@ export function usedUp(from: Share, who: string, n: number): { status: number; e
   if (today) return no(own(from.limits, who, n), "today", today, "tomorrow");
   // Whoever has the page already gets to their money with the answers alone, and those are short. So is the front page.
   if (from === answers || from === front) return null;
-  const kept = from === code || from === wayOut ? 0 : from === films ? 2 / 3 : 1 / 3;
+  const kept = from === wayOut ? 0 : from === code ? KEPT : from === films ? 2 / 3 : 1 / 3;
   const mine = !month.each.room(who, n + kept * MONTH.each);
   if (!mine && month.all.room("all", n + kept * MONTH.all)) return null;
   const { wait } = mine ? month.each : month.all;
   return no(mine, "this month", wait, inDays(wait));
 }
-/** Counts what is on its way, and says whether it still fits. Some answers go on after a visitor's part of the month is used up, but they take nothing more from the others. */
+/** Counts what is on its way, and says whether it still fits. Some answers go on after a visitor's part of the month is used up, but they take nothing more from the others, nor from the way out. */
 export function sent(from: Share | null, who: string, n: number): boolean {
-  if (month.each.take(who, n)) month.all.take("all", n);
+  const kept = from === wayOut ? 0 : KEPT;
+  if (month.each.room(who, n + kept * MONTH.each) && month.each.take(who, n) && month.all.room("all", n + kept * MONTH.all)) month.all.take("all", n);
   return !from || take(from.limits, who, n);
 }
 /** Counts the headers of an answer about a file, whatever it says. What to say instead when this visitor has had too many. */

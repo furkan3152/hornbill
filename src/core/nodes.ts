@@ -56,19 +56,31 @@ export interface Ways {
   inPublic(): void;
 }
 
-/** Milliseconds that a public node has for an answer. */
+/** Milliseconds that a public node has for an answer, and how often all of them are asked in turn before a question is given up. */
 const PATIENCE = 15_000;
+const ROUNDS = 4;
+/** An answer within this time comes over a quick line. */
+const QUICK = 5_000;
 export function ways(ours: string, nodes: readonly string[]): Ways {
   const homes = new Set<string>();
   const aways = new Set<string>();
   const server = http(ours, { timeout: 30_000 })({ chain: bsc });
-  const line = nodes.map((url) => http(url, { timeout: PATIENCE }));
-  const inLine = () => fallback([...line])({ chain: bsc });
+  const line = [...nodes];
+  /** On a slow line each node has the time of all its rounds in one piece. To ask again as impatiently would never bring an answer there. */
+  let slow = false;
+  const patience = () => (slow ? PATIENCE * ROUNDS : PATIENCE);
+  const inLine = () => fallback(line.map((url) => http(url, { timeout: patience() })), { retryCount: slow ? 0 : ROUNDS - 1 })({ chain: bsc });
   let anyone = inLine();
   /** One that has let somebody wait to the end is asked last from then on. Otherwise every question would wait for it. */
-  const waited = (asked: typeof anyone, since: number) => {
-    if (asked !== anyone || Date.now() - since < PATIENCE) return;
-    line.push(line.shift()!);
+  const waited = (asked: typeof anyone, since: number, answered: boolean) => {
+    const took = Date.now() - since;
+    if (asked !== anyone) return;
+    if (slow && answered && took < QUICK) slow = false;
+    else if (took < patience()) return;
+    else {
+      slow ||= !answered && took >= PATIENCE * ROUNDS;
+      line.push(line.shift()!);
+    }
     anyone = inLine();
   };
   let working = 0;
@@ -117,7 +129,9 @@ export function ways(ours: string, nodes: readonly string[]): Ways {
     const way = whom(method, params);
     if (method === "eth_sendRawTransaction") home(keccak256((params as [Hex])[0]));
     const since = Date.now();
-    const answer = await way.request({ method, params } as never).finally(() => way !== server && waited(way as typeof anyone, since));
+    const done = (answered: boolean) => way !== server && waited(way as typeof anyone, since, answered);
+    const answer = await way.request({ method, params } as never).catch((e: unknown) => (done(false), Promise.reject(e)));
+    done(true);
     if (method === "eth_getLogs") learn(answer);
     return answer;
   };

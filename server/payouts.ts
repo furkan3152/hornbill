@@ -78,7 +78,8 @@ export async function POST(req: Request): Promise<Response> {
   if (!Array.isArray(hashes) || hashes.length === 0 || hashes.length > MOST || !hashes.every((h) => typeof h === "string" && HASH.test(h))) return fail(400, "Send a list of transactions.");
   const who = req.headers.get("x-client-ip") || "unknown";
   if (!perVisitor.take(who)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(perVisitor.wait) });
-  const fresh = [...new Set(hashes as Hex[])].filter((h) => !known.has(h));
+  // The list begins with the oldest. The newest go first: after a start there is not enough for all at once, and whoever has just paid should not have to wait.
+  const fresh = [...new Set(hashes as Hex[])].filter((h) => !known.has(h)).reverse();
   const parts: Hex[][] = [];
   for (let i = 0; i < fresh.length; i += BATCH) {
     const part = fresh.slice(i, i + BATCH);

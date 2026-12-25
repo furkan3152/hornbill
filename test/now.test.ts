@@ -35,6 +35,7 @@ describe("what else happens never hides the refill of money that is ready", () =
     ["a deposit that seems lost", { sent: { hash: HASH, count: 1, commitment: HASH, at: T - 700 } }, "again"],
     ["shares that a way out has left behind", { loose: loose(0, 30) }, "back"],
     ["more money in the refill wallet", { loose: loose(20) }, "fill"],
+    ["what did not fit in", { loose: loose(10) }, "back"],
     ["more money than may go in", { pool: pool({ ready: MOST_IN }), loose: loose(100) }, "back"],
     ["more money, and what is inside is not sealed", { sealed: false, loose: loose(20) }, "back"],
   ])("%s", (_, p, act) => {
@@ -392,6 +393,12 @@ it("does not wait for a step that a wrong clock has put into the future", () => 
   expect(lying(T + 3 * DAY)).toEqual(lying(T - 3 * DAY));
 });
 
+it("does not say that 0xbow is late while nobody can tell whether it has answered", () => {
+  const late = { ...pool({ ready: 0 }), waiting: [{ ...note(50), time: T - 8 * DAY, since: T - 8 * DAY }] };
+  expect(say({ pool: late }).text).toContain("that has passed");
+  expect(say({ pool: late, doubt: true })).toMatchObject({ title: "0xbow checks your money", text: "Often under an hour, at most 7 days. You can close this page meanwhile." });
+});
+
 it("says that 0xbow takes longer than it promises, and what can be done", () => {
   const since = (days: number) => say({ pool: { ...pool({}), waiting: [{ ...note(50), time: T - days * DAY, since: T - days * DAY }] } });
   expect(since(6)).toMatchObject({ title: "0xbow checks your money", text: "Often under an hour, at most 7 days. You can close this page meanwhile." });
@@ -422,4 +429,34 @@ it("names the BNB that is left when nothing else is", () => {
   expect(say(none)).toMatchObject({ title: "Your refill wallet is empty", text: "Nothing of yours is in the pool now. 0.00100 BNB for fees are still here.", also: ["back", "see", "out"] });
   // The last fee leaves so little behind that sending it would cost as much.
   expect(say({ ...none, loose: { usdt: 0n, bnb: e(0.000009), shares: 0n } })).toMatchObject({ text: "Nothing of yours is in the pool now.", also: ["see", "out"] });
+});
+
+it("says of a payment that BNB Chain has turned down that it failed, also when the next one goes to another wallet", () => {
+  const open = { ...attempt, to: OLD, failed: true };
+  const line = (o: object) => say({ open: o as never, small: [{ at: OLD, since: T - 40 * DAY, day: T - DAY }, { at: SMALL, since: T - 30 * DAY, day: T - DAY }] }).asides[0]!.text;
+  expect(line(open)).toMatch(/^Your last payment failed\. The next one takes its place/);
+  expect(line({ ...open, failed: undefined })).toMatch(/^Your last payment has not shown up\. The next one takes its place/);
+});
+
+describe("money that has just been taken out in public", () => {
+  const none = pool({});
+  const out = (p: Partial<View> = {}, m: Partial<Moment> = {}) => say({ pool: none, payments: [paidOut(SMALL)], loose: loose(479.95), ...p }, { taken: true, ...m });
+  it("goes home next, and can still go in again", () => {
+    expect(out()).toMatchObject({ title: "Out of the pool", text: "479.95 USDT lie in your refill wallet. One step is left: send them home.", next: "back" });
+    expect(out().also).toContain("fill");
+    expect(out({ loose: loose(8) })).toMatchObject({ title: "Out of the pool", next: "back" });
+    expect(out({ loose: loose(8) }).also).not.toContain("fill");
+  });
+  it("is what it was once the page no longer knows, or has it that 0xbow refused it", () => {
+    expect(out({}, { taken: false })).toMatchObject({ title: "Not in the pool yet", next: "fill" });
+    expect(out({ pool: { ...none, denied: [e(480)] } as never })).toMatchObject({ title: "0xbow may refuse this money", next: "back" });
+  });
+  it("is no longer the matter when something is still in the pool", () => expect(out({ pool: pool({ ready: 300 }) }).title).toBe("Good to go"));
+});
+
+it("does not call a refill hidden that was made against the warning", () => {
+  const came = (easy?: number) => say({ payments: [paidOut(SMALL, 0)] }, { came: { usdt: 20, easy } }).text!;
+  expect(came()).toContain("Whoever looks one step back now finds the pool, not your savings.");
+  expect(came(1)).toContain("Whoever looks one step back finds the pool. But whoever looks closely gets to you at once: nobody else would be suspected before you.");
+  expect(came(3)).toContain("gets to you soon: only 2 others would be suspected before you.");
 });

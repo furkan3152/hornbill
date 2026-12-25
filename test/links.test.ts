@@ -2,10 +2,11 @@
 import { type Hex, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { USDC, USDT } from "../src/core/config.ts";
+import { readPocket } from "../src/core/pocket.ts";
 
 const OF = "0x00000000000000000000000000000000000b0b02";
 const wallet = (n: number) => toHex(n, { size: 20 });
-const row = (from: string, coin = USDT, value = 5n * 10n ** 18n) => ({ from, to: OF, category: "erc20", hash: `0x${"ab".repeat(32)}`, metadata: { blockTimestamp: "2026-12-20T10:00:00.000Z" }, rawContract: { value: toHex(value), address: coin } });
+const row = (from: string, coin: string = USDT, value = 5n * 10n ** 18n) => ({ from, to: OF, category: "erc20", hash: `0x${"ab".repeat(32)}`, metadata: { blockTimestamp: "2026-12-20T10:00:00.000Z" }, rawContract: { value: toHex(value), address: coin } });
 /** What the node knows about payments to this wallet. */
 let incoming: object[];
 let signals: AbortSignal[];
@@ -99,6 +100,34 @@ it("says nothing about a wallet when its node is on another chain or refuses the
     expect(await said()).toEqual(wrong);
   }
   expect(none).not.toHaveBeenCalled();
+});
+
+describe("a tie to another wallet", () => {
+  const MINE = wallet(0xa1);
+  /** A coin that a stranger has made. It can say of any two wallets that one paid the other. */
+  const FAKE = wallet(0xdead);
+  const link = async () => {
+    const run = await load();
+    const chain = { getBalance: async () => 10n ** 15n, getCode: async () => undefined } as never;
+    return (await readPocket(chain, OF, [MINE], async (of) => (await ask(run, { of })).json())).link;
+  };
+  it("is no payment in a coin that anybody can make: such a coin stops nobody's refill, whichever way it says the money went, but the wallet has had payments", async () => {
+    const real = row(wallet(1));
+    for (const forged of [row(MINE, FAKE, 1n), row(MINE, FAKE), { ...row(OF, FAKE), to: MINE }, { ...row(MINE, FAKE), from: null }]) {
+      incoming = [real, forged];
+      expect([await link(), JSON.stringify(forged)]).toEqual(["apart", JSON.stringify(forged)]);
+      expect(await (await ask(await load(), { of: OF })).json()).toMatchObject({ with: [wallet(1), FAKE], complete: true });
+      incoming = [forged];
+      expect(await link()).toBe("apart");
+    }
+  });
+  it("is every payment in USDT, USDC or BNB, however small and whichever way, and one whose coin cannot be read", async () => {
+    const bnb = (category: string) => ({ ...row(MINE), category, rawContract: { value: "0x1", address: null } });
+    for (const real of [row(MINE, USDT, 1n), row(MINE, USDC.toLowerCase(), 1n), { ...row(OF, USDT.toLowerCase(), 1n), to: MINE }, bnb("external"), bnb("internal"), { ...row(MINE), rawContract: null }]) {
+      incoming = [row(wallet(1), FAKE), real];
+      expect([await link(), JSON.stringify(real)]).toEqual(["linked", JSON.stringify(real)]);
+    }
+  });
 });
 
 it("calls no history whole in which an address cannot be read: the one that is missing may be the savings wallet", async () => {

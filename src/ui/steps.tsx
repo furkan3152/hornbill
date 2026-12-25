@@ -8,21 +8,25 @@ import type { Pocket } from "../core/pocket.ts";
 import type { Question } from "../core/words.ts";
 import { NAME } from "../name.ts";
 import type { Place } from "./Journey.tsx";
-import { CENT, Copy, FeeTo, Panel, Path, Pays, SAYS, Whole, amount, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
+import { CENT, Copy, DUST, FeeTo, Panel, Path, Pays, SAYS, Whole, amount, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
 
 /** Two words that have changed places can open another wallet, one time in eighteen without any other sign. */
 const Empty = () => <p className="notice">Nothing here or in the pool. Expected money? Compare your 12 words with your paper.</p>;
-/** For whoever has typed the words of an empty wallet while the page is closed: they may only get money out, not in. */
-export const Closed = ({ onWords, onClose }: { onWords: () => void; onClose: () => void }) => (
-  <Panel title="Your refill wallet" step="closed" onClose={onClose}>
-    <Empty />
-    <p>{NAME} is still being tested. It takes no new money yet.</p>
-    <div className="row"><button className="plain" onClick={onWords}>My 12 words</button><button className="go" onClick={onClose}>Close</button></div>
-  </Panel>
-);
+/** For whoever has nothing in the pool while the page is closed: they may only get money out, not in. The words may even be those of their savings. */
+export function Closed({ v, returned, taken, onOut, onWords, onClose }: { v: View; /** What has just come home. */ returned?: string | null; /** What lies here has just come out of the pool. */ taken?: boolean; onOut: () => void; onWords: () => void; onClose: () => void }) {
+  const lies = [outside(v) >= CENT && `${cents(outside(v))} USDT`, v.loose!.bnb > DUST && `${amount(v.loose!.bnb, 5)} BNB`].filter(Boolean).join(" and ");
+  return (
+    <Panel title="Your refill wallet" step="closed" onClose={onClose}>
+      {returned ? <p className="notice" role="status">{returned}</p> : lies ? <p className="notice">{lies} lie in this wallet, and nothing of it is in the pool. {taken ? "One step is left: send it home." : `If ${NAME} did not make these words, forget them here.`}</p> : <Empty />}
+      <p>{NAME} is still being tested. It takes no new money yet.</p>
+      <div className="row"><button className="plain" onClick={onWords}>My 12 words</button>{lies ? <button className="go" onClick={onOut}>Send it back</button> : <button className="go" onClick={onClose}>Close</button>}</div>
+    </Panel>
+  );
+}
 /** In the pool and in the refill wallet itself. */
 const usdtIn = (v: View) => (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 10n ** 18n)) / 10n ** 18n + outside(v);
-export const isEmpty = (v: View) => v.payments?.length === 0 && !!v.pool && !inside(v).length && !v.sent && !v.step && !!v.loose && v.loose.usdt + v.loose.bnb + v.loose.shares === 0n;
+/** The last fee leaves a little BNB behind that is worth less than sending it. */
+export const isEmpty = (v: View) => v.payments?.length === 0 && !!v.pool && !inside(v).length && !v.sent && !v.step && !!v.loose && outside(v) < CENT && v.loose.bnb <= DUST;
 
 const Trouble = ({ v }: Pick<Place, "v">) => v.trouble && <p className="error" role="alert">{v.trouble}</p>;
 
@@ -40,13 +44,13 @@ export function Words({ keeper, v, play, fresh: words, old, gone, onTyped, onClo
   const q = asked[0];
   if (mode === "old")
     return (
-      <Panel title="Open it with your 12 words" step={mode} onClose={onClose}>
+      <Panel title="Open your refill wallet" step={mode} onClose={onClose}>
         {lost && <p>{v.damaged ? "What this browser kept of your refill wallet can no longer be read." : "This browser no longer keeps your refill wallet."} Your money is safe, and the 12 words bring it back.</p>}
         <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void keep(typed); }}>
-          <label>The 12 words of your refill wallet, in their order
+          <label>The 12 words that {NAME} made, in their order
             <textarea rows={3} value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoComplete="off" autoCapitalize="none" />
           </label>
-          <p className="hint">Only the words that {NAME} made. Never type those of another wallet here, or on any page.</p>
+          <p className="hint">Never type the words of your wallet app or of any other wallet, here or on any page.</p>
           <Trouble v={v} />
           <div className="row">
             {!lost && <button type="button" className="plain" onClick={() => { void keeper.hush(); old ? onClose() : setMode("new"); }}>Back</button>}
@@ -141,7 +145,7 @@ export function Small({ keeper, v, play, typed, onTied, onDone, onOut, onWords, 
           {found?.link === "apart" && (
             <label>It has had payments before. Was one with your savings wallet? Paste its address too
               <input value={big} onChange={(e) => setBig(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
-              <small>It stays on your device. If you have none, take a new small wallet.</small>
+              <small>It stays on your device. Payments in USDT, USDC and BNB are compared. If you have none, take a new small wallet.</small>
             </label>
           )}
           {found?.link === "unknown" && <p className="error" role="alert">Its history could not be read in full, so {NAME} cannot tell whether it is tied to your other wallets. Try again in a minute.</p>}
@@ -173,8 +177,8 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
   const most = BigInt(MOST_IN) * 10n ** 18n - (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / 10n ** 18n;
   const enough = usdt >= BigInt(LEAST_IN) * 10n ** 18n;
   /** Play money comes all at once. */
-  const some = play ? enough : usdt > 0n || bnb > 0n;
-  const here = enough && bnb > 0n;
+  const some = play ? enough : usdt > 0n || bnb > DUST;
+  const here = enough && bnb > DUST;
   /** Some of the BNB has paid fees, so this money has been in the pool. In the practice run that is the only way it comes back here. */
   const been = bnb < 10n ** 15n;
   /** Sending more to what is here already. */
@@ -207,7 +211,7 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
           )}
           <ul className="arrive" aria-live="polite">
             <li className={enough ? "yes" : ""}><b>{play && !enough ? "500 USDT" : `${LEAST_IN} to ${held ? most / 10n ** 18n : MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
-            <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
+            <li className={bnb > DUST ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > DUST ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
           {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match, best if it is not round. The rest stays yours.</p> : !more && (!held || here) && <p className="hint">{!held && `For refills of 20 send 400 to 1,000, like ${odd}: a round sum stands out. The rest stays yours. ${some || isTest() ? "" : "But put in only what you can afford to lose. "}`}{here && <button type="button" className="link" onClick={() => setMore(true)}>Send more</button>}</p>}
           {first && <p className="notice">Take your refill first: when new money goes in, the next one has to wait some days again.</p>}

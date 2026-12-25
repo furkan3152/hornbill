@@ -12,7 +12,7 @@ import { type Payee, payee, payees, transfers } from "./payout.ts";
 import { insides } from "./pool.ts";
 import type { PublicSpend } from "./record.ts";
 import { NAME } from "../name.ts";
-import { tooOften } from "../readable.ts";
+import { tooOften, whyUnloaded } from "../readable.ts";
 
 export type PoolReader = Pick<PublicClient, "readContract" | "getBlock" | "getTransactionReceipt">;
 type Terms = Parameters<NonNullable<ReturnType<EvmPoolSession["yieldFor"]>>["withdraw"]["prepareYieldWithdrawRelay"]>[0]["signedFeeCommitment"];
@@ -279,6 +279,8 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
       const late = e instanceof FeeCommitmentExpired;
       if (!handed || late) {
         await note(repeats ?? null);
+        const why = whyUnloaded(e)?.replace(" Nothing was sent.", "");
+        if (why) throw new Error(`${why} Nothing was sent. ${STAYS}`, { cause: e });
         if (!late) throw e instanceof Error && e.constructor === Error ? e : new Error(`The proof could not be made, so nothing was sent. ${STAYS}`, { cause: e });
         if (round < ROUNDS) continue;
         throw new Error(expires - started >= PROOF_MS ? `The proof took longer than the relayer waits, so nothing was sent. ${STAYS} Your connection or your device may be too slow for it. Try again, or use a faster one.` : `The relayer's offer ran out before the proof was ready, so nothing was sent. ${STAYS} Your connection may be too slow, or your device's clock may be wrong. Check both, then try again.`, { cause: e });

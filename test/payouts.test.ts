@@ -117,6 +117,19 @@ describe("many visitors", () => {
     expect(looked()).toBeGreaterThan(1900);
     expect(looked()).toBeLessThanOrEqual(2000);
   });
+  it("looks up the newest first when there are too many for one minute, so whoever has paid lately can go on at once", async () => {
+    // The pool's list begins with the oldest.
+    const all = Array.from({ length: 1200 }, (_, n) => id(n + 1));
+    for (const h of all) chain.set(h, receipt([spent(), moved(AAVE, SMALL, e(20))]));
+    const known = async () => ((await (await ask(all, "7.7.7.7")).json()) as { got: (object | null)[] }).got.flatMap((x, i) => (x ? [i] : []));
+    const first = await known();
+    expect([first.length, first[0], first.at(-1)]).toEqual([500, 700, 1199]);
+    vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ["Date"] });
+    const second = await known();
+    vi.useRealTimers();
+    // What it knows already costs nothing, so the next minute goes on where the first ended.
+    expect([second.length, second[0]]).toEqual([1000, 200]);
+  });
   it("asks a node that costs nothing when the budget for the other is used up, or when that one says so itself", async () => {
     // None that the browser asks about the refill wallet.
     const [free, spare] = ["https://bsc-mainnet.public.blastapi.io", "https://bsc-dataseed1.ninicoin.io"];
@@ -159,7 +172,7 @@ describe("many visitors", () => {
     // It knew one of the two.
     [asked, node] = [[], (body) => (asked.length === 1 ? Response.json([{ id: 0, result: { transactionHash: id(50), ...chain.get(id(50)) } }, { id: 1, error: no }]) : good(body))];
     for (const n of [50, 51]) chain.set(id(n), receipt([spent(), moved(AAVE, SMALL, e(n))]));
-    expect(await (await ask([id(50), id(51)], "7.7.7.7")).json()).toEqual({ got: [[SMALL, String(e(50))], [SMALL, String(e(51))]] });
+    expect(await (await ask([id(51), id(50)], "7.7.7.7")).json()).toEqual({ got: [[SMALL, String(e(51))], [SMALL, String(e(50))]] });
     expect(asked.map((a) => a.body.map((c: { params: unknown[] }) => c.params[0]))).toEqual([[id(50), id(51)], [id(51)]]);
   });
   it("gives a free node that never answers eight seconds, and the last one all the time that is left", async () => {
@@ -204,9 +217,9 @@ describe("the browser's question", () => {
   });
   it("names a list that is longer than our server takes in pieces, all of it and in its order", async () => {
     const { POST } = await import("../server/payouts.ts");
-    // The first of the first piece, and the first of the last.
-    chain.set(id(4500), receipt([spent(), moved(AAVE, OTHER, e(5))]));
-    chain.set(id(500), receipt([spent(), moved(AAVE, SMALL, e(20))]));
+    // The newest of the oldest piece, and the newest of all.
+    chain.set(id(4001), receipt([spent(), moved(AAVE, OTHER, e(5))]));
+    chain.set(id(1), receipt([spent(), moved(AAVE, SMALL, e(20))]));
     const node = globalThis.fetch;
     const pieces: Hex[][] = [];
     vi.stubGlobal("fetch", async (url: string, i: RequestInit) => {
@@ -217,14 +230,24 @@ describe("the browser's question", () => {
     });
     const all = Array.from({ length: 4500 }, (_, n) => id(4500 - n));
     const got = await payees(all);
-    expect(got.flatMap((who, i) => (who ? [[i, who]] : []))).toEqual([[0, { to: OTHER, usdt: e(5) }], [4000, { to: SMALL, usdt: e(20) }]]);
+    expect(got.flatMap((who, i) => (who ? [[i, who]] : []))).toEqual([[499, { to: OTHER, usdt: e(5) }], [4499, { to: SMALL, usdt: e(20) }]]);
     expect(got).toHaveLength(4500);
-    expect(pieces.flat()).toEqual(all);
+    // The piece with the newest goes first: our server has only so many looked up in a minute.
+    expect([...pieces].reverse().flat()).toEqual(all);
     expect(await payees(all.slice(-2000))).toHaveLength(2000);
     expect(pieces.map((p) => p.length)).toEqual([2000, 2000, 500, 2000]);
     // One piece that nobody answers leaves the whole list unread.
     vi.stubGlobal("fetch", async (_: string, i: RequestInit) => (JSON.parse(String(i.body)).hashes.length < 2000 ? new Response("{}", { status: 502 }) : Response.json({ got: Array(2000).fill(null) })));
     await expect(payees(all)).rejects.toThrow("The list of payments could not be read.");
+  });
+  it("knows the newest payments at the first look, however long the pool's list is", async () => {
+    const { POST } = await import("../server/payouts.ts");
+    const node = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, i: RequestInit) => (url === "/api/payouts" ? POST(new Request("http://x/", { method: "POST", headers: { "x-client-ip": "1.2.3.4" }, body: i.body as string })) : node(url, i)));
+    const all = Array.from({ length: 5000 }, (_, n) => id(n + 1));
+    for (const h of all) chain.set(h, receipt([spent(), moved(AAVE, SMALL, e(20))]));
+    const got = await payees(all);
+    expect([got.length, got.findIndex((x) => x), got.at(-1)]).toEqual([5000, 4500, { to: SMALL, usdt: e(20) }]);
   });
   it("asks nobody when there is nothing to ask", async () => {
     expect(await payees([])).toEqual([]);

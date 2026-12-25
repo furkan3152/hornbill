@@ -1,5 +1,5 @@
 /** A payment out of the pool: what is refused before any money moves, and what is made of an answer that never came. No network. */
-import { PAYOUT_ROUTING_ABI, type RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
+import { CircuitArtifactLoadFailed, PAYOUT_ROUTING_ABI, type RelayerInfo } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, HttpRequestError, encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, parseEther, toHex, zeroAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { poolAbi } from "../src/core/abi.ts";
@@ -8,6 +8,7 @@ import type { Payee } from "../src/core/payout.ts";
 import { insides } from "../src/core/pool.ts";
 import type { PublicSpend } from "../src/core/record.ts";
 import { type Attempt, type PoolReader, assertReceiver, bearsOut, checkPayout, payOut, payments, pickNote, settleAttempt } from "../src/core/spend.ts";
+import { unloaded } from "../src/readable.ts";
 
 const SMALL = getAddress("0x00000000000000000000000000000000000b0b02");
 const THIEF = getAddress("0x00000000000000000000000000000000000badbd");
@@ -112,6 +113,21 @@ const settled = async <T>(p: Promise<T>) => {
 const pay = (session: never, client = chain(), more: object = {}) => settled(payOut({ session, client, relayer, to: SMALL, usdt: e(20), gas: false, save, ...more }));
 
 describe("a payment", () => {
+  it("whose proof could not be made says why when a proof file did not come, and that the money is where it was", async () => {
+    /** The SDK hands on nothing but the words. */
+    const says = async ({ message }: Error) => {
+      const prove = () => {
+        throw new CircuitArtifactLoadFailed(`Failed to load artifacts for circuit "transact_1x1": ${message}`);
+      };
+      return (await pay(account({ prove }).session).catch((e) => e)).message;
+    };
+    const STAYS = "Nothing was sent. Your money is still in the pool.";
+    expect(await says(unloaded("A proof file did not load. Try again."))).toBe(`A proof file did not load. Try again. ${STAYS}`);
+    expect(await says(unloaded("A proof file is a wrong one. Nothing was sent."))).toBe(`A proof file is a wrong one. ${STAYS}`);
+    // Not one of ours.
+    expect(await says(new Error("The tree is not ready."))).toBe("The proof could not be made, so nothing was sent. Your money is still in the pool.");
+    expect(handed()).toEqual([]);
+  });
   it("is done when its note is spent and the USDT arrived", async () => {
     const { session, spies } = account({ spend: (n) => (n.status = "SPENT") });
     const stages: string[] = [];

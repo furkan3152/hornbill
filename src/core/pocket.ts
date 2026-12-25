@@ -31,8 +31,12 @@ class Never extends Error {}
 
 /** An address as somebody pasted it. One with capital letters carries a check sum, so a typo shows. */
 export function readAddress(typed: string): Address {
-  const text = typed.trim();
+  // Apps put signs around it that nobody sees, and links name a chain in front of it or behind it. One that names none means whichever is in use.
+  const [, name = "ethereum", hex = "", number = "56"] = /^(?:([a-z0-9-]+(?::\d+)?):(?:pay-)?)?0x([0-9a-f]{40})(?:@(\w+))?$/i.exec(typed.replace(/[\p{Cf}\s]/gu, "")) ?? [];
+  // Without any small letter there is no check sum in it.
+  const text = `0x${hex === hex.toUpperCase() ? hex.toLowerCase() : hex}`;
   if (!isAddress(text)) throw new Error("This is not an address. Copy it again from your wallet app.");
+  if (!/^(ethereum|bnb|bsc|eip155:56)$/i.test(name) || !/^(56|0x38)$/i.test(number)) throw new Error("This address is for another network. Copy the one for BNB Chain from your wallet app.");
   return getAddress(text);
 }
 

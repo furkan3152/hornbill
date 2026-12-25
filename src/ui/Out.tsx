@@ -9,7 +9,7 @@ const NONE = { ready: [], waiting: [], refused: [] };
 export type Exit = "private" | "public" | "back" | "words";
 
 /** Every way for the money to come back. */
-export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place & { /** Where it opens. */ first?: Exit; /** What went back, in a sentence. */ onBack: (said: string) => void; onClose: () => void; onForgot: () => void }) {
+export function Out({ keeper, v, play, first, onBack, onTaken, onClose, onForgot }: Place & { /** Where it opens. */ first?: Exit; /** What went back, in a sentence. */ onBack: (said: string) => void; /** Everything is out of the pool. */ onTaken: () => void; onClose: () => void; onForgot: () => void }) {
   const { ready, waiting, refused } = v.pool ?? NONE;
   /** Nobody could say what is in the pool. The way out in public finds it all the same. */
   const unread = !v.pool || (v.unread && inside(v).length === 0);
@@ -78,7 +78,7 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
     private: most < 1 && !busy ? <p>{unread ? "What you have in the pool could not be read, so it cannot pay anything right now." : waiting.some((n) => !n.asks) ? "0xbow is still checking your money. After that it can come out in private." : waiting.length ? "0xbow wants to know more about your money. Until it has approved it, it can come out only in public." : refused.length ? "0xbow refused your money, so it can come out only in public." : "There is not enough in the pool for a payment in private."}</p> : (
       <form className="stack" onSubmit={go(() => keeper.home(play ? PLAY.home : to, n, sure, v.open), onClose)}>
         <p>The pool pays it out like a refill, so the chain does not say whose money it was. A new address is best: if your savings get back 70 of their 100 USDT, everyone can guess what became of the other 30.</p>
-        {open && !busy && <p className="notice">Your last payment has not shown up. This one takes its place, so only one of the two goes through.</p>}
+        {open && !busy && <p className="notice">Your last payment {open.failed ? "failed" : "has not shown up"}. This one takes its place, so only one of the two goes through.</p>}
         {address("To which address")}
         <label>How much, in whole USDT
           <input value={sum} inputMode="numeric" onChange={(e) => setSum(e.target.value)} disabled={busy} />
@@ -89,7 +89,7 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
       </form>
     ),
     public: none && !busy ? <p>Nothing of yours is in the pool.</p> : (
-      <form className="stack" onSubmit={go(() => keeper.exit(refusedOnly ? "refused" : "all"), () => setWay("back"))}>
+      <form className="stack" onSubmit={go(() => keeper.exit(refusedOnly ? "refused" : "all"), () => (onTaken(), setWay("back")))}>
         {both && <Choices legend="What to take out" name="what" options={[{ value: 0, label: "The refused deposit" }, { value: 1, label: "Everything" }]} value={all ? 1 : 0} onChange={(x) => setAll(!!x)} disabled={busy} />}
         <p>{brings}</p>
         <p className="notice"><b>What it shows:</b> {shows}</p>
@@ -98,7 +98,7 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
         <div className="row"><button className="go" disabled={busy || read !== brings + shows}>Take it out in public</button></div>
       </form>
     ),
-    back: lies < CENT && (loose.bnb <= DUST || !none) && !busy ? <p>Nothing lies in the refill wallet itself{loose.bnb > DUST ? ` but ${amount(loose.bnb, 5)} BNB for its fees. Those go back last, when the pool is empty` : ""}.</p> : (
+    back: lies < CENT && (loose.bnb <= DUST || !none) && !busy ? <p>{pooled > CENT && <><b>Your {cents(pooled)} USDT are in the pool.</b> Take them out in private, or in public, first. </>}Nothing lies in the refill wallet itself{loose.bnb > DUST ? ` but ${amount(loose.bnb, 5)} BNB for its fees. Those go back last` : ""}.</p> : (
       <form className="stack" onSubmit={go(() => keeper.back(play ? PLAY.big : to, sure), () => (onBack([lies >= CENT ? `${cents(lies)} USDT are back in your savings.` : "", !none ? "" : keeper.view().loose!.bnb > DUST ? "The BNB is still in the refill wallet: nobody could say for sure that the pool is empty. Send it back later." : lies < CENT ? "The rest is back in your savings." : ""].filter(Boolean).join(" ")), onClose()))}>
         <p>In the refill wallet itself, outside the pool, lie {cents(lies)} USDT and {amount(loose.bnb, 5)} BNB. {none ? "" : "The BNB stays as long as the pool may hold money of yours. "}Everyone sees where they go, so never send them to a small wallet.</p>
         {address("To your savings wallet")}

@@ -20,7 +20,7 @@ const tell = (tale: Tale, people: number | null): Told =>
     ? { figure: "4 in 10", rest: <>wallets we checked had been filled from another personal one, about 1 in 50 from what looks like savings. Anybody can see that. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></> }
     : tale === "covered"
       ? people === null ? { rest: `Many ${CROWD}` } : { figure: String(people), rest: CROWD }
-      : { figure: "52 of 52", rest: `USDT accounts in the pool showed half of the key to their notes (24 December 2026). A quantum computer may find the rest one day. ${NAME} never shows yours, but so far that hides hardly anyone.` };
+      : { figure: "52 of 52", rest: `USDT accounts in the pool showed half of the key to their notes (24 December 2026). A quantum computer may find the rest one day. ${NAME} keeps yours off the chain. That part is our own idea, and still young.` };
 
 /** way: the next step, the one button. more: what somebody may want to know first. doing: what runs since it was pressed. wrong: how that ended. */
 export function Front({ tale, onTale, onTouch, people, note, way, more, doing, wrong }: { tale: Tale; onTale: (t: Tale) => void; /** Somebody is here. */ onTouch: () => void; people: number | null; note?: string; way: Way; more: Way[]; doing: string | null; wrong: ReactNode }) {

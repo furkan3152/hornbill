@@ -255,8 +255,8 @@ export interface Index {
   latest(): Look;
   /** Why the last try got no new one. The SDK then goes on with what it has, and tells nobody. */
   missed(): unknown;
-  /** What to say when its list of approved deposits is not the one in the contract. The SDK then believes neither, and tells nobody. */
-  differs(): Promise<Error | null>;
+  /** What to say when its list of approved deposits is not the one in the contract. The SDK then believes neither, and tells nobody. Undefined: nobody could say. */
+  differs(): Promise<Error | null | undefined>;
 }
 /** As patient as the SDK's own client: three more tries when the line breaks. */
 async function askAgain(url: string): Promise<unknown> {
@@ -315,9 +315,9 @@ export function indexOf(services: Services, rpc: Pick<ViemRPCInteractor, "getLog
     return read(...range);
   };
   const differs = async () => {
-    if (!approved) return null;
+    if (!approved) return undefined;
     const newest = await rpc.readContract({ address: POOL.aspRegistry, abi: approvedAbi, functionName: "latestASPRoot" } as never).catch(() => null);
-    if (newest === null) return null;
+    if (newest === null) return undefined;
     // Hashing takes a slow phone about a second, so each list is hashed only once.
     const list = approved.join();
     if (hashed?.list !== list) hashed = { list, root: await rootOf(approved.map((n) => numberToHex(BigInt(n)))) };
@@ -417,8 +417,8 @@ export interface Pool extends Omit<Keys, "secret"> {
   screening(): Screening | null;
   /** Why `latest` is older than the last look at the notes. Null when it is not. */
   missed(): unknown;
-  /** What to say when 0xbow's list of approved deposits is not the one in the contract. Asked only while money seems to wait for its approval, and when no proof could be made. */
-  differs(): Promise<Error | null>;
+  /** What to say when 0xbow's list of approved deposits is not the one in the contract. Asked only while money seems to wait for its approval, and when no proof could be made. Undefined: nobody could say. */
+  differs(): Promise<Error | null | undefined>;
 }
 
 /**
@@ -538,5 +538,5 @@ export async function openPool({ account, client, ways, send, circuits, services
   corrected(session, { unread, takenOut: () => latest()?.ragequits ?? [], nullifierOf });
   await answered(session.discoverNotes({ fromBlock: numberToHex(searchFrom(on, (await hashesOf(address, keys)).leaf, look)) }));
   const home = async () => (await askRelayer(services.home)) && at(services.home);
-  return { session, relayer: details && at(services.relayer), home: exitOnly ? null : home, address, keys, second, sealed, chain: client, send, keystore, latest, screening: () => index?.latest().screening ?? null, missed: () => index?.missed() ?? null, differs: async () => (await index?.differs()) ?? null };
+  return { session, relayer: details && at(services.relayer), home: exitOnly ? null : home, address, keys, second, sealed, chain: client, send, keystore, latest, screening: () => index?.latest().screening ?? null, missed: () => index?.missed() ?? null, differs: async () => index?.differs() };
 }

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address } from "viem";
 import { USDT } from "../src/core/config.ts";
-import { type Partners, readPocket } from "../src/core/pocket.ts";
+import { type Partners, readAddress, readPocket } from "../src/core/pocket.ts";
+import { readable } from "../src/readable.ts";
 
 const MAIN: Address = "0x00000000000000000000000000000000000A11cE";
 const SECOND: Address = "0x0000000000000000000000000000000000000A02";
@@ -9,6 +10,51 @@ const POCKET: Address = "0x00000000000000000000000000000000000B0B02";
 const SHOP: Address = "0x0000000000000000000000000000000000005B0b";
 const client = (bnb: bigint, code?: string) => ({ getBalance: async () => bnb, getCode: async () => code }) as never;
 const says = (p: Partners) => async () => p;
+
+describe("an address as wallets hand it out", () => {
+  const MINE: Address = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359";
+  const [low, HIGH] = [MINE.slice(2).toLowerCase(), MINE.slice(2).toUpperCase()];
+  it.each([
+    ["as it is", MINE],
+    ["in small letters", `0x${low}`],
+    ["in capital letters", `0x${HIGH}`],
+    ["all in capital letters, as in some camera codes", `ETHEREUM:0X${HIGH}`],
+    ["with spaces and a line break around it", ` \u00a0${MINE}\n`],
+    ["with a line break in it, which the field turns into a space", `${MINE.slice(0, 20)} ${MINE.slice(20)}`],
+    ["with signs around it that nobody sees", `\ufeff\u2068\u200e${MINE}\u200b\u2069`],
+    ["in a camera code", `ethereum:${MINE}`],
+    ["in a camera code that asks for a payment", `ethereum:pay-${MINE}`],
+    ["in a camera code that names BNB Chain", `ethereum:${MINE}@56`],
+    ["in a camera code that names BNB Chain as MetaMask does", `ethereum:${MINE}@0x38`],
+    ["behind the short name of BNB Chain, as Safe does it", `bnb:${MINE}`],
+    ["behind the other short name of BNB Chain", `bsc:${MINE}`],
+    ["behind the number of BNB Chain", `eip155:56:${MINE}`],
+  ])("is read %s", (_, text) => expect(readAddress(text)).toBe(MINE));
+
+  const NONE = "This is not an address. Copy it again from your wallet app.";
+  const ELSEWHERE = "This address is for another network. Copy the one for BNB Chain from your wallet app.";
+  it.each([
+    ["with a letter in the wrong case", MINE.replace("fB", "FB"), NONE],
+    ["with such a letter in a link", `ethereum:${MINE.replace("fB", "FB")}@56`, NONE],
+    ["with a digit too few", MINE.slice(0, -1), NONE],
+    ["with a digit too many", `${MINE}0`, NONE],
+    ["twice", `${MINE} ${MINE}`, NONE],
+    ["without its beginning", MINE.slice(2), NONE],
+    ["in a link to a page", `https://bscscan.com/address/${MINE}`, NONE],
+    ["of a coin, in a link that sends that coin to somebody", `ethereum:${USDT}@56/transfer?address=${MINE}&uint256=1`, NONE],
+    ["in a link that asks for an amount", `ethereum:${MINE}@56?value=1e18`, NONE],
+    ["of nobody", "", NONE],
+    ["in a link that names Ethereum", `ethereum:${MINE}@1`, ELSEWHERE],
+    ["in a link that names another network as MetaMask does", `ethereum:${MINE}@0xa`, ELSEWHERE],
+    ["with a network's number that only begins like ours", `ethereum:${MINE}@560`, ELSEWHERE],
+    ["behind the short name of another network", `eth:${MINE}`, ELSEWHERE],
+    ["behind the number of another network", `eip155:1:${MINE}`, ELSEWHERE],
+    ["with two networks", `bnb:${MINE}@1`, ELSEWHERE],
+  ])("is refused %s", (_, text, why) => {
+    expect(() => readAddress(text)).toThrow(why);
+    expect(readable(new Error(why))).toBe(why);
+  });
+});
 
 describe("what a pasted address gives away", () => {
   it("is linked after one payment with any own wallet, however the address is written", async () => {
@@ -67,7 +113,7 @@ describe("what a pasted address gives away", () => {
 describe("the server's answer about one address", () => {
   let asked: { url: string; body: any }[] = [];
   let node: (body: any) => Response;
-  const list = (...pairs: [string, string | null, object?][]) => ({ transfers: pairs.map(([from, to, more]) => ({ from, to, category: "erc20", hash: `0x${"ab".repeat(32)}`, metadata: { blockTimestamp: "2026-12-20T10:00:00.000Z" }, rawContract: { value: "0x1", address: SHOP }, ...more })) });
+  const list = (...pairs: [string, string | null, object?][]) => ({ transfers: pairs.map(([from, to, more]) => ({ from, to, category: "erc20", hash: `0x${"ab".repeat(32)}`, metadata: { blockTimestamp: "2026-12-20T10:00:00.000Z" }, rawContract: { value: "0x1", address: USDT }, ...more })) });
   const coin = (value: bigint, address: string | null = USDT) => ({ rawContract: { value: `0x${value.toString(16)}`, address }, ...(address === null && { category: "external" }) });
   const both = (a: object, b: object = list()) => () => Response.json([{ jsonrpc: "2.0", id: 0, result: a }, { jsonrpc: "2.0", id: 1, result: b }, { jsonrpc: "2.0", id: 2, result: "0x38" }]);
   const load = async () => (await import("../server/links.ts")).POST;
