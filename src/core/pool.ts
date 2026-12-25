@@ -26,7 +26,7 @@ import {
   createEvmKeystoreInteractor,
   createEvmPoolVaultInteractor,
 } from "@0xbow/privacy-pools-v2-sdk";
-import { type Abi, type Address, type Hex, type PublicClient, decodeFunctionData, keccak256, numberToHex, parseAbi, toBytes } from "viem";
+import { type Abi, type Address, type Hex, type PublicClient, decodeFunctionData, isAddress, keccak256, numberToHex, parseAbi, toBytes } from "viem";
 import { poolAbi } from "./abi.ts";
 import { ASP_PUBLIC_KEY, CHAIN_ID, KEYSTORE_START_BLOCK, POOL, POOL_START_BLOCK, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "./config.ts";
 import { NotYet, type Ways } from "./nodes.ts";
@@ -39,6 +39,7 @@ import { unanswered } from "../readable.ts";
 /** What this file and flows.ts ask of BNB Chain. */
 export type Chain = Pick<PublicClient, "readContract" | "simulateContract" | "waitForTransactionReceipt">;
 
+const approvedAbi = parseAbi(["function latestASPRoot() view returns (uint256)"]);
 const rootsAbi = parseAbi(["function currentRootIndex() view returns (uint32)", "function roots(uint256) view returns (uint256)"]);
 const keystoreAbi = parseAbi(["function nullifyingKeys(address) view returns (uint256)", "function viewingKeys(address) view returns (bytes32)"]);
 
@@ -150,7 +151,8 @@ export function searchFrom(on: Registration | null, leaf: bigint, look: Look | n
 /**
  * What the relayer at this address says about itself. Null: it does not answer. It
  * never decides where money goes. If it names other contracts, something is wrong
- * on one side.
+ * on one side. Which account it sends from is its own affair: the proof fixes who
+ * gets what.
  */
 export async function askRelayer(url: string): Promise<RelayerChainDetails | null> {
   const res = await fetch(`${url}/v1/details`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
@@ -163,12 +165,11 @@ export async function askRelayer(url: string): Promise<RelayerChainDetails | nul
     [d.contracts?.poolVault, POOL.poolVault],
     [d.contracts?.relay, POOL.relay],
     [d.contracts?.relaySwaps, POOL.relaySwaps],
-    [d.relayerAddress, RELAYER_ADDRESS],
     [y?.router, PP_USDT_ROUTER],
     [y?.zap, PP_USDT_ZAP],
     [y?.underlying, USDT],
   ];
-  if (d.type !== "evm" || y?.ppDecimals !== 18 || y.underlyingDecimals !== 18 || named.some(([a, b]) => a?.toLowerCase() !== b.toLowerCase())) {
+  if (d.type !== "evm" || !isAddress(d.relayerAddress ?? "", { strict: false }) || y?.ppDecimals !== 18 || y.underlyingDecimals !== 18 || named.some(([a, b]) => a?.toLowerCase() !== b.toLowerCase())) {
     throw new Error(`The relayer names other contracts than the ones ${NAME} knows, so it stopped. Nothing was moved. You can still take deposits back in public.`);
   }
   return d;
@@ -254,6 +255,8 @@ export interface Index {
   latest(): Look;
   /** Why the last try got no new one. The SDK then goes on with what it has, and tells nobody. */
   missed(): unknown;
+  /** What to say when its list of approved deposits is not the one in the contract. The SDK then believes neither, and tells nobody. */
+  differs(): Promise<Error | null>;
 }
 /** As patient as the SDK's own client: three more tries when the line breaks. */
 async function askAgain(url: string): Promise<unknown> {
@@ -272,10 +275,13 @@ async function askAgain(url: string): Promise<unknown> {
  * newer note by its number, it is known whether a deposit or a payment made it, so
  * that it is asked about on its own side. See nodes.ts.
  */
-export function indexOf(services: Services, rpc: Pick<ViemRPCInteractor, "getLogsPaginated">, ways: Pick<Ways, "home" | "paid">, first: Look): Index {
+export function indexOf(services: Services, rpc: Pick<ViemRPCInteractor, "getLogsPaginated" | "readContract">, ways: Pick<Ways, "home" | "paid">, first: Look): Index {
   let look = first;
   let fresh = true;
   let missed: unknown = null;
+  /** The last list of approved deposits, and its root once somebody wanted to know. */
+  let approved: string[] | null = null;
+  let hashed: { list: string; root: Hex | null } | null = null;
   let [made, spent] = [new Map<string, number>(), new Map<string, number>()];
   const get = async (url: string): Promise<unknown> => {
     const { pathname, searchParams } = new URL(url);
@@ -283,8 +289,9 @@ export function indexOf(services: Services, rpc: Pick<ViemRPCInteractor, "getLog
     if (pathname.endsWith("/association-set/leaves")) {
       // The SDK keeps quiet about it, and shows what has been approved as if it had not been.
       const unread = () => void (missed ??= new Error("0xbow's list of approved deposits could not be read, so money that it has approved may look as if it were still being checked. Try again in a minute."));
-      const list = await askAgain(url).catch((e) => (unread(), Promise.reject(e)));
-      if (!list) unread();
+      const list = (await askAgain(url).catch((e) => (unread(), Promise.reject(e)))) as { leaves?: string[] } | null;
+      if (Array.isArray(list?.leaves)) approved = list.leaves;
+      else unread();
       return list;
     }
     if (!pathname.endsWith("/note-events")) return askAgain(url);
@@ -307,7 +314,16 @@ export function indexOf(services: Services, rpc: Pick<ViemRPCInteractor, "getLog
     await rpc.getLogsPaginated({ address: POOL.poolVault, events: poolAbi.filter((x) => x.type === "event"), fromBlock: toBlock + 1n } as never);
     return read(...range);
   };
-  return { provider, made: (n) => made.get(String(n)), spent: (n) => spent.get(String(n)) ?? 0, latest: () => look, missed: () => missed };
+  const differs = async () => {
+    if (!approved) return null;
+    const newest = await rpc.readContract({ address: POOL.aspRegistry, abi: approvedAbi, functionName: "latestASPRoot" } as never).catch(() => null);
+    if (newest === null) return null;
+    // Hashing takes a slow phone about a second, so each list is hashed only once.
+    const list = approved.join();
+    if (hashed?.list !== list) hashed = { list, root: await rootOf(approved.map((n) => numberToHex(BigInt(n)))) };
+    return hashed.root !== null && BigInt(hashed.root) === newest ? null : new Error("0xbow's list of approved deposits and BNB Chain do not agree right now, so money that it has approved may look as if it were still being checked. Try again in a minute.");
+  };
+  return { provider, made: (n) => made.get(String(n)), spent: (n) => spent.get(String(n)) ?? 0, latest: () => look, missed: () => missed, differs };
 }
 const silent = async (): Promise<never> => {
   throw new Error("The pool's public index is not used here.");
@@ -401,6 +417,8 @@ export interface Pool extends Omit<Keys, "secret"> {
   screening(): Screening | null;
   /** Why `latest` is older than the last look at the notes. Null when it is not. */
   missed(): unknown;
+  /** What to say when 0xbow's list of approved deposits is not the one in the contract. Asked only while money seems to wait for its approval. */
+  differs(): Promise<Error | null>;
 }
 
 /**
@@ -409,7 +427,7 @@ export interface Pool extends Omit<Keys, "secret"> {
  */
 export async function assertMyKeystore({ address, keys, chain, keystore }: Pick<Pool, "address" | "keys" | "chain" | "keystore">): Promise<void> {
   const on = await readRegistration(chain, address);
-  if (!on) throw new Error("This account is not registered with the pool yet. Nothing was moved.");
+  if (!on) throw new Error("BNB Chain does not show this account in the pool right now. Nothing was moved. Try again in a minute.");
   await assertSameKeys(address, keys, on);
   const [leaves, { leaf }] = await Promise.all([knownAccounts(keystore), hashesOf(address, keys)]);
   if (!leaves) throw new Error("The pool's list of accounts could not be read in full. Nothing was moved. Try again in a minute.");
@@ -482,7 +500,7 @@ export async function openPool({ account, client, ways, send, circuits, services
   const vault = record && (await assertEveryNote(client, () => createEvmPoolVaultInteractor({ rpcInteractor: rpc, contractAddress: POOL.poolVault, deploymentBlock: POOL_START_BLOCK }, { seed: record.stateLeaves as never })));
 
   index = look && indexOf(services, rpc, ways, look);
-  const at = (url: string): RelayerInfo => ({ url, name: "0xbow", status: "active", chainId: CHAIN_ID, chainType: "evm", address: RELAYER_ADDRESS, processorAddress: POOL.relay });
+  const at = (url: string): RelayerInfo => ({ url, name: "0xbow", status: "active", chainId: CHAIN_ID, chainType: "evm", address: (details?.relayerAddress ?? RELAYER_ADDRESS) as Address, processorAddress: POOL.relay });
   const builder = PoolSessionBuilder.fromConfig({
     chainId: CHAIN_ID,
     // Asked for, but never used: every read goes through the interactor below.
@@ -520,5 +538,5 @@ export async function openPool({ account, client, ways, send, circuits, services
   corrected(session, { unread, takenOut: () => latest()?.ragequits ?? [], nullifierOf });
   await answered(session.discoverNotes({ fromBlock: numberToHex(searchFrom(on, (await hashesOf(address, keys)).leaf, look)) }));
   const home = async () => (await askRelayer(services.home)) && at(services.home);
-  return { session, relayer: details && at(services.relayer), home: exitOnly ? null : home, address, keys, second, sealed, chain: client, send, keystore, latest, screening: () => index?.latest().screening ?? null, missed: () => index?.missed() ?? null };
+  return { session, relayer: details && at(services.relayer), home: exitOnly ? null : home, address, keys, second, sealed, chain: client, send, keystore, latest, screening: () => index?.latest().screening ?? null, missed: () => index?.missed() ?? null, differs: async () => (await index?.differs()) ?? null };
 }

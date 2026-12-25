@@ -16,7 +16,7 @@ import type { Ways } from "./nodes.ts";
 import { COMPANY, IsContract, type Partners, type Pocket, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
 import type { Payee } from "./payout.ts";
 import { type Pool, answered, assertSealed, readRegistration, registerKeystore } from "./pool.ts";
-import { type Attempt, type Payment, type SpendStage, assertReceiver, bearsOut, payOut, payments, settleAttempt } from "./spend.ts";
+import { type Attempt, type Payment, type SpendStage, assertReceiver, assertRuns, bearsOut, payOut, payments, settleAttempt } from "./spend.ts";
 import { type Send, Unconfirmed, isNoFee } from "./tx.ts";
 import { type Question, type RefillWallet, accountOf, fairPrice, makeWords, quiz, readWords } from "./words.ts";
 import { NAME } from "../name.ts";
@@ -119,6 +119,7 @@ export interface Keeper {
 }
 
 const ONE = 10n ** 18n;
+const CENT = 10n ** 16n;
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
 export const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, sealed: null, payments: null, unread: false, counts: null, rate: null, sent: null, step: null, open: null, job: null, trouble: null, by: null };
 
@@ -311,6 +312,10 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       throw new Pending("step", e.message);
     }
   };
+  /** Another tab or device may have moved it, or a step of this one that seemed lost. What the page says about it would no longer be true. */
+  const assertThere = (has: bigint, was: bigint | undefined) => {
+    if (has < (was ?? 0n)) throw new Error("Money has left your refill wallet since this page last looked, so nothing was sent now. Look at your balances before you go on.");
+  };
   /** Says about the money what is true when a part of it has moved already. */
   const partly = (e: unknown, truth: string) => new Error(readable(e).replace(/ Your money (has not moved|is still in the pool)\./, ` ${truth}`), { cause: e });
 
@@ -341,14 +346,16 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
   }
 
   /** Of two payments with the same note only one goes through. When it was not the last one, the person has to hear which. */
-  function sayPassed(paid: Payment[]) {
+  function sayPassed(paid: Payment[], notes: readonly { commitment: Hex; status: string }[]) {
     if (!passed) return;
     const { attempt: a, pressed } = passed;
     passed = null;
     const other = paid.find((p) => p.spent?.some((n) => same(n, a.input)));
+    const taken = !other && notes.some((n) => n.status === "EXITED" && same(n.commitment, a.input));
     // Without a receiver it was no payment, and the same one once more has simply arrived.
-    if (!other?.to || (same(other.to, a.to) && sum(other.usdt) === sum(BigInt(a.usdt)))) return;
-    say("command", new Error(`${pressed ? "Nothing was sent now. " : ""}Your last payment, ${sum(BigInt(a.usdt))} USDT to ${short(a.to)}, did not go through. Another one did: ${sum(other.usdt)} USDT to ${short(other.to)}.`));
+    if (!taken && (!other?.to || (same(other.to, a.to) && sum(other.usdt) === sum(BigInt(a.usdt))))) return;
+    const why = taken ? "Its money was taken out of the pool in public meanwhile." : `Another one did: ${sum(other!.usdt)} USDT to ${short(other!.to!)}.`;
+    say("command", new Error(`${pressed ? "Nothing was sent now. " : ""}Your last payment, ${sum(BigInt(a.usdt))} USDT to ${short(a.to)}, did not go through. ${why}`));
   }
 
   let seenUsdt = 0n;
@@ -509,25 +516,28 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     shown = spent;
     patch({ pool: denied.length ? { ...notes, denied } : notes, sealed: pool.sealed, ...(more && { payments: null, counts: null }) });
     await settlePayment(k, pool);
-    const missed = pool.missed();
+    const missed = pool.missed() ?? (notes.waiting.length ? await pool.differs() : null);
+    if (gone()) return;
     if (missed) throw missed;
     // A payment changes the notes, so the list is read again only after one.
     const all = (await pool.session.exportAccount()).notes;
     const state = JSON.stringify(all.map((n) => [n.commitment, n.status]));
     if (state === read && view.payments) return view.open ? undefined : known("payment");
     const paid = await payments(pool.session, client, receivers, payees).catch(() => null);
+    // When nothing is left in there, nobody has to know who was paid to say so.
+    const empty = !paid && !inPool(notes).length && (await bearsOut(pool.session).catch(() => false));
     if (gone()) return;
     read = paid ? state : "";
     // Whoever else got something may be a small wallet that was filled on another device.
     ways.away(...receiversOf(paid).filter((a) => !ways.isHome(a)));
-    patch({ payments: paid, unread: !paid });
+    patch({ payments: paid, unread: !paid && !empty });
     if (!paid) return;
     if (!view.open) known("payment");
     // Something has left the pool or come in, so whatever the other tab was doing is done. An approval is not its doing.
     const went = JSON.stringify(all.map((n) => [n.commitment, n.status === "SPENT" || n.status === "EXITED"]));
     if (moves && moves !== went) known("tab");
     moves = went;
-    sayPassed(paid);
+    sayPassed(paid, all);
   }
 
   /** This wallet has been seen to have an account in the pool. That never ends, so a node that denies it later is wrong. */
@@ -616,6 +626,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     else if (last?.state === "open" && last.attempt.turnedAway) throw new Error("Your last payment was turned away, and it could not be read just now what became of its money. Nothing was sent now. Try again in a minute.");
     else if (last?.state === "open" && at(view.pool?.refused)) throw new Pending("payment", "0xbow has refused the deposit that your last payment came from, and that payment is still open. Take the refused deposit out in public first. Nothing was sent now.");
     else if (last?.state === "open") throw new Pending("payment", `Your last payment is still open: it was handed over, and BNB Chain does not show yet what became of it. ${NAME} keeps looking. Nothing else was sent.`);
+    let input: Hex | undefined;
     const result = await payOut({
       session: pool.session,
       client,
@@ -630,13 +641,19 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       },
       onStage: step,
       repeats: last?.state === "unspent" ? last.attempt : undefined,
-      save: async (attempt) => void (attempt ? await insist(update(k, (k) => ({ ...k, attempt }))) : await update(k, (k) => without(k, "attempt"))),
+      save: async (attempt) => {
+        input = attempt?.input ?? input;
+        await (attempt ? insist(update(k, (k) => ({ ...k, attempt }))) : update(k, (k) => without(k, "attempt")));
+      },
     }).catch((e) => {
       // The one before it is still open. What is said here goes when that one arrives.
       throw view.open?.outputs ? new Pending("payment", readable(e)) : e;
     });
     if (result.state === "open") throw new Pending("payment", `The payment was handed over, but it has not shown up on BNB Chain yet. ${NAME} keeps looking. If it does not come, try the same one again: only one of the two can go through.`);
     payees.set(result.txHash, { to, usdt: result.received });
+    // The page knows of this one, so no later command may take it for one of another tab. But what was counted before it is out of date.
+    if (shown && input) shown = new Set([...shown, input]);
+    patch({ payments: null, counts: null });
   }
   /** Before any money moves there: it is no contract, and this browser still knows it after a crash. It is written down first, because the public nodes hear of it with the question. */
   const remember = async (k: Kept, to: Address) => {
@@ -730,16 +747,19 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       }
     },
 
-    start: () =>
-      run("start", async (k, step) => {
+    start: () => {
+      const was = view.loose;
+      return run("start", async (k, step) => {
         const me = account(k.words);
         await assertLanded(k);
         const [has, price, rate, registered] = await Promise.all([balances(me.address), client.getGasPrice(), readRate(), readRegistration(client, me.address)]);
+        assertThere(has.usdt, was?.usdt);
         if (has.usdt < parseEther(String(LEAST_IN))) throw new Error(`The refill wallet needs at least ${LEAST_IN} USDT to start. Send a little more to it from your savings wallet.`);
         const missing = fairPrice(price) * GAS_TO_START - has.bnb;
         if (missing > 0n) throw new Error(`The refill wallet has too little BNB for the network fees. Send ${Number((missing + 10n ** 15n - 1n) / 10n ** 15n) / 1000} BNB to it from your savings wallet, never from a small one. Then try again.`);
         const pool = await relayed(me, "relayer");
         await assertSealed(pool);
+        await assertRuns(client, "Nothing was sent. Your money is still in your refill wallet.");
         // Another tab or device may have put something in since the last look.
         if (registered) await answered(pool.session.discoverNotes());
         const inside = registered ? (total(await notesOf(pool)) * rate) / ONE : 0n;
@@ -769,7 +789,8 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
           );
         });
         await update(k, (k) => without(without(k, "deposit"), "step"));
-      }),
+      });
+    },
 
     refill(usdt, anyway, hoped = view.open) {
       const was = shown;
@@ -797,14 +818,16 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
       });
     },
 
-    back: (typed, sure) =>
-      run("back", async (k, step) => {
+    back: (typed, sure) => {
+      const was = view.loose;
+      return run("back", async (k, step) => {
         const me = account(k.words);
         const to = atHome(k, typed, sure);
         await assertLanded(k);
+        const { usdt, shares: loose } = await balances(me.address);
+        assertThere(usdt + loose, was ? was.usdt + was.shares : 0n);
         await remember(k, to);
         const out: Send = (tx) => written(k, send(me)(tx));
-        const loose = (await balances(me.address)).shares;
         let stuck: Error | null = null;
         // The USDT that is there goes home also when this does not work.
         if (loose > 0n) {
@@ -817,8 +840,11 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         }
         step("pay");
         const [has, price, registered] = await Promise.all([balances(me.address), client.getGasPrice(), readRegistration(client, me.address)]);
-        if (has.usdt > 0n) await out({ to: USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, has.usdt] }) });
-        if (stuck) throw isNoFee(stuck) ? stuck : new Error(`A part of your money lies in your refill wallet as ppUSDT and could not be turned into USDT.${has.usdt > 0n ? " The USDT has been sent." : ""} Try again later.`, { cause: stuck });
+        assertThere(has.usdt, was?.usdt);
+        // Next to shares that are stuck, less than a cent is not worth a payment of its own.
+        const sends = has.usdt >= (stuck ? CENT : 1n);
+        if (sends) await out({ to: USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, has.usdt] }) });
+        if (stuck) throw isNoFee(stuck) ? stuck : new Error(`${sends ? "A part of your money" : "Your money"} lies in your refill wallet as ppUSDT and could not be turned into USDT.${sends ? " The USDT has been sent." : ""} Try again later.`, { cause: stuck });
         const empty = async () => {
           const pool = rescue ?? (await session(me));
           await pool.session.discoverNotes();
@@ -829,7 +855,8 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         const rest = has.bnb - price * GAS_TO_SEND;
         if (rest > 0n) await out({ to, value: rest });
         await update(k, (k) => without(k, "step"));
-      }),
+      });
+    },
 
     exit: (which) => {
       const shown = view.pool?.refused.map((n) => n.commitment) ?? [];

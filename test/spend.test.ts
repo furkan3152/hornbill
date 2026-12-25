@@ -25,11 +25,11 @@ const MADE = toHex(555, { size: 32 });
 const nullifierOf = (c: Hex) => BigInt(c) + 1000n;
 
 /** A chain that answers from a list. */
-type Answers = Partial<{ previewDeposit(n: bigint): bigint; previewRedeem(n: bigint): bigint; receipt(hash: Hex): unknown; time(): bigint }>;
+type Answers = Partial<{ previewDeposit(n: bigint): bigint; previewRedeem(n: bigint): bigint; receipt(hash: Hex): unknown; time(): bigint; paused(): boolean }>;
 function chain(o: Answers = {}): PoolReader {
   const rate = { previewDeposit: o.previewDeposit ?? sharesOf, previewRedeem: o.previewRedeem ?? worth } as Record<string, (n: bigint) => bigint>;
   return {
-    readContract: async ({ functionName, args }: { functionName: string; args: [bigint] }) => rate[functionName]!(args[0]),
+    readContract: async ({ functionName, args }: { functionName: string; args: [bigint] }) => (functionName === "paused" ? (o.paused?.() ?? false) : rate[functionName]!(args[0])),
     getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
       if (!o.receipt) throw new Error("not found");
       return o.receipt(hash);
@@ -159,7 +159,8 @@ describe("a payment", () => {
         terms = [{ fee }];
         const { session, spies } = account();
         // It is honest about everything else.
-        await expect(pay(session, chain({ previewRedeem: (n) => (n === fee ? said : worth(n)) }))).rejects.toThrow("price for one share looks wrong");
+        // Whoever calls it only a little less gets no further than the highest fee.
+        await expect(pay(session, chain({ previewRedeem: (n) => (n === fee ? said : worth(n)) }))).rejects.toThrow(/price for one share looks wrong|which is too much for this amount/);
         expect(spies.prepareYieldWithdrawRelay).not.toHaveBeenCalled();
       }
     }
@@ -469,6 +470,32 @@ describe("when something goes wrong on the way", () => {
     still.mockClear();
     await pay(session, chain(), { still, repeats: older });
     expect(still).not.toHaveBeenCalled();
+  });
+  it("is not made on such a screen either when the last try was turned away: another device may have paid the same sum from another deposit", async () => {
+    const { session } = account();
+    const turned: Attempt = { to: SMALL, usdt: String(e(20)), shares: "1", input: NOTE, at: 1, outputs: [toHex(44, { size: 32 })], turnedAway: true };
+    const still = vi.fn(async () => Promise.reject(new Error("Look at your balances.")));
+    await expect(pay(session, chain(), { still, repeats: turned })).rejects.toThrow("Look at your balances.");
+    expect([saved, handed()]).toEqual([[], []]);
+  });
+  it("is not handed over while the pool is paused, and says what still works", async () => {
+    const { session, spies } = account();
+    const said = "The pool is paused: until those who run it open it again, it takes no money and makes no payment. Only the way out in public still works. Nothing was sent. Your money is still in the pool.";
+    await expect(pay(session, chain({ paused: () => true }))).rejects.toThrow(said);
+    // An open one stays written down.
+    const older: Attempt = { to: SMALL, usdt: String(e(20)), shares: "1", input: NOTE, at: 1, outputs: [MADE] };
+    await expect(pay(session, chain({ paused: () => true }), { repeats: older })).rejects.toThrow(said);
+    expect([spies.prepareYieldWithdrawRelay.mock.calls, asked, saved]).toEqual([[], [], []]);
+    // Whoever cannot say so stops nobody.
+    await pay(session, chain({ paused: () => { throw new Error("no answer"); } }));
+    expect(handed()).toHaveLength(1);
+  });
+  it("still works after a loss at Aave, when a share is worth a little less than 1 USDT", async () => {
+    const [lost, sharesFor] = [(n: bigint) => (n * 989n) / 1000n, (n: bigint) => (n * 1000n) / 989n];
+    const { session } = account({ pays: e(20), spend: (n) => (n.status = "SPENT") });
+    expect(await pay(session, chain({ previewRedeem: lost, previewDeposit: sharesFor, receipt: () => receipt(e(20)) }))).toMatchObject({ state: "done" });
+    // Far below that somebody is lying, or the fee could be a multiple of what it is called.
+    await expect(pay(account().session, chain({ previewRedeem: (n) => (n * 80n) / 100n, previewDeposit: (n) => (n * 100n) / 80n }))).rejects.toThrow("price for one share looks wrong");
   });
   it("an open one stays written down until the one that takes its place is on its way, even when nothing more can be saved", async () => {
     lost();

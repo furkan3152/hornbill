@@ -39,17 +39,17 @@ The published package is used as it is: version 1.1.0, the newest on npm on 24 D
 
 | Method | Why |
 | --- | --- |
-| [`scanCatchAll`](../src/core/pool.ts#L139) | It searches with the second key as well, because others seal their payments to that one. |
-| [`readContract`](../src/core/pool.ts#L220) | It answers out of the public record whether a note is spent and when it was made, so that no node hears which notes are ours. Only the time of a note that is too new for the record is asked for. |
-| [`getLogsPaginated`](../src/core/pool.ts#L236) | It reads the pool's newest events from where the record ends. A search that starts at the block of one's own payment points to that payment. |
-| [`getNoteEvents`](../src/core/pool.ts#L297) | It loads the whole public record for each look at the notes, so that all answers come out of the same copy. |
-| [`exportAccount`](../src/core/pool.ts#L375) | It corrects the list of notes in the two cases below. |
+| [`scanCatchAll`](../src/core/pool.ts#L140) | It searches with the second key as well, because others seal their payments to that one. |
+| [`readContract`](../src/core/pool.ts#L221) | It answers out of the public record whether a note is spent and when it was made, so that no node hears which notes are ours. Only the time of a note that is too new for the record is asked for. |
+| [`getLogsPaginated`](../src/core/pool.ts#L237) | It reads the pool's newest events from where the record ends. A search that starts at the block of one's own payment points to that payment. |
+| [`getNoteEvents`](../src/core/pool.ts#L304) | It loads the whole public record for each look at the notes, so that all answers come out of the same copy. |
+| [`exportAccount`](../src/core/pool.ts#L391) | It corrects the list of notes in the two cases below. |
 
 The first four belong to our design and correct nothing. In the two cases the SDK is careful on purpose, and tries again at the next look. What we missed is a way for an app to notice. The line numbers are those of `dist/index.js`, and [a test](../test/sdk.test.ts) shows both cases on the bare package.
 
-**A note can be missing without an error.** When no node says when a note was made, `discoverNotes` leaves the note out and returns as usual (lines 5494 to 5518, after three tries in lines 6941 to 6963). The log says so (line 5550), and the sync cursor stays at the block of the note (lines 5565 to 5573). An app that looks at neither shows an account without this money. It would help if the answer named the missing notes. [Test](../test/sdk.test.ts#L62), [`corrected`](../src/core/pool.ts#L373): there is no list until every note has its time.
+**A note can be missing without an error.** When no node says when a note was made, `discoverNotes` leaves the note out and returns as usual (lines 5494 to 5518, after three tries in lines 6941 to 6963). The log says so (line 5550), and the sync cursor stays at the block of the note (lines 5565 to 5573). An app that looks at neither shows an account without this money. It would help if the answer named the missing notes. [Test](../test/sdk.test.ts#L62), [`corrected`](../src/core/pool.ts#L389): there is no list until every note has its time.
 
-**A public exit can stay uncounted.** When the index names an exit, the SDK believes it only after a node has shown the event in that block (lines 6441 to 6479). This is a choice, and its comment gives a good reason: a wrong index must not take a note away (lines 6156 to 6185). But the free nodes that we use forget old blocks within the hour, and as long as none of them shows the block, the note counts as money that can be spent. The index also names the nullifier of the note. Before the exit only the owner can work that number out, so when it is the right one, the note is gone, by an exit or by a payment. That could be enough to stop counting it. [Test](../test/sdk.test.ts#L77), [`corrected`](../src/core/pool.ts#L373).
+**A public exit can stay uncounted.** When the index names an exit, the SDK believes it only after a node has shown the event in that block (lines 6441 to 6479). This is a choice, and its comment gives a good reason: a wrong index must not take a note away (lines 6156 to 6185). But the free nodes that we use forget old blocks within the hour, and as long as none of them shows the block, the note counts as money that can be spent. The index also names the nullifier of the note. Before the exit only the owner can work that number out, so when it is the right one, the note is gone, by an exit or by a payment. That could be enough to stop counting it. [Test](../test/sdk.test.ts#L77), [`corrected`](../src/core/pool.ts#L389).
 
 ## How your money is guarded
 
@@ -66,10 +66,10 @@ Before every refill the page does what a watcher would do, with the same public 
 
 1. **Who could it have been?** Everybody who had enough in the pool for all refills of this small wallet. A payment that empties a deposit exactly counts as its owner's. All others are dealt out at random, up to 200 times, to wallets that had the money ([crowd.ts](../src/core/crowd.ts)).
 2. **Who first?** Three lists: by time, because most people pay soon after their deposit; by amount, because a small payment comes out of little money sooner than out of much; and by both.
-3. **Where do you stand?** The page takes the list where you stand highest and shows how many stand before you: "6 others could be taken for the sender".
+3. **Where do you stand?** The page takes the list where you stand highest and shows how many stand before you: "6 others could be the sender".
 4. **Is that enough?** While fewer than three do, it asks you to wait or proposes a smaller refill, and it estimates how long the wait may take. It takes for granted that as many people come in as in the last month.
 5. **On which day?** Whoever knows the app can work out on which day it first says go, and most people would refill right then. So for the first refill of each small wallet the page picks one of the 10 days after it at random, and one of 21 while you have another one to pay from that was filled in the last month ([day.ts](../src/core/day.ts)). The day stays until it has come. While too few others are in, it draws around the day that is likely. If it is still too early then, it names another one.
-6. **How long does a small wallet last?** All its refills count together, and whoever comes in later could not have sent the first one. So after the first refill waiting mostly no longer helps, and the page leads you to a new small wallet. It does not count that two small wallets with equal refills [can be tied together](attack.md).
+6. **How long does a small wallet last?** All its refills count together, and whoever comes in later could not have sent the first one. So after the first refill waiting mostly no longer helps, and the page leads you to a new small wallet. It does not count that two small wallets of one owner [can be tied together](attack.md).
 
 This is an estimate, and somebody who knows these rules [guesses better](attack.md). We attacked made-up users to test it.
 

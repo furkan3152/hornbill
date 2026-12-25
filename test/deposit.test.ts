@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, RELAYER_ADDRESS, USDT } from "../src/core/config.ts";
 import { poolNotes, screened, sharesFor, sharesToUsdt } from "../src/core/flows.ts";
 import { NotYet } from "../src/core/nodes.ts";
-import { askRelayer, chainReader, corrected, expectCall, indexOf, readRegistration } from "../src/core/pool.ts";
+import { askRelayer, assertMyKeystore, chainReader, corrected, expectCall, indexOf, readRegistration } from "../src/core/pool.ts";
 import { LIVE, fetchPublicRecord, lookAtIndex } from "../src/core/record.ts";
 import type { TxRequest } from "../src/core/tx.ts";
 
@@ -31,6 +31,10 @@ it("refuses a relayer that names any other contract, whichever way it is asked",
   for (const k of ["router", "zap", "underlying", "ppToken"]) wrong.push({ ...details(), yield: [{ ...details().yield[0], [k]: THIEF }] });
   for (const k of ["entrypoint", "poolVault", "relay", "relaySwaps"]) wrong.push({ ...details(), contracts: { ...details().contracts, [k]: THIEF } });
   for (const d of wrong) await expect(says(d)).rejects.toThrow("knows, so it stopped. Nothing was moved.");
+  // It sends from whatever account it likes: the proof fixes who gets what.
+  const moved = { ...details(), relayerAddress: "0xfDECe4000000000000000000000000000000beef" };
+  expect(await says(moved)).toEqual(moved);
+  await expect(says({ ...details(), relayerAddress: "0x12" })).rejects.toThrow("knows, so it stopped. Nothing was moved.");
 });
 it("goes on without a relayer that does not answer", async () => {
   for (const answer of [() => Promise.reject(new TypeError("Failed to fetch")), async () => new Response("{}", { status: 429 }), async () => new Response("<html>"), async () => Response.json({ chains: [{ id: 1 }] })]) {
@@ -184,9 +188,10 @@ describe("the pool's index, as the SDK reads it", () => {
     vi.stubGlobal("fetch", async (u: string) => (asked.push(new URL(u).pathname.split("/").at(-1)!), Response.json(u.includes("/payload") ? payload() : { labels: [] })));
     const [scans, homes, paid]: [unknown[], unknown[], unknown[]] = [[], [], []];
     const ways = { home: (...m: unknown[]) => homes.push(...m), paid: (...p: unknown[]) => paid.push(p) };
-    const index = indexOf(LIVE, { getLogsPaginated: async (q: object) => (scans.push(q), []) } as never, ways as never, await lookAtIndex(LIVE));
+    const chain = { root: async (): Promise<bigint> => 0n };
+    const index = indexOf(LIVE, { getLogsPaginated: async (q: object) => (scans.push(q), []), readContract: ({ functionName }: { functionName: string }) => (expect(functionName).toBe("latestASPRoot"), chain.root()) } as never, ways as never, await lookAtIndex(LIVE));
     asked.length = 0;
-    return { index, asked, scans, homes, paid };
+    return { index, asked, scans, homes, paid, chain };
   }
 
   it("is read once for each look, and the SDK's own parser gets all it wants out of that", async () => {
@@ -229,6 +234,28 @@ describe("the pool's index, as the SDK reads it", () => {
     vi.stubGlobal("fetch", async () => new Response("no", { status: 503 }));
     await index.provider.getLeaves().catch(() => {});
     expect(index.missed()).toMatchObject({ message: "0xbow's list of approved deposits could not be read, so money that it has approved may look as if it were still being checked. Try again in a minute." });
+  });
+  it("knows when that list is not the one in the contract: the SDK then believes neither, and shows approved money as not approved", async () => {
+    const { index, chain } = await open();
+    const said = { message: "0xbow's list of approved deposits and BNB Chain do not agree right now, so money that it has approved may look as if it were still being checked. Try again in a minute." };
+    const list = async (...leaves: string[]) => (vi.stubGlobal("fetch", async () => Response.json({ leaves })), await index.provider.getLeaves());
+    // Before the list was asked for there is nothing to compare.
+    expect(await index.differs()).toBeNull();
+    const root = BigInt((await PoseidonHashService.create()).hash(["0x5", "0xff"] as Hex[]));
+    chain.root = async () => root;
+    await list("5", "255");
+    expect(await index.differs()).toBeNull();
+    for (const wrong of [["5", "255", "6"], ["5", "254"], ["5"], []]) {
+      await list(...wrong);
+      expect(await index.differs(), String(wrong)).toMatchObject(said);
+    }
+    // Nobody is blamed when the contract cannot be read.
+    chain.root = async () => Promise.reject(new Error("no answer"));
+    expect(await index.differs()).toBeNull();
+    chain.root = async () => root;
+    await list("5", "255");
+    expect(await index.differs()).toBeNull();
+    expect(index.missed()).toBeNull();
   });
   it("loads the list of approved deposits again only when it has changed", async () => {
     const { index } = await open();
@@ -314,6 +341,10 @@ describe("the notes that the SDK lists", () => {
 
 /** Our own server gives each network only so many answers a day. */
 const SPENT_UP = new BaseError("x", { cause: new HttpRequestError({ url: "https://node.test", status: 429, details: JSON.stringify({ error: "Your network has asked BNB Chain too often today. Try again tomorrow." }) }) });
+it("does not call an account new only because a node does not show it", async () => {
+  const none = { readContract: async () => 0n };
+  await expect(assertMyKeystore({ address: account.address, keys: {}, chain: none, keystore: {} } as never)).rejects.toThrow("BNB Chain does not show this account in the pool right now. Nothing was moved. Try again in a minute.");
+});
 it("says in plain words that a service did not answer", async () => {
   vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
   await expect(fetchPublicRecord(LIVE)).rejects.toThrow("The pool's public index did not answer. Your money has not moved.");

@@ -53,6 +53,8 @@ const SHORT_PPM = 100n;
 /** The most BNB a relayer may add. It takes USDT for it, so an offer with more is not a gift. Today it adds 0.00003 BNB. */
 const GAS_MOST = 10n ** 14n;
 const RATE_MOST = (10n ** 18n * 125n) / 100n;
+/** After a loss at Aave a share may be worth less than 1 USDT, and that is when people want to leave. Far less than that is a lie: it would hide a high fee. */
+const RATE_LEAST = (10n ** 18n * 9n) / 10n;
 /** Making the proof takes a few seconds, on a slow phone up to half a minute. */
 const PROOF_MS = 30_000;
 const ROUNDS = 3;
@@ -90,6 +92,13 @@ async function refresh(session: EvmPoolSession) {
   await session.discoverNotes().catch((cause) => {
     throw new Error(`The pool could not be read, so nothing was sent. ${STAYS} Try again in a minute.`, { cause });
   });
+}
+
+const pausedAbi = parseAbi(["function paused() view returns (bool)"]);
+/** A paused pool turns down every payment, but the relayer may send it all the same. Then it would look as if it were still on its way. */
+export async function assertRuns(client: Pick<PoolReader, "readContract">, rest: string) {
+  const paused = await client.readContract({ address: POOL.poolVault, abi: pausedAbi, functionName: "paused" }).catch(() => false);
+  if (paused) throw new Error(`The pool is paused: until those who run it open it again, it takes no money and makes no payment. Only the way out in public still works. ${rest}`);
 }
 
 /** The relayer's terms live by the clock, and so does the SDK: with a wrong one they look dead at birth, or alive when they are not. */
@@ -180,7 +189,7 @@ async function askTerms({ client, relayer, to, usdt, gas }: Asked) {
   const { signed, shares, fee } = checkPayout(said as Parameters<typeof checkPayout>[0], { to, net, gas });
   const [arrives, kept] = await Promise.all([rate("previewRedeem", net), rate("previewRedeem", fee)]);
   // The same goes for the fee: whoever tells its worth may be the one who gets it.
-  const odd = (shares: bigint, worth: bigint) => worth < shares || worth * 10n ** 18n > shares * RATE_MOST;
+  const odd = (shares: bigint, worth: bigint) => worth * 10n ** 18n < shares * RATE_LEAST || worth * 10n ** 18n > shares * RATE_MOST;
   if (odd(net, arrives) || odd(fee, kept) || arrives * 1_000_000n < usdt * 999_990n || arrives * 1_000_000n > usdt * 1_000_010n) throw new Error(`The pool's price for one share looks wrong. ${STAYS}`);
   const most = usdt / FEE_PART > FEE_FLOOR ? usdt / FEE_PART : FEE_FLOOR;
   if (kept > most) throw new Error(`The relayer asks for a fee of ${(Number(kept / 10n ** 14n) / 10_000).toFixed(2)} USDT, which is too much for this amount. ${STAYS} Try again when the network is quieter.`);
@@ -199,7 +208,7 @@ const madeBy = (p: { proof: { publicSignals: readonly string[] }; inputNullifier
  * way: of two that spend one note, at most one can go through, whatever became of the
  * first. A payment that the pool turns down is tried again here in the same way.
  * `still` throws when the screen on which this was pressed is out of date. It is asked
- * once the newest list is there, and only when another note could pay a second time.
+ * once the newest list is there, and only when this could be a second payment.
  */
 export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void | Promise<void>; still?: () => Promise<void>; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
   const { session, client, relayer, to, usdt, gas, home, save, still, onStage } = o;
@@ -222,6 +231,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
   /** Another payment that may still go through. When nothing comes of this one, that one stays written down. */
   const older = repeats && !repeats.turnedAway && !again(repeats) ? repeats : null;
   await assertClock(client);
+  await assertRuns(client, `Nothing was sent. ${STAYS}`);
   rounds: for (let round = 1; ; round++) {
     onStage?.("quote");
     const { signed, shares, expires } = await askTerms(o);
@@ -229,7 +239,8 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
     // If the fee has risen since the same payment was tried, a little less stays behind: better than a try that nobody can repeat.
     const fee = BigInt(signed.feeAmount);
     const most = (value: bigint) => (usdt * (value - LEFT_IN - fee)) / ((shares - fee) * 10n ** 18n);
-    if (!repeats) await still?.();
+    // One that was turned away binds nobody either: another device may have paid the same from another note.
+    if (!repeats || repeats.turnedAway) await still?.();
     const input = repeats ? await sameNote(session, repeats.input, again(repeats) ? shares : shares + LEFT_IN, most) : await pickNote(session, shares);
 
     let attempt: Attempt = {
