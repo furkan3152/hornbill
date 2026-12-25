@@ -78,6 +78,17 @@ function keeper() {
   return { self: self as unknown as Keeper, patch, watchers };
 }
 
+test("the door is closed once the keeper behind it has stopped, or both sides would keep its whole run", async () => {
+  const [here, there] = pair();
+  const shut = vi.fn();
+  there.addEventListener("close", shut);
+  const stop = vi.fn();
+  serveKeeper(there, { view: () => ({}) as View, watch: () => () => {}, stop } as unknown as Keeper);
+  await (await reachKeeper(here)).stop();
+  expect(stop).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(shut).toHaveBeenCalled());
+});
+
 test("a keeper there is watched and used from here like one that runs here", async () => {
   const [here, there] = pair();
   const k = keeper();

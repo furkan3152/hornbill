@@ -43,6 +43,33 @@ function open() {
 }
 const who = () => heard.map((h) => h.at);
 
+it("waits only once for a public node that never answers, and asks it last from then on", async () => {
+  vi.useFakeTimers();
+  try {
+    const usual = fetch;
+    vi.stubGlobal("fetch", (url: string | URL | Request, i?: RequestInit) => {
+      const signal = i?.signal ?? (url as Request).signal;
+      if (!down.has(String(url instanceof Request ? url.url : url).replace(/\/$/, ""))) return usual(url, i);
+      heard.push({ at: NODES[0]!, method: "", text: "" });
+      return new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason ?? new Error("aborted"))));
+    });
+    down = new Set([NODES[0]!]);
+    const { balance } = open();
+    const [first, meanwhile] = [balance(REFILL), balance(REFILL)];
+    await vi.advanceTimersByTimeAsync(15_100);
+    expect(await Promise.all([first, meanwhile])).toEqual([5n, 5n]);
+    heard = [];
+    expect(await balance(REFILL)).toBe(5n);
+    expect(who()).toEqual([NODES[1]]);
+    // One that says no at once keeps its place, for it costs no time.
+    down = new Set();
+    await balance(REFILL);
+    expect(who()).toEqual([NODES[1], NODES[1]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe("who is asked", () => {
   it("public nodes about the refill wallet, our server about the small wallet and everything else", async () => {
     const { chain, balance } = open();

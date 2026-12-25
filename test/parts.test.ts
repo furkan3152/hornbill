@@ -1,6 +1,6 @@
 /** Why a part of the page does not load, asked from our own server. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { NEWER, OLD, PART, isOld, why } from "../src/parts.ts";
+import { NEWER, OLD, PART, isOld, isPart, why } from "../src/parts.ts";
 
 const RUNS = "https://page.test/assets/index-one.js";
 const page = (script: string) => `<!doctype html><div id="root"><p>x</p></div><script type="module" src="${script}"></script>`;
@@ -19,6 +19,20 @@ beforeEach(() => {
 });
 afterEach(() => void vi.unstubAllGlobals());
 
+it("takes no number that a server got wrong for a part that did not load", () => {
+  for (const wrong of ["1e18", "null", "0x"]) {
+    let e: unknown;
+    try {
+      BigInt(wrong);
+    } catch (x) {
+      e = x;
+    }
+    expect(isPart(e), wrong).toBe(false);
+  }
+  // The same in Firefox and Safari.
+  for (const said of ["invalid BigInt syntax", "Failed to parse String to BigInt"]) expect(isPart(new SyntaxError(said))).toBe(false);
+  expect(isPart(new SyntaxError("Unexpected end of input"))).toBe(true);
+});
 it("says so when the server has a newer page than the one that runs", async () => {
   answers["https://page.test"] = () => new Response(page("/assets/index-two.js"));
   expect(await why(lost)).toBe(NEWER);

@@ -13,7 +13,7 @@ import * as pools from "../src/core/pool.ts";
 import type { Screening } from "../src/core/record.ts";
 import * as spend from "../src/core/spend.ts";
 import * as tools from "../src/core/tools.ts";
-import { Unconfirmed } from "../src/core/tx.ts";
+import { type TxRequest, Unconfirmed } from "../src/core/tx.ts";
 
 vi.mock("../src/core/flows.ts", { spy: true });
 vi.mock("../src/core/pool.ts", { spy: true });
@@ -25,6 +25,7 @@ const HOME = getAddress("0x00000000000000000000000000000000000b0b02");
 const [HASH, NOTE] = [toHex(77, { size: 32 }), toHex(7, { size: 32 })];
 const e = (n: number) => parseEther(String(n));
 
+const sent: TxRequest[] = [];
 let usdt: bigint;
 let bnb: bigint;
 /** In the pool, approved unless it says something else. */
@@ -60,7 +61,8 @@ beforeEach(() => {
   [usdt, bnb, notes, down] = [0n, e(0.001), [note(e(50))], []];
   having("ragequit/wasm", "ragequit/zkey", "transact_1x1/wasm", "transact_1x1/zkey");
   vi.clearAllMocks();
-  vi.mocked(tools.connect).mockImplementation((o) => ({ ...o, client: client as never, ways: ways("http://ours", ["http://node"]), send: () => async () => HASH, open: async () => Promise.reject(new Error("not used")) }));
+  vi.mocked(tools.connect).mockImplementation((o) => ({ ...o, client: client as never, ways: ways("http://ours", ["http://node"]), send: () => async (tx) => (sent.push(tx), tx.value && (bnb = 0n), HASH), open: async () => Promise.reject(new Error("not used")) }));
+  sent.length = 0;
   vi.mocked(pools.openPool).mockImplementation(async ({ exitOnly }) => {
     const index = () => {
       if (down.includes("index") && !exitOnly) throw new Error("The pool's public index did not answer. Your money has not moved. Try again in a minute.");
@@ -68,7 +70,7 @@ beforeEach(() => {
     index();
     const session = { exportAccount: async () => ({ notes }), discoverNotes: node(() => {}) };
     pools.insides.set(session, { nullifierOf: () => 0n, latest: () => null });
-    return { session, relayer: null, home: async () => ({ url: "http://relayer" }), sealed: true, latest: () => null, screening: (): Screening | null => null, missed: () => null } as never;
+    return { session, relayer: null, home: exitOnly ? null : async () => ({ url: "http://relayer" }), sealed: true, latest: () => null, screening: (): Screening | null => null, missed: () => null } as never;
   });
   vi.mocked(spend.payments).mockResolvedValue([]);
 });
@@ -165,6 +167,50 @@ it("names what 0xbow has refused, and what it is still checking", async () => {
   expect(says(await sit([WORDS, ""]))).toEqual([waiting, refused]);
   notes = [note(e(40))];
   expect(says(await sit([WORDS, ""]))).toEqual([]);
+});
+
+it("can take out the refused part alone, so that nobody sees what was paid from the rest", async () => {
+  const ONLY = "5  Take only the refused part out of the pool";
+  const [good, bad] = [note(e(40)), note(e(25), "REJECTED", toHex(9, { size: 32 }))];
+  const took = vi.mocked(flows.takeOutInPublic).mockImplementation(async (_, commitment) => {
+    notes = notes.filter((n) => n.commitment !== commitment);
+    return HASH;
+  });
+  notes = [good, bad];
+  const shown = await sit([WORDS, "5", "yes", ""]);
+  expect(shown).toContain(ONLY);
+  expect(took.mock.calls.map((c) => c[1])).toEqual([bad.commitment]);
+  // Not when it is all there is, nor when nothing was refused.
+  for (const l of [[bad], [good]]) {
+    notes = l;
+    expect(await sit([WORDS, ""])).not.toContain(ONLY);
+  }
+});
+
+it("sends the BNB home too once the pool is empty, and says so when it has to stay", async () => {
+  // Who was paid is never asked here, so the payments cannot be read.
+  vi.mocked(spend.payments).mockRejectedValue(new Error("Your earlier payments could not be read in full."));
+  const fits = vi.mocked(spend.bearsOut).mockResolvedValue(true);
+  notes = [note(e(40), "SPENT")];
+  const goes = async (places: Partial<Places> = {}) => {
+    [usdt, bnb, sent.length] = [e(5), e(0.001), 0];
+    const shown = await sit([WORDS, "3", HOME, "yes", () => ((usdt = 0n), "")], places);
+    return [sent.some((tx) => tx.value), shown.includes("\nDone."), shown.includes("The USDT is sent. The BNB stays here")];
+  };
+  expect(await goes()).toEqual([true, true, false]);
+  fits.mockResolvedValue(false);
+  expect(await goes()).toEqual([false, false, true]);
+  // A node of the person's own shows the chain itself.
+  expect(await goes({ own: "http://own" })).toEqual([true, true, false]);
+});
+
+it("says before the way out in public that the deposits tie together what they paid", async () => {
+  notes = [note(e(40)), note(e(30), "ACTIVE", toHex(8, { size: 32 }))];
+  expect(await sit([WORDS, "2", "no", ""])).toContain("so all addresses that got these payments get tied to each other");
+  notes = [note(e(40))];
+  const one = await sit([WORDS, "2", "no", ""]);
+  expect(one).toContain("this refill wallet made that payment");
+  expect(one).not.toContain("tied to each other");
 });
 
 it("names the proof files that a payment in private lacks before it offers one", async () => {

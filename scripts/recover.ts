@@ -193,14 +193,16 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     if (sealed) say("\nThe app will say that this account can spend but not receive in private yet, and ask for its owner wallet. Do not connect it there: that would write the key to your payments on the chain, for good.");
   }
 
-  async function takeOut(notes: Hex[]) {
+  async function takeOut(notes: Hex[], which: "all" | "refused" = "all") {
     if (notes.length) {
       say("\nEveryone will see how much this refill wallet takes out of the pool, and when. It stays visible for ever.");
       // The rest that a payment left over is named in the public record of that payment.
-      say(notes.every(ways.isHome) ? "No refill was paid from this money, so it shows none of your small wallets." : "Some of this money is the rest after a payment. So everyone will also see that this refill wallet made that payment. If it was a refill, they can follow it from your small wallet back to your savings wallet.");
+      const rests = notes.filter((n) => !ways.isHome(n)).length;
+      if (!rests) say("No refill was paid from this money, so it shows none of your small wallets.");
+      else say(`Some of this money is the rest after ${rests > 1 ? `payments from ${rests} deposits. Each deposit names the last payment from it. So everyone will also see that this refill wallet made those payments, and so all addresses that got these payments get tied to each other.` : "a payment. So everyone will also see that this refill wallet made that payment."} If it was a refill, they can follow it from your small wallet back to your savings wallet.`);
       if (!(await yes())) return;
     }
-    say((await k.exit("all")) ? "Done. The money is in the refill wallet." : trouble());
+    say((await k.exit(which)) ? "Done. The money is in the refill wallet." : trouble());
   }
 
   /** `empty`: whether the pool is. As long as it may hold money, the BNB stays here to get it out. */
@@ -212,9 +214,9 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     if (!(await yes())) return;
     // Nobody was asked whom the pool has paid, so only the person can know.
     const all = await k.back(to, true);
-    if (all) return say(empty ? "Done." : "The USDT is sent. The BNB stays here, because getting money out of the pool needs it.");
+    const { usdt, shares, bnb } = k.view().loose!;
+    if (all) return say(!empty ? "The USDT is sent. The BNB stays here, because getting money out of the pool needs it." : bnb > DUST ? 'The USDT is sent. The BNB stays here, because the pool\'s public index does not yet bear out that nothing of yours is left in the pool. Type "look" in a few minutes and send it then. If it stays like this, docs/recovery.md tells how to read the chain itself.' : "Done.");
     // The USDT goes first, so it may have arrived all the same.
-    const { usdt, shares } = k.view().loose!;
     say(`${had - usdt - shares > CENT ? "The USDT is sent. " : ""}${trouble()}`);
   }
 
@@ -255,9 +257,13 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     if (out) say(inside ? "2  Take everything out of the pool into the refill wallet, for everyone to see" : "2  Turn the shares into USDT");
     if (here) say(`3  Send ${empty ? "everything" : "the USDT"} in the refill wallet to another address, for everyone to see`);
     say("4  Show the key that opens this account in 0xbow's own app");
+    // The rest can stay in, so that nobody sees what was paid from it.
+    const only = pool && pool.refused.length > 0 && pool.refused.length < notes.length;
+    if (only) say("5  Take only the refused part out of the pool into the refill wallet, for everyone to see");
     const pick = (await ask('Type the number, "look" to look again, or only Enter to stop: ')).trim();
     if (pick === "1" && most) await payHome(most);
     else if (pick === "2" && out) await takeOut(notes.map((n) => n.commitment));
+    else if (pick === "5" && only) await takeOut(pool.refused.map((n) => n.commitment), "refused");
     else if (pick === "3" && here) await sendAway(loose.usdt + loose.shares, empty);
     else if (pick === "4") await showKey().catch((e) => say(readable(e)));
     else if (!pick) return;

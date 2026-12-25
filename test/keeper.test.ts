@@ -612,6 +612,50 @@ it("says what is left to do when 0xbow has refused the deposit behind an open pa
   expect(spend.payOut).not.toHaveBeenCalled();
 });
 
+it.each([["refused", "REJECTED"], ["checked once more", "PENDING"]])("a payment that was turned away holds up no other when its deposit is %s after all", async (_, status) => {
+  // The pool takes no proof that was made with an older list, so nothing of that one can still go through.
+  vi.mocked(spend.settleAttempt).mockResolvedValue("open");
+  const attempt = { to: SMALL, usdt: String(e(20)), shares: "1", input: NOTE, at: 1, outputs: [HASH], turnedAway: true as const };
+  for (const go of [() => k.refill(20, true), () => k.home(BIG, 200)]) {
+    await ready({ attempt });
+    notes = [note(e(100), status), note(e(500), "ACTIVE", CHANGE)];
+    await k.look();
+    expect(await go(), k.view().trouble ?? "").toBe(true);
+    expect(vi.mocked(spend.payOut).mock.calls.at(-1)![0].repeats).toBeUndefined();
+    expect(kept).not.toHaveProperty("attempt");
+  }
+  // Somebody has spent the same note, and the chain does not say yet who. What is said then stays on the page.
+  await ready({ attempt });
+  notes = [note(e(100), "SPENT"), note(e(500), "ACTIVE", CHANGE)];
+  await k.look();
+  vi.mocked(spend.payOut).mockClear();
+  expect(await k.home(BIG, 50)).toBe(false);
+  expect(spend.payOut).not.toHaveBeenCalled();
+  expect(kept).toHaveProperty("attempt");
+  expect(k.view().trouble).toBe("Your last payment was turned away, and it could not be read just now what became of its money. Nothing was sent now. Try again in a minute.");
+});
+
+it("goes on saying that another tab is busy when 0xbow has approved something meanwhile, or the payments were unread before", async () => {
+  const later = note(e(50), "PENDING", CHANGE);
+  for (const [before, between] of [
+    [() => (notes = [note(e(100)), later]), () => (notes = [note(e(100)), { ...later, status: "ACTIVE" }])],
+    [() => vi.mocked(spend.payments).mockRejectedValueOnce(new Error("Your earlier payments could not be read in full.")), () => {}],
+  ]) {
+    await ready();
+    before!();
+    const t = tools();
+    t.store.withLock = async () => {
+      throw new Busy();
+    };
+    k.stop();
+    k = createKeeper(t);
+    await k.look();
+    between!();
+    expect(await k.refill(20)).toBe(false);
+    expect(k.view().trouble).toContain("is busy with another step");
+  }
+});
+
 it("remembers how much of what 0xbow refused was taken out again, as long as its lists can be read", async () => {
   const mine = { ...note(e(20), "PENDING", toHex(8, { size: 32 })), label: "0x8" as Hex };
   [registered, notes] = [true, [mine, note(e(50))]];
@@ -621,7 +665,12 @@ it("remembers how much of what 0xbow refused was taken out again, as long as its
   expect(k.view().pool).not.toHaveProperty("denied");
   notes = [{ ...mine, status: "EXITED" }, note(e(50))];
   await k.look();
-  expect(k.view().pool).toMatchObject({ refused: [], denied: e(20) });
+  expect(k.view().pool).toMatchObject({ refused: [], denied: [e(20)] });
+  // The newest first, and each by itself: together they are no money that ever came back.
+  const older = { ...mine, commitment: toHex(9, { size: 32 }), value: String(e(70)), createdAtBlock: "0x0" as Hex, status: "EXITED" };
+  notes = [older, { ...mine, status: "EXITED" }];
+  await k.look();
+  expect(k.view().pool).toMatchObject({ denied: [e(20), e(70)] });
   // What a payment has spent did not come back.
   notes = [{ ...mine, status: "SPENT" }, note(e(50))];
   await k.look();
@@ -1330,6 +1379,95 @@ it("opens the account anew when another tab has put another wallet in the place 
   expect(opens).toEqual([D, other]);
 });
 
+it("does nothing for the wallet on the screen once another tab has opened another one", async () => {
+  const words = "Another refill wallet has been opened in this browser meanwhile, perhaps in another tab, so nothing was done.";
+  const presses: Record<string, () => Promise<unknown>> = {
+    refill: () => k.refill(20, true),
+    home: () => k.home(BIG, 20, true),
+    start: () => k.start(),
+    back: () => k.back(BIG, true),
+    exit: () => k.exit("all"),
+    use: () => k.use(OTHER),
+    forget: () => k.forget(),
+  };
+  for (const [what, press] of Object.entries(presses)) {
+    await ready();
+    [bnb, usdt, sent.length] = [e(0.01), e(50), 0];
+    // The browser tells this tab a moment later, or while it waits for an answer.
+    kept = { words: OTHER_WORDS, small: [{ at: ROUTER, since: 1 }], payers: [] };
+    expect(await press(), what).toBe(false);
+    expect(k.view().trouble, what).toBe(words);
+    expect(kept, what).toEqual({ words: OTHER_WORDS, small: [{ at: ROUTER, since: 1 }], payers: [] });
+  }
+  for (const f of [spend.payOut, flows.shield, flows.takeOutInPublic]) expect(f).not.toHaveBeenCalled();
+  expect(sent).toEqual([]);
+  await ready();
+  kept = { words: OTHER_WORDS, small: [], payers: [] };
+  await expect(k.check(OTHER)).rejects.toThrow(words);
+  expect([await k.words(), k.view().trouble]).toEqual([null, words]);
+});
+
+it("offers no payment while it is not read again what became of one that another tab has settled", async () => {
+  const attempt = { to: SMALL, usdt: String(e(5)), shares: "1", input: NOTE, at: 1, outputs: [HASH] };
+  vi.mocked(spend.settleAttempt).mockResolvedValue("open");
+  await ready({ attempt });
+  expect(k.view()).toMatchObject({ open: attempt, payments: [], counts: expect.anything() });
+  // The other tab has seen it arrive and strikes it out. The index takes its time.
+  delete kept!.attempt;
+  let answer = () => {};
+  session.discoverNotes.mockImplementationOnce(() => new Promise<void>((r) => (answer = r)));
+  const looking = k.look();
+  await vi.waitFor(() => expect(k.view().open).toBeNull());
+  expect(k.view()).toMatchObject({ payments: null, counts: null });
+  answer();
+  await looking;
+  expect(k.view()).toMatchObject({ payments: [], counts: expect.anything() });
+});
+
+it("pays nothing when money has left the pool since the page last showed what is in it, from another tab or another device", async () => {
+  const pays = vi.mocked(spend.payOut).mockImplementation(async (o) => {
+    await o.still?.();
+    return { state: "done", txHash: HASH, received: o.usdt };
+  });
+  for (const press of [() => k.refill(5, true), () => k.home(BIG, 5)]) {
+    await ready();
+    expect(await press(), k.view().trouble ?? "").toBe(true);
+    // Another device has paid. This page looks every five minutes only.
+    notes = [note(e(100), "SPENT"), note(e(95), "ACTIVE", N2)];
+    expect(await press()).toBe(false);
+    expect(k.view().trouble).toBe("A payment has left the pool since this page last looked, from another tab or another device. So nothing was sent now. Look at your balances before you go on.");
+    // By now the page shows it.
+    expect(await press(), k.view().trouble ?? "").toBe(true);
+    // Money that came in or was approved meanwhile is no reason.
+    notes.push(note(e(30), "ACTIVE", N1));
+    expect(await press(), k.view().trouble ?? "").toBe(true);
+    // Pressed while a look was reading it.
+    notes = [note(e(100), "SPENT"), note(e(95), "SPENT", N2), note(e(90), "ACTIVE", HASH), note(e(30), "ACTIVE", N1)];
+    const looking = k.look();
+    const pressed = press();
+    await looking;
+    expect(await pressed).toBe(false);
+  }
+  expect(pays).toHaveBeenCalled();
+});
+
+it("does not say that the pool is empty while it reads a first deposit that another tab has seen land", async () => {
+  bnb = e(0.01);
+  registered = true;
+  await start({ deposit: { hash: HASH, count: 3, commitment: NOTE, at: Math.floor(Date.now() / 1000) } });
+  expect(k.view()).toMatchObject({ sent: { hash: HASH }, pool: { ready: [], waiting: [] } });
+  delete kept!.deposit;
+  notes = [note(e(30), "PENDING")];
+  let answer = () => {};
+  session.discoverNotes.mockImplementationOnce(() => new Promise<void>((r) => (answer = r)));
+  const looking = k.look();
+  await vi.waitFor(() => expect(k.view().sent).toBeNull());
+  expect(k.view().pool).toBeNull();
+  answer();
+  await looking;
+  expect(k.view().pool!.waiting).toHaveLength(1);
+});
+
 it("looks for new notes each time, and not only when it opens the account", async () => {
   await ready();
   const before = session.discoverNotes.mock.calls.length;
@@ -1787,4 +1925,95 @@ it("passes on why a history can never be read here, and still lets the person re
   expect(k.view().trouble).toContain("could not read the whole history");
   expect(await k.refill(20, true), k.view().trouble ?? "").toBe(true);
   vi.unstubAllGlobals();
+});
+
+it("takes no contract, no wallet of its own and not the small wallet itself for the savings wallet", async () => {
+  await ready();
+  const other = "0x6666666666666666666666666666666666666666";
+  for (const [typed, why] of [[USDT, "belongs to a contract"], ["0x0000000000000000000000000000000000000000", "belongs to a contract"], [k.view().address!, "This is your refill wallet"], [other, "This is the small wallet itself"]] as const) {
+    await expect(k.check(other, typed), typed).rejects.toThrow(why);
+    expect(await k.use(other, typed), typed).toBe(false);
+    expect(k.view().trouble).toContain(why);
+  }
+  // It still sees its money: no question about the small wallet names one that it calls the big one.
+  expect(await k.use(other, BIG)).toBe(true);
+  await k.look();
+  expect(k.view()).toMatchObject({ trouble: null, pool: { ready: [{}] } });
+});
+
+it("does not call the pool empty because its public list says so when that does not fit the payments: the way out then reads the chain", async () => {
+  const out = vi.mocked(flows.takeOutInPublic).mockResolvedValue(HASH);
+  // By the list's word this one is spent. It was put into the row of somebody else.
+  vi.mocked(spend.payments).mockRejectedValue(new Error("Your earlier payments could not be read in full."));
+  await ready();
+  const t = tools();
+  const honest = { exportAccount: async () => ({ notes: [note(e(60))] }), discoverNotes: async () => {} };
+  notes = [note(e(60), "SPENT")];
+  k.stop();
+  k = createKeeper({ ...t, open: async (a, o = {}) => ({ ...(await t.open(a, o)), ...(o.exitOnly && { session: honest }) }) as never });
+  await k.look();
+  expect(k.view()).toMatchObject({ pool: { ready: [] }, payments: null, unread: true });
+  // Nobody can say that the pool is empty, so the BNB stays for the way out.
+  bnb = e(0.001);
+  expect(await k.back(BIG), k.view().trouble ?? "").toBe(true);
+  expect(sent.filter((tx) => tx.value)).toEqual([]);
+  expect(await k.exit("all"), k.view().trouble ?? "").toBe(true);
+  expect(out.mock.calls.map((c) => c[1])).toEqual([NOTE]);
+  // Then the chain has said so.
+  expect(await k.back(BIG), k.view().trouble ?? "").toBe(true);
+  expect(sent.filter((tx) => tx.value)).toHaveLength(1);
+});
+
+it("sends the BNB home without knowing who was paid when the list bears out that the pool is empty, or BNB Chain itself was asked", async () => {
+  vi.mocked(spend.payments).mockRejectedValue(new Error("Your earlier payments could not be read in full."));
+  const fits = vi.mocked(spend.bearsOut).mockResolvedValue(false);
+  await ready();
+  notes = [note(e(60), "SPENT")];
+  await k.look();
+  const gone = async () => {
+    [bnb, sent.length] = [e(0.001), 0];
+    expect(await k.back(BIG), k.view().trouble ?? "").toBe(true);
+    return sent.some((tx) => tx.value);
+  };
+  expect(await gone()).toBe(false);
+  fits.mockResolvedValue(true);
+  expect(await gone()).toBe(true);
+  // A pool that was opened to take money out in public has read the chain, and no list.
+  fits.mockResolvedValue(false);
+  k.stop();
+  const t = tools();
+  k = createKeeper({ ...t, open: (a) => t.open(a, { exitOnly: true }) });
+  await k.look();
+  expect(await gone()).toBe(true);
+});
+
+it("does not go on saying that nothing was sent once it has seen the payment", async () => {
+  await ready();
+  const away = "The payment was turned away, so nothing was sent. Your money is still in the pool. Try again in a minute.";
+  vi.mocked(spend.payOut).mockImplementationOnce(async ({ save }) => {
+    await save({ to: SMALL, usdt: String(e(20)), shares: "1", input: NOTE, at: 1, outputs: [HASH], turnedAway: true });
+    throw new Error(away);
+  });
+  // It says no and sends it all the same.
+  vi.mocked(spend.settleAttempt).mockResolvedValueOnce("unspent").mockResolvedValue("done");
+  expect(await k.refill(20)).toBe(false);
+  expect(k.view().trouble).toBe(away);
+  await k.look();
+  expect(k.view()).toMatchObject({ trouble: "Your last payment went through after all. Look at your small wallet before you go on.", by: "command" });
+  expect(kept).not.toHaveProperty("attempt");
+});
+
+it("believes no node that denies what it has seen itself: that this wallet has an account in the pool", async () => {
+  await ready();
+  bnb = e(0.001);
+  registered = false;
+  await k.look();
+  expect(k.view()).toMatchObject({ pool: { ready: [{ shares: e(100) }] }, trouble: expect.stringContaining("BNB Chain did not answer") });
+  // The BNB is needed to get that money out.
+  usdt = e(5);
+  expect(await k.back(BIG), k.view().trouble ?? "").toBe(true);
+  expect(sent.filter((tx) => tx.value)).toEqual([]);
+  registered = true;
+  await k.look();
+  expect(k.view().trouble).toBeNull();
 });

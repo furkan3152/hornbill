@@ -11,6 +11,7 @@ export interface Port {
   postMessage(message: unknown, transfer: Transferable[]): void;
   addEventListener(type: "message", hear: (e: MessageEvent) => void): void;
   start?(): void;
+  close?(): void;
 }
 /** The same functions in another thread: every answer is a promise. */
 export type Far<T> = { [K in keyof T]: T[K] extends (...a: infer A) => infer R ? (...a: A) => Promise<Awaited<R>> : never };
@@ -96,7 +97,9 @@ export async function reachKeeper<K extends Keeper = Keeper>(port: Port): Promis
       return () => void watchers.delete(fn);
     },
   };
-  return new Proxy(near, { get: (own, name) => own[name as "view"] ?? far[name as keyof typeof far] }) as FarKeeper<K>;
+  // As long as the door is open, both sides keep the whole run.
+  const stop = () => (far as Far<Pick<Keeper, "stop">>).stop().finally(() => port.close?.());
+  return new Proxy({ ...near, stop }, { get: (own, name) => own[name as "view"] ?? far[name as keyof typeof far] }) as FarKeeper<K>;
 }
 
 /** So long nothing may be heard of a worker, or of the server. */

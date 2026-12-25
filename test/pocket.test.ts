@@ -69,7 +69,7 @@ describe("the server's answer about one address", () => {
   let node: (body: any) => Response;
   const list = (...pairs: [string, string | null, object?][]) => ({ transfers: pairs.map(([from, to, more]) => ({ from, to, category: "erc20", hash: `0x${"ab".repeat(32)}`, metadata: { blockTimestamp: "2026-12-20T10:00:00.000Z" }, rawContract: { value: "0x1", address: SHOP }, ...more })) });
   const coin = (value: bigint, address: string | null = USDT) => ({ rawContract: { value: `0x${value.toString(16)}`, address }, ...(address === null && { category: "external" }) });
-  const both = (a: object, b: object = list()) => () => Response.json([{ jsonrpc: "2.0", id: 0, result: a }, { jsonrpc: "2.0", id: 1, result: b }]);
+  const both = (a: object, b: object = list()) => () => Response.json([{ jsonrpc: "2.0", id: 0, result: a }, { jsonrpc: "2.0", id: 1, result: b }, { jsonrpc: "2.0", id: 2, result: "0x38" }]);
   const load = async () => (await import("../server/links.ts")).POST;
   const ask = async (of: unknown, ip = "1.2.3.4") => (await load())(new Request("http://x/", { method: "POST", headers: { "x-client-ip": ip }, body: JSON.stringify({ of }) }));
   beforeEach(() => {
@@ -88,7 +88,7 @@ describe("the server's answer about one address", () => {
     node = both(list([MAIN, POCKET], [MAIN.toLowerCase(), POCKET]), list([POCKET, SHOP], [POCKET, null]));
     const r = await ask(POCKET);
     expect(await r.json()).toEqual({ with: [MAIN.toLowerCase(), SHOP.toLowerCase()], complete: true, last: [] });
-    const p = asked[0]!.body.map((c: any) => c.params[0]);
+    const p = asked[0]!.body.slice(0, 2).map((c: any) => c.params[0]);
     expect(p.map((x: any) => [x.toAddress, x.fromAddress])).toEqual([[POCKET, undefined], [undefined, POCKET]]);
     for (const x of p) expect(x).toMatchObject({ category: ["external", "internal", "erc20"], fromBlock: "0x0", excludeZeroValue: true, order: "desc", withMetadata: true });
   });
@@ -112,7 +112,8 @@ describe("the server's answer about one address", () => {
   });
   it("fails instead of calling a wallet clean, and never shows the node's address", async () => {
     const bad: (() => Response)[] = [
-      () => Response.json([{ id: 0, result: list() }, { id: 1, error: { message: "https://node.example/v2/secret-node-key" } }]),
+      () => Response.json([{ id: 0, result: list() }, { id: 1, error: { message: "https://node.example/v2/secret-node-key" } }, { id: 2, result: "0x38" }]),
+      () => Response.json([{ id: 0, result: list() }, { id: 1, result: list() }, { id: 2, error: { message: "https://node.example/v2/secret-node-key" } }]),
       () => Response.json([{ id: 0, result: list() }]),
       () => new Response("https://node.example/v2/secret-node-key", { status: 500 }),
       () => new Response("x".repeat(4_000_001)),

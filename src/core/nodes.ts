@@ -56,11 +56,21 @@ export interface Ways {
   inPublic(): void;
 }
 
+/** Milliseconds that a public node has for an answer. */
+const PATIENCE = 15_000;
 export function ways(ours: string, nodes: readonly string[]): Ways {
   const homes = new Set<string>();
   const aways = new Set<string>();
   const server = http(ours, { timeout: 30_000 })({ chain: bsc });
-  const anyone = fallback(nodes.map((url) => http(url, { timeout: 15_000 })))({ chain: bsc });
+  const line = nodes.map((url) => http(url, { timeout: PATIENCE }));
+  const inLine = () => fallback([...line])({ chain: bsc });
+  let anyone = inLine();
+  /** One that has let somebody wait to the end is asked last from then on. Otherwise every question would wait for it. */
+  const waited = (asked: typeof anyone, since: number) => {
+    if (asked !== anyone || Date.now() - since < PATIENCE) return;
+    line.push(line.shift()!);
+    anyone = inLine();
+  };
   let working = 0;
   let open = false;
 
@@ -106,7 +116,8 @@ export function ways(ours: string, nodes: readonly string[]): Ways {
   const request = async ({ method, params }: { method: string; params?: unknown }) => {
     const way = whom(method, params);
     if (method === "eth_sendRawTransaction") home(keccak256((params as [Hex])[0]));
-    const answer = await way.request({ method, params } as never);
+    const since = Date.now();
+    const answer = await way.request({ method, params } as never).finally(() => way !== server && waited(way as typeof anyone, since));
     if (method === "eth_getLogs") learn(answer);
     return answer;
   };

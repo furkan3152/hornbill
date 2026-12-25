@@ -10,6 +10,7 @@ import { poolAbi } from "./abi.ts";
 import { LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./config.ts";
 import { type Payee, payee, payees, transfers } from "./payout.ts";
 import { insides } from "./pool.ts";
+import type { PublicSpend } from "./record.ts";
 import { NAME } from "../name.ts";
 import { tooOften } from "../readable.ts";
 
@@ -110,6 +111,7 @@ export async function pickNote(session: EvmPoolSession, shares: bigint): Promise
 /** The note of an earlier try. Only with exactly this one can no more than one of the two succeed. */
 async function sameNote(session: EvmPoolSession, input: Hex, least: bigint, most: (value: bigint) => bigint): Promise<Hex> {
   const note = find(await notesOf(session), input);
+  if (note?.status === "REJECTED" || note?.status === "PENDING") throw new Error(`0xbow no longer approves the deposit that your last try was to come from, so it was turned away and nothing was sent. ${STAYS}`);
   if (note?.status !== "ACTIVE") throw new Error("The money of your last try is no longer there to spend: it may have gone through. Look at your balances before you try again.");
   if (BigInt(note.value) < least) throw new Error(`After your last try only the part of your money that it was to use can leave the pool next. That is enough for ${most(BigInt(note.value))} USDT at most, so nothing was sent.`);
   return input;
@@ -121,7 +123,12 @@ const shareAbi = parseAbi(["function previewDeposit(uint256) view returns (uint2
 export function checkPayout(q: { feeAmount?: unknown; feeCommitment?: Partial<Terms> } | null, want: { to: Address; net: bigint; gas: boolean }): { signed: Terms; shares: bigint; fee: bigint } {
   const c = q?.feeCommitment;
   if (!c || typeof c.data !== "string" || typeof c.expiration !== "number" || typeof c.signedRelayerCommitment !== "string") throw strange("parts missing");
-  const [r] = decodeAbiParameters(PAYOUT_ROUTING_ABI, c.data) as unknown as [{ recipient: Address; feeRecipient: Address; feeAmount: bigint; nativeGas: bigint }];
+  let r: { recipient: Address; feeRecipient: Address; feeAmount: bigint; nativeGas: bigint };
+  try {
+    [r] = decodeAbiParameters(PAYOUT_ROUTING_ABI, c.data) as unknown as [typeof r];
+  } catch {
+    throw strange("parts missing");
+  }
   if (!same(r.recipient, want.to)) throw strange("another receiver than yours");
   if (String(r.feeAmount) !== String(c.feeAmount) || String(r.feeAmount) !== String(q.feeAmount) || r.feeRecipient === zeroAddress) throw strange("two different fees");
   const shares = want.net + r.feeAmount;
@@ -191,9 +198,11 @@ const madeBy = (p: { proof: { publicSignals: readonly string[] }; inputNullifier
  * or, with another receiver or sum, takes its place, and spends the same note either
  * way: of two that spend one note, at most one can go through, whatever became of the
  * first. A payment that the pool turns down is tried again here in the same way.
+ * `still` throws when the screen on which this was pressed is out of date. It is asked
+ * once the newest list is there, and only when another note could pay a second time.
  */
-export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void | Promise<void>; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
-  const { session, client, relayer, to, usdt, gas, home, save, onStage } = o;
+export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolean; save: (a: Attempt | null) => void | Promise<void>; still?: () => Promise<void>; onStage?: (s: SpendStage) => void; repeats?: Attempt }): Promise<Relayed> {
+  const { session, client, relayer, to, usdt, gas, home, save, still, onStage } = o;
   let { repeats } = o;
   /** What was written before the payment was handed over is enough to find it again, so a full disk stops nothing after that. */
   const note = async (a: Attempt | null) => {
@@ -220,6 +229,7 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
     // If the fee has risen since the same payment was tried, a little less stays behind: better than a try that nobody can repeat.
     const fee = BigInt(signed.feeAmount);
     const most = (value: bigint) => (usdt * (value - LEFT_IN - fee)) / ((shares - fee) * 10n ** 18n);
+    if (!repeats) await still?.();
     const input = repeats ? await sameNote(session, repeats.input, again(repeats) ? shares : shares + LEFT_IN, most) : await pickNote(session, shares);
 
     let attempt: Attempt = {
@@ -309,6 +319,25 @@ const listedFor = (session: EvmPoolSession, spent: Note) => {
   return { nullifier, listed: latest()?.spends.find((s) => s.nullifiers.includes(String(nullifier))) };
 };
 /**
+ * What this account put into a payment on the list has to be what left the pool and what came back to
+ * it. If it is not, the list has written the note's number into a row where it does not belong.
+ */
+function addsUp(session: EvmPoolSession, mine: Note[], row: PublicSpend): boolean {
+  const { nullifierOf } = insides.get(session)!;
+  const made = row.outputs.map(BigInt);
+  const worth = (its: (n: Note) => boolean) => mine.reduce((s, n) => s + (its(n) ? BigInt(n.value) : 0n), 0n);
+  return worth((n) => row.nullifiers.includes(String(nullifierOf(n.commitment)))) === row.shares + worth((n) => made.includes(BigInt(n.commitment)));
+}
+/** Whether the public list alone bears out that this account spent every note which counts as spent. Nobody is asked, not even who was paid. */
+export async function bearsOut(session: EvmPoolSession): Promise<boolean> {
+  const mine = await notesOf(session);
+  return mine.filter((n) => n.status === "SPENT").every((n) => {
+    const { listed } = listedFor(session, n);
+    // What only moved inside the pool has no sum on the list. See payments().
+    return !!listed && (listed.shares === 0n || addsUp(session, mine, listed));
+  });
+}
+/**
  * The transaction that spent a note, proven by the number that this account's key
  * alone gives. Nobody's word is taken for it. The pool's public list names it. One
  * that is newer than the list is known by its hash, or by the change it left. The
@@ -350,6 +379,7 @@ async function look(session: EvmPoolSession, client: PoolReader, a: Attempt): Pr
   const its = (made: readonly bigint[]) => !!a.outputs?.some((o) => made.includes(BigInt(o)));
   const { listed } = listedFor(session, note);
   const another = !!listed && !its(listed.outputs.map(BigInt));
+  if (another && !addsUp(session, mine, listed)) return { state: "open" };
   const tx = another ? null : await leavingOf(session, client, mine, note, a.txHash);
   const received = tx && its(tx.made) ? arrived(tx.logs, a.to) : 0n;
   if (received > 0n) return { state: "done", txHash: tx!.hash, received };
@@ -405,7 +435,7 @@ export async function payments(session: EvmPoolSession, client: PoolReader, ask:
       const made = listed?.outputs.map(BigInt) ?? tx?.made ?? [];
       const change = mine.find((m) => made.includes(BigInt(m.commitment)));
       const who = listed ? known.get(listed.hash) : tx && payee(tx.logs);
-      if (!change || !who) throw unread();
+      if (!change || !who || (listed?.shares && !addsUp(session, mine, listed))) throw unread();
       const { hash, shares } = (listed ?? tx)!;
       paid.set(hash, { ...who, shares, time: listed?.time ?? Number(change.createdAtBlock), hash, spent: [...(paid.get(hash)?.spent ?? []), note.commitment] });
     }

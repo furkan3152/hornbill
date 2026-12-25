@@ -21,9 +21,9 @@ export function accountOf(words: string): RefillWallet {
   return { ...hdKeyToAccount(HDKey.fromMasterSeed(seed)), seal: sealOf(seed) };
 }
 
-/** The words as somebody typed or pasted them, with or without numbers. Throws a sentence that says what is wrong. */
+/** The words as somebody typed or pasted them: with numbers, bullets or signs that nobody sees, or on a Turkish keyboard. Throws a sentence that says what is wrong. */
 export function readWords(typed: string): string {
-  const words = typed.normalize("NFKD").toLowerCase().replace(/[\d.,;:()]+/g, " ").split(/\s+/).filter(Boolean);
+  const words = typed.normalize("NFKD").toLowerCase().replace(/[\p{M}\u00ad\u200c\u200d\u2060]/gu, "").replace(/ı/g, "i").split(/\P{L}+/u).filter(Boolean);
   if (words.length === 0) throw new Error(`Type the ${COUNT} words.`);
   if (words.length !== COUNT) throw new Error(`${words.length === 1 ? "This is 1 word" : `These are ${words.length} words`}. There should be ${COUNT}.`);
   const unknown = [...new Set(words.filter((w) => !english.includes(w)))].map((w) => `“${w.slice(0, 20)}”`);
@@ -97,10 +97,8 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
     const raw = await account.signTransaction({ ...call, type: "legacy", chainId: CHAIN_ID, nonce, gasPrice: fairPrice(price), gas: withGasMargin(estimate) });
     const hash = keccak256(raw);
     await onSent?.(hash, nonce);
-    await chain.sendRawTransaction({ serializedTransaction: raw }).catch((e) => {
-      // A node checks this first, so then nothing went out. After any other trouble it may have.
-      if (isNoFee(e)) throw new NoFee();
-    });
+    // A node checks this first, so then nothing should have gone out. After any other trouble it may have.
+    const unpaid = await chain.sendRawTransaction({ serializedTransaction: raw }).then(() => false, isNoFee);
     for (let i = 0; i < LOOKS; i++) {
       const receipt = await chain.getTransactionReceipt({ hash }).catch(() => null);
       if (receipt?.status === "success") {
@@ -108,6 +106,7 @@ export function sender(account: LocalAccount, chain: SendingChain): Send {
         return hash;
       }
       if (receipt) throw new Error("This step failed on BNB Chain. Your money has not moved.");
+      if (unpaid && i > 0) throw new NoFee();
       await pause(LOOK_EVERY);
     }
     throw new Unconfirmed(hash, nonce);

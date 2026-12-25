@@ -98,8 +98,8 @@ export interface PoolNotes {
   ready: PoolNote[];
   waiting: PoolNote[];
   refused: PoolNote[];
-  /** Shares of refused deposits that were taken out again. That money may lie in the refill wallet now, and would only be refused once more. */
-  denied?: bigint;
+  /** Shares of refused deposits that were taken out again, the newest first. That money may lie in the refill wallet now, and would only be refused once more. */
+  denied?: bigint[];
 }
 
 /** This account's money in the pool. A deposit that was used up leaves an empty note behind, which is nothing to anyone. */
@@ -126,12 +126,13 @@ export async function screened(notes: PoolNotes, lists: Screening | null): Promi
 }
 
 /** See `denied` above. `still`: the refused ones that are in the pool. */
-export async function deniedBefore(session: EvmPoolSession, lists: Screening, still: readonly PoolNote[]): Promise<bigint> {
+export async function deniedBefore(session: EvmPoolSession, lists: Screening, still: readonly PoolNote[]): Promise<bigint[]> {
   const poseidon = await PoseidonHashService.create();
   const { notes } = await session.exportAccount();
   return notes
     .filter((n) => n.tokenId.toLowerCase() === PP_USDT.toLowerCase() && n.status !== "SPENT" && !still.some((s) => s.commitment === n.commitment) && lists.refused.has(BigInt(poseidon.hash([n.label]))))
-    .reduce((sum, n) => sum + BigInt(n.value), 0n);
+    .sort((a, b) => Number(BigInt(b.createdAtBlock) - BigInt(a.createdAtBlock)))
+    .map((n) => BigInt(n.value));
 }
 
 /** Turns pool shares that sit in the wallet into USDT: the last two steps of taking a deposit back. */

@@ -364,16 +364,11 @@ try {
   check(back > parseEther("29"), `only ${formatEther(back)} USDT went back`);
   log("with nobody left but BNB Chain, the rest went home in public");
 
-  // The BNB stays until somebody can say that the pool is empty.
-  check((await client.getBalance({ address: D })) > parseEther("0.0005"), "the BNB went away too early");
+  // The way out in public has read BNB Chain itself, so it is known that the pool is empty, and the BNB goes along.
+  check((await client.getBalance({ address: D })) < parseEther("0.00002"), "BNB stayed behind");
   fork.down = null;
   await phone.sees("Nothing of yours is in the pool now.", 60_000);
   await phone.shot("phone-empty");
-  await phone.press("Take money out");
-  await phone.page.getByLabel("To your savings wallet").fill(big.address);
-  await phone.press("Send back the rest");
-  await phone.page.getByRole("dialog").waitFor({ state: "detached", timeout: 60_000 });
-  check((await client.getBalance({ address: D })) < parseEther("0.00002"), "BNB stayed behind");
   check(named("ours", near).length === 0, "our own server heard of the refill wallet");
   await phone.press("Take money out");
   await phone.press("12 words");
@@ -381,7 +376,7 @@ try {
   await phone.press("Forget them in this browser");
   await phone.title("They see your pocket. Not your savings.");
   check((await phone.page.evaluate("localStorage.length")) === 0, "something was left in this browser");
-  log("the last BNB followed, and the phone forgot the words");
+  log("the pool answers again and is empty, and the phone forgot the words");
 
   said.push(await w.written());
   check((await leaks(said.join("\n"), words)).length === 0, "the words or a key that has to stay on the device got out");

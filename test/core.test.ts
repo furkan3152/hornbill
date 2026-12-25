@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { AUTH_TYPE_DIRECT_KEY, EvmAddressFieldConverter, MerkleService, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
-import { type Address, type Hex, numberToHex, toFunctionSelector } from "viem";
+import { type Address, type Hex, numberToHex, toFunctionSelector, toHex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POOL, PUBLIC_NODES, RELAYER_URL, firstRefill, servicesAt } from "../src/core/config.ts";
-import { deriveKeys } from "../src/core/pool.ts";
+import { assertEveryNote, deriveKeys } from "../src/core/pool.ts";
 import { LIVE, lookAtIndex, parsePublicRecord } from "../src/core/record.ts";
 import { accountOf } from "../src/core/words.ts";
 import { shelf } from "../src/shelf.ts";
@@ -246,6 +246,16 @@ describe("the page and everybody it asks", () => {
     await k.look();
     await k.stop();
     expect(k.view()).toMatchObject({ pool: { ready: [], waiting: [], refused: [] }, trouble: null });
+  });
+  it("asks anew for the notes that are newer than the index, for a node that is a block behind says once that there are none", async () => {
+    const leaf = (n: number) => toHex(n, { size: 32 });
+    const root = async (leaves: Hex[]) => BigInt(await new MerkleService({ hashService: await PoseidonHashService.create() }).computeRoot(leaves));
+    const newest = await root([leaf(1), leaf(2)]);
+    const chain = { readContract: async ({ functionName }: { functionName: string }) => (functionName === "roots" ? newest : 0) };
+    let made = 0;
+    // Each reader keeps what it has heard, like the SDK's.
+    const fresh = () => ({ made: ++made, getStateLeaves: ((had) => async () => had)(made === 1 ? [leaf(1)] : [leaf(1), leaf(2)]) });
+    expect(await assertEveryNote(chain as never, fresh as never)).toMatchObject({ made: 2 });
   });
   it("nor when the index leaves its list of notes out", async () => {
     const { k, heard, asked } = await registered({ notes: undefined });

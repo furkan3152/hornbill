@@ -8,8 +8,8 @@ export const OLD = "This browser is too old for this page. Please update it.";
 /** The youngest functions that the page and its workers cannot do without. Any other that is missing shows in the error. */
 export const isOld = (e?: unknown) => e instanceof ReferenceError || !AbortSignal.timeout || (!!globalThis.document && !globalThis.HTMLDialogElement?.prototype.showModal);
 
-/** A part that did not come, or came empty or cut off. Every browser has words of its own for it. */
-export const isPart = (e: unknown) => (e instanceof TypeError && /module/i.test(e.message)) || (e instanceof SyntaxError && !/JSON/i.test(e.message));
+/** A part that did not come, or came empty or cut off. Every browser has words of its own for it. The other syntax errors are answers that nobody could read. */
+export const isPart = (e: unknown) => (e instanceof TypeError && /module/i.test(e.message)) || (e instanceof SyntaxError && !/JSON|BigInt/i.test(e.message));
 
 /** Asks our own server why. After a release it no longer has the parts of the page before, and it gives each network so much a day. */
 export async function why(e: unknown): Promise<string> {

@@ -7,7 +7,7 @@ import { LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, RELAYER_ADDRESS, USDT, mostOut 
 import type { Payee } from "../src/core/payout.ts";
 import { insides } from "../src/core/pool.ts";
 import type { PublicSpend } from "../src/core/record.ts";
-import { type Attempt, type PoolReader, assertReceiver, checkPayout, payOut, payments, pickNote, settleAttempt } from "../src/core/spend.ts";
+import { type Attempt, type PoolReader, assertReceiver, bearsOut, checkPayout, payOut, payments, pickNote, settleAttempt } from "../src/core/spend.ts";
 
 const SMALL = getAddress("0x00000000000000000000000000000000000b0b02");
 const THIEF = getAddress("0x00000000000000000000000000000000000badbd");
@@ -232,6 +232,9 @@ describe("when something goes wrong on the way", () => {
     expect(second).toMatchObject({ to: THIEF, input: NOTE, outputs: [makes] });
     [note.status, listed] = ["SPENT", [row(TX, NOTE, MADE)]];
     const client = chain({ receipt: () => receipt(e(20)) });
+    // The list can write a number into any row. In the right one the sums add up.
+    expect(await settleAttempt({ session, client, attempt: second })).toBe("open");
+    notes.push({ ...note, commitment: MADE, value: String(e(50) - listed[0]!.shares), status: "ACTIVE" });
     expect(await settleAttempt({ session, client, attempt: second })).toBe("lost");
     expect(await settleAttempt({ session, client, attempt: first })).toBe("done");
   });
@@ -333,6 +336,15 @@ describe("when something goes wrong on the way", () => {
       const first = toHex(98, { size: 32 });
       relay = async () => Response.json({ txHash: it.proofs() > 1 ? TX : first });
       await check(it, chain({ receipt: (hash) => (hash === first ? { status: "reverted", logs: [] } : receipt(e(20))) }));
+    });
+    it.each(["REJECTED", "PENDING"])("and its deposit is no longer approved (%s): the money has gone nowhere", async (status) => {
+      const { note, session } = account();
+      relay = async () => {
+        note.status = status;
+        return new Response("reverted with 0xbc158616", { status: 400 });
+      };
+      await expect(pay(session)).rejects.toThrow("0xbow no longer approves the deposit that your last try was to come from, so it was turned away and nothing was sent. Your money is still in the pool.");
+      expect(saved.at(-1)).toMatchObject({ turnedAway: true });
     });
     it("but not for ever", async () => {
       const { session, spies } = account();
@@ -440,6 +452,24 @@ describe("when something goes wrong on the way", () => {
     expect(saved.at(-1)).toBe(older);
     expect(handed()).toEqual([]);
   });
+  it("is not made when the screen it was pressed on is out of date, which shows in the newest list only", async () => {
+    let refreshed = 0;
+    const { session } = account();
+    const s = session as { discoverNotes: () => Promise<unknown> };
+    const discover = s.discoverNotes.bind(s);
+    s.discoverNotes = () => (refreshed++, discover());
+    const still = vi.fn(async () => {
+      expect(refreshed).toBe(1);
+      throw new Error("Look at your balances.");
+    });
+    await expect(pay(session, chain(), { still })).rejects.toThrow("Look at your balances.");
+    expect([saved, handed()]).toEqual([[], []]);
+    // The same note as before can pay only once, so that one may always be tried again.
+    const older: Attempt = { to: SMALL, usdt: String(e(20)), shares: String(sharesOf(e(20)) + FEE), input: NOTE, at: 1, outputs: [toHex(44, { size: 32 })] };
+    still.mockClear();
+    await pay(session, chain(), { still, repeats: older });
+    expect(still).not.toHaveBeenCalled();
+  });
   it("an open one stays written down until the one that takes its place is on its way, even when nothing more can be saved", async () => {
     lost();
     const { session } = account();
@@ -480,10 +510,11 @@ describe("when something goes wrong on the way", () => {
   });
   it("is lost when another device spent the money for something else, and nobody is asked for what", async () => {
     lost();
-    const { session, note } = account();
+    const { session, note, notes } = account();
     await pay(session);
     const attempt = saved.at(-1)!;
     note.status = "SPENT";
+    notes.push({ ...note, commitment: toHex(777, { size: 32 }), value: String(e(50) - sharesOf(e(20)) - FEE), status: "ACTIVE" });
     const looked = vi.fn(() => null);
     const then = now();
     /** How long ago the other one was made, by the chain's own clock. */
@@ -601,7 +632,8 @@ describe("all payments of this account", () => {
   const history = () => {
     const { session, notes, note } = account();
     Object.assign(note, { status: "SPENT", txHash: toHex(1, { size: 32 }) });
-    notes.push({ ...note, commitment: MADE, txHash: TX, createdAtBlock: "0x2", value: String(e(25)) }, { ...note, commitment: LAST, txHash: TX2, createdAtBlock: "0x929", value: "0", status: "ACTIVE" });
+    const left = e(50) - sharesOf(e(20)) - FEE;
+    notes.push({ ...note, commitment: MADE, txHash: TX, createdAtBlock: "0x2", value: String(left) }, { ...note, commitment: LAST, txHash: TX2, createdAtBlock: "0x929", value: String(left - 7n), status: "ACTIVE" });
     listed = [others[0]!, row(TX2, MADE, LAST, { time: 2345, shares: 7n }), row(TX, NOTE, MADE), others[1]!];
     const looked: Hex[] = [];
     const client = chain({ receipt: (hash) => (looked.push(hash), hash === TX ? receipt(e(20)) : receipt(e(10), THIEF, LAST, 9n, MADE)) });
@@ -665,10 +697,31 @@ describe("all payments of this account", () => {
     expect(await all()).toHaveLength(2);
     listed = [row(TX, NOTE, MADE)];
     await expect(all()).rejects.toThrow("could not be read in full");
+    // One note stands in the row of another payment, so the sums do not add up.
+    for (const shares of [6n, 8n]) {
+      listed = full.map((r) => (r.hash === TX2 ? { ...r, shares } : r));
+      await expect(all()).rejects.toThrow("could not be read in full");
+    }
     listed = full;
     h.notes.pop();
     await expect(all()).rejects.toThrow("could not be read in full");
   });
+});
+
+it("tells from the list alone, and asks nobody, whether it bears out that every spent note was spent by this account", async () => {
+  const { session, notes, note } = account();
+  expect(await bearsOut(session)).toBe(true);
+  Object.assign(note, { status: "SPENT" });
+  const left = e(50) - sharesOf(e(20)) - FEE;
+  notes.push({ ...note, commitment: MADE, value: String(left), status: "EXITED" });
+  listed = [row(TX, NOTE, MADE)];
+  expect(await bearsOut(session)).toBe(true);
+  // Its number stands in the row of somebody else.
+  listed = [row(TX, NOTE, toHex(5, { size: 32 }))];
+  expect(await bearsOut(session)).toBe(false);
+  // Or nowhere.
+  listed = [];
+  expect(await bearsOut(session)).toBe(false);
 });
 
 it("refuses receivers nobody can take money out of", () => {
@@ -708,6 +761,7 @@ describe("the terms and the wait", () => {
     const good = { feeAmount: "5", feeCommitment: { data: encodeAbiParameters(PAYOUT_ROUTING_ABI, [{ recipient: SMALL, feeRecipient: RELAYER_ADDRESS, feeAmount: 5n, nativeGas: 0n }] as never), asset: PP_USDT, amountSent: "105", amountReceived: "100", feeAmount: "5", expiration: 5, signedRelayerCommitment: "0x1" } };
     expect(checkPayout(good as never, want)).toMatchObject({ shares: 105n, fee: 5n });
     for (const key of ["data", "expiration", "signedRelayerCommitment"]) expect(() => checkPayout({ ...good, feeCommitment: { ...good.feeCommitment, [key]: undefined } } as never, want), key).toThrow("parts missing");
+    for (const data of ["0x0", "0x", "terms"]) expect(() => checkPayout({ ...good, feeCommitment: { ...good.feeCommitment, data } } as never, want), data).toThrow("parts missing");
     expect(() => checkPayout({ ...good, feeAmount: "4" } as never, want)).toThrow("two different fees");
     expect(() => checkPayout({ ...good, feeCommitment: { ...good.feeCommitment, feeAmount: "4" } } as never, want)).toThrow("two different fees");
   });

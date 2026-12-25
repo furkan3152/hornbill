@@ -280,6 +280,13 @@ export function indexOf(services: Services, rpc: Pick<ViemRPCInteractor, "getLog
   const get = async (url: string): Promise<unknown> => {
     const { pathname, searchParams } = new URL(url);
     if (pathname.endsWith("/event-snapshot/payload")) return look.raw;
+    if (pathname.endsWith("/association-set/leaves")) {
+      // The SDK keeps quiet about it, and shows what has been approved as if it had not been.
+      const unread = () => void (missed ??= new Error("0xbow's list of approved deposits could not be read, so money that it has approved may look as if it were still being checked. Try again in a minute."));
+      const list = await askAgain(url).catch((e) => (unread(), Promise.reject(e)));
+      if (!list) unread();
+      return list;
+    }
     if (!pathname.endsWith("/note-events")) return askAgain(url);
     const [since, until] = [searchParams.get("since") ?? 0, searchParams.get("until") ?? 2n ** 64n].map(BigInt) as [bigint, bigint];
     const events = look.raw.notes.filter(({ blockNumber: n }) => BigInt(n as string) >= since && BigInt(n as string) <= until);
@@ -322,14 +329,16 @@ async function knownAccounts(keystore: Keystore): Promise<Hex[] | null> {
 /**
  * Stops when the index has left out a note: its owner's wallet would look empty. The
  * contract knows older roots too, so the list has to hash to the newest one, or a list
- * that ends too early would pass for whole.
+ * that ends too early would pass for whole. `fresh` makes a new reader for each try: one
+ * never asks again about a block that it has asked about, not even a node that was behind.
  */
-async function assertEveryNote(chain: Chain, vault: Pick<ReturnType<typeof createEvmPoolVaultInteractor>, "getStateLeaves">): Promise<void> {
+export async function assertEveryNote<V extends Pick<ReturnType<typeof createEvmPoolVaultInteractor>, "getStateLeaves">>(chain: Pick<Chain, "readContract">, fresh: () => V): Promise<V> {
   for (let tries = 1; ; tries++) {
+    const vault = fresh();
     const root = await rootOf(await answered(vault.getStateLeaves()));
     const at = await answered(chain.readContract({ address: POOL.poolVault, abi: rootsAbi, functionName: "currentRootIndex" }));
     const newest = await answered(chain.readContract({ address: POOL.poolVault, abi: rootsAbi, functionName: "roots", args: [BigInt(at)] }));
-    if (root && BigInt(root) === newest) return;
+    if (root && BigInt(root) === newest) return vault;
     if (tries === 3) throw new Error("The pool's public list could not be read in full. Your money has not moved. Try again in a minute.");
     // Somebody may have paid at this very moment. What is newer than the index comes from the chain.
     await new Promise((r) => setTimeout(r, 1_500));
@@ -470,8 +479,7 @@ export async function openPool({ account, client, ways, send, circuits, services
   const rpc = chainReader(client, { made: (note) => index?.made(note), spent: (n) => index?.spent(n) ?? 0, reach: () => index?.latest().record.toBlock }, unread);
   const keystore = createEvmKeystoreInteractor({ rpcInteractor: rpc, contractAddress: POOL.keystore, deploymentBlock: KEYSTORE_START_BLOCK }, { seed: record?.keystoreLeaves as never });
   if (!(await knownAccounts(keystore))) throw new Error("The pool's list of accounts could not be read in full. Nothing was moved. Try again in a minute.");
-  const vault = record && createEvmPoolVaultInteractor({ rpcInteractor: rpc, contractAddress: POOL.poolVault, deploymentBlock: POOL_START_BLOCK }, { seed: record.stateLeaves as never });
-  if (vault) await assertEveryNote(client, vault);
+  const vault = record && (await assertEveryNote(client, () => createEvmPoolVaultInteractor({ rpcInteractor: rpc, contractAddress: POOL.poolVault, deploymentBlock: POOL_START_BLOCK }, { seed: record.stateLeaves as never })));
 
   index = look && indexOf(services, rpc, ways, look);
   const at = (url: string): RelayerInfo => ({ url, name: "0xbow", status: "active", chainId: CHAIN_ID, chainType: "evm", address: RELAYER_ADDRESS, processorAddress: POOL.relay });

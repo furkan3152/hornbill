@@ -223,6 +223,13 @@ describe("the pool's index, as the SDK reads it", () => {
     expect(index.latest().record.toBlock).toBe(7_000n);
     expect(index.missed()).toMatchObject({ message: expect.stringContaining("did not answer") });
   });
+  it("says so when the list of approved deposits cannot be read: the SDK would only show them as not approved", async () => {
+    const { index } = await open();
+    await index.provider.getNoteEvents("0x0");
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 503 }));
+    await index.provider.getLeaves().catch(() => {});
+    expect(index.missed()).toMatchObject({ message: "0xbow's list of approved deposits could not be read, so money that it has approved may look as if it were still being checked. Try again in a minute." });
+  });
   it("loads the list of approved deposits again only when it has changed", async () => {
     const { index } = await open();
     let [leaves, tag] = [["5", "255"], 'W/"a"'];

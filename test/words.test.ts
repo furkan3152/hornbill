@@ -20,6 +20,10 @@ describe("the twelve words", () => {
     expect(readWords(`  1. Test 2. test 3. TEST\n4) test, 5 test 6 test 7 test\ttest test test test   junk \n`)).toBe(KNOWN);
   });
   it("say what is wrong with them", () => {
+    // Copied out of a note, a chat or a list, or typed on a Turkish keyboard.
+    for (const typed of [KNOWN.replaceAll(" ", "\u200b "), KNOWN.replaceAll(" ", "\u200b"), `\ufeff${KNOWN.replaceAll("t", "t\u00ad")}`, KNOWN.replaceAll("test", "- test"), KNOWN.replaceAll("test", "• TEST"), KNOWN.replaceAll(" ", " / ")]) expect(readWords(typed)).toBe(KNOWN);
+    const turkish = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    for (const i of ["İ", "ı"]) expect(readWords(turkish.replaceAll("i", i))).toBe(turkish);
     expect(() => readWords("test test junk")).toThrow("These are 3 words. There should be 12.");
     expect(() => readWords("")).toThrow("Type the 12 words.");
     expect(() => readWords(KNOWN.replace("junk", "junc"))).toThrow("“junc” is not one of the words that wallets use. Check its spelling.");
@@ -102,6 +106,12 @@ describe("what the refill wallet sends", () => {
     // However long that takes.
     await run(sender(account, c as never)({ to }, () => new Promise((r) => setTimeout(() => (seen.push("written"), r()), 2_000))));
     expect(seen.slice(2)).toEqual(["written", "sent"]);
+  });
+  it("believes a node that says it cannot be paid for only as long as the chain does not show it", async () => {
+    const poor = () => { throw new Error("insufficient funds for gas * price + value"); };
+    const c = chain({ send: poor, receipt: (n) => (n < 1 ? null : { status: "success" }) });
+    expect(await run(sender(account, c as never)({ to }))).toBe(keccak256(c.raws[0]!));
+    await expect(run(sender(account, chain({ send: poor, receipt: () => null }) as never)({ to }))).rejects.toThrow("too little BNB for the network fee");
   });
   it("waits until the chain has taken it", async () => {
     const c = chain({ receipt: (n) => (n < 5 ? null : { status: "success" }) });
