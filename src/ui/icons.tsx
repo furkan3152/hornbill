@@ -31,9 +31,3 @@ function round(size: number, ink: (r: number, x: number, y: number) => string | 
 const RIM = round(14, (r, x, y) => (r < 3.1 ? "#0b1020" : r < 4.2 ? "#5d2a1c" : r < 7 ? ((x + y) % 3 ? "#a5553a" : "#bf6e4c") : null));
 /** The metal ring where the string goes through. */
 export const Eyelet = () => <svg className="eyelet" viewBox="0 0 14 14" aria-hidden="true">{RIM}</svg>;
-
-const button = (rim: string, top: string, face: string) => round(11, (r, x, y) => (r > 5.4 ? null : (x === 4 || x === 6) && (y === 4 || y === 6) ? "#0b0f18" : r > 4.4 ? rim : r > 3.4 ? top : face));
-const HORN = button("#5b6577", "#a9b4bd", "#8a94a5");
-const RED = button("#6d181a", "#cc5540", "#b13a2c");
-/** A coat button. The one in use is red. */
-export const Button = ({ on = false }: { on?: boolean }) => <svg className="button" viewBox="0 0 11 11" aria-hidden="true">{on ? RED : HORN}</svg>;

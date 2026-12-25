@@ -182,6 +182,8 @@ export async function payOut(o: Asked & { session: EvmPoolSession; home?: boolea
   };
   assertReceiver(to);
   const again = (a: Attempt) => same(a.to, to) && BigInt(a.usdt) === usdt;
+  // As long as no proof of it has left this device, it binds nobody.
+  if (repeats && !repeats.outputs && !again(repeats)) repeats = undefined;
   if (repeats && !repeats.turnedAway && !again(repeats)) throw new Error("Your last payment is still open, and this is not the same one. Nothing was sent.");
   await assertClock(client);
   rounds: for (let round = 1; ; round++) {

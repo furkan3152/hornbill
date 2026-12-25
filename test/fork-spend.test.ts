@@ -96,7 +96,7 @@ it("while the relayer is silent the payment stays open, and the same money pays 
   const before = left();
   w.fork.relays = "not at all";
   expect(await k.refill(10)).toBe(false);
-  expect(k.view().trouble).toContain("do not pay again");
+  expect(k.view().trouble).toContain("has not shown up on BNB Chain yet");
   expect(k.view().open).toMatchObject({ to: small.address, usdt: String(parseEther("10")), outputs: [expect.any(String)] });
 
   w.fork.relays = "well";
@@ -132,7 +132,7 @@ it("two devices: neither spends what the other has spent, nor takes the other's 
   // Its proof is made, and never reaches the relayer.
   w.fork.relays = "not at all";
   expect(await other.refill(10)).toBe(false);
-  expect(other.view().trouble).toContain("do not pay again");
+  expect(other.view().trouble).toContain("has not shown up on BNB Chain yet");
   w.fork.relays = "well";
   expect(await k.refill(10), k.view().trouble ?? "").toBe(true);
 

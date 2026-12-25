@@ -175,7 +175,7 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     if (notes.length) {
       say("\nEveryone will see how much this refill wallet takes out of the pool, and when. It stays visible for ever.");
       // The rest that a payment left over is named in the public record of that payment.
-      say(notes.every(ways.isHome) ? "No refill was paid from this money, so it shows none of your small wallets." : "Some of this money is the rest after a payment. So everyone will also see that this refill wallet made that payment. If it was a refill, they can follow it from your small wallet back to your big wallet.");
+      say(notes.every(ways.isHome) ? "No refill was paid from this money, so it shows none of your small wallets." : "Some of this money is the rest after a payment. So everyone will also see that this refill wallet made that payment. If it was a refill, they can follow it from your small wallet back to your savings wallet.");
       if (!(await yes())) return;
     }
     say((await k.exit("all")) ? "Done. The money is in the refill wallet." : trouble());

@@ -11,6 +11,7 @@ import type { Partners } from "../src/core/pocket.ts";
 import * as pools from "../src/core/pool.ts";
 import type { PublicRecord, Screening } from "../src/core/record.ts";
 import * as spend from "../src/core/spend.ts";
+import { Unconfirmed } from "../src/core/tx.ts";
 import { accountOf } from "../src/core/words.ts";
 import type { Shelf } from "../src/shelf.ts";
 import { type Kept, storeOn } from "../src/store.ts";
@@ -316,6 +317,20 @@ it("after a deposit that nobody has seen land, waits for what became of it", asy
   expect(kept!.deposit).toBeUndefined();
 });
 
+it("lets the money go back when a deposit seems lost, and no sooner", async () => {
+  [usdt, bnb] = [e(100), e(0.001)];
+  const now = Math.floor(Date.now() / 1000);
+  const deposit = { hash: HASH, count: 3, commitment: NOTE, at: now - 500 };
+  await start({ deposit });
+  expect(await k.back(BIG)).toBe(false);
+  expect(k.view().trouble).toContain("on its way");
+  expect(sent).toEqual([]);
+  // The transfer has the same number as the lost deposit, so only one of the two can land.
+  await start({ deposit: { ...deposit, at: now - 601 } });
+  expect(await k.back(BIG), k.view().trouble ?? "").toBe(true);
+  expect(sent[0]!.to).toBe(USDT);
+});
+
 it("keeps at most 1000 USDT in the pool, whatever comes in later", async () => {
   [usdt, bnb, registered] = [e(100), e(0.001), true];
   notes = [note(e(900)), note(e(20), "PENDING", toHex(9, { size: 32 })), note(e(500), "SPENT", toHex(10, { size: 32 }))];
@@ -425,12 +440,79 @@ it("an open payment is only ever tried again as it was, and never after it has g
   expect(await k.home(BIG, 20, false, attempt)).toBe(false);
   expect(spend.payOut).toHaveBeenCalledOnce();
 
+  // What a command said about it goes once it is known.
+  state.mockResolvedValue("open");
+  await ready({ attempt });
+  expect(await k.refill(20)).toBe(false);
+  expect(k.view().trouble).toContain("still open");
+  await k.look();
+  expect(k.view().trouble).toContain("still open");
+  state.mockResolvedValue("done");
+  await k.look();
+  expect(k.view()).toMatchObject({ open: null, trouble: null, by: null });
+
   // By itself it finds out what became of one.
   for (const s of ["done", "lost"] as const) {
     state.mockResolvedValue(s);
     await ready({ attempt });
     expect(kept!.attempt).toBeUndefined();
     expect(k.view().open).toBeNull();
+  }
+});
+
+it("lets nobody pay between the moment a late payment has arrived and the moment the screen can say so", async () => {
+  const attempt = { to: SMALL, usdt: String(e(20)), shares: "1", input: NOTE, at: 1, outputs: [HASH] };
+  const state = vi.mocked(spend.settleAttempt);
+  state.mockResolvedValue("open");
+  await ready({ attempt });
+  expect(await k.refill(20)).toBe(false);
+  state.mockResolvedValue("done");
+  // Our server takes its time to say who was paid.
+  let answer = (_: never[]) => {};
+  vi.mocked(spend.payments).mockReturnValueOnce(new Promise((r) => (answer = r)));
+  const looked = k.look();
+  await vi.waitFor(() => expect(k.view().open).toBeNull());
+  expect(k.view()).toMatchObject({ payments: null, counts: null, trouble: expect.stringContaining("still open") });
+  answer([]);
+  await looked;
+  expect(k.view()).toMatchObject({ payments: [], trouble: null });
+});
+
+it("knows a payment that never left this device from one that did", async () => {
+  const never = { to: SMALL, usdt: String(e(20)), shares: "1", input: NOTE, at: 1 };
+  vi.mocked(spend.settleAttempt).mockResolvedValue("unspent");
+  await ready({ attempt: { ...never, outputs: [HASH] } });
+  expect(await k.forget()).toBe(false);
+  await ready({ attempt: never });
+  // Another tab may be busy with it, and has finished before this press got its turn.
+  delete kept!.attempt;
+  expect(await k.refill(20)).toBe(false);
+  expect(k.view().trouble).toContain("went through after all");
+  await ready({ attempt: never });
+  expect(await k.forget()).toBe(true);
+});
+
+it("keeps what a command ran into when a deposit is settled, unless it was about that", async () => {
+  [usdt, bnb] = [e(100), e(0.001)];
+  await start();
+  const shield = vi.mocked(flows.shield);
+  const failing = (then: "success" | "reverted" | null, error: Error) => shield.mockImplementationOnce(async (_, __, o) => {
+    await o?.onSent?.(HASH, nonce, NOTE);
+    if (then) receipts[HASH] = then;
+    throw error;
+  });
+  failing("reverted", new Error("This step failed on BNB Chain. Your money has not moved."));
+  expect(await k.start()).toBe(false);
+  expect(k.view()).toMatchObject({ sent: null, trouble: expect.stringContaining("This step failed") });
+  // Nobody has seen it, and then it lands, or fails.
+  for (const [end, said] of [["success", null], ["reverted", expect.stringContaining("failed on BNB Chain")]] as const) {
+    receipts = {};
+    failing(null, new Unconfirmed(HASH));
+    expect(await k.start()).toBe(false);
+    expect(k.view()).toMatchObject({ sent: { hash: HASH }, trouble: expect.stringContaining("not confirmed") });
+    receipts[HASH] = end;
+    await k.look();
+    expect(k.view()).toMatchObject({ sent: null, trouble: said });
   }
 });
 
@@ -526,7 +608,7 @@ it("knows the big wallet again after money went home to it", async () => {
   expect(sent).toHaveLength(1);
   // It is no small wallet, and nobody is asked about it.
   looked = [];
-  await expect(k.check(BIG)).rejects.toThrow("your big wallet");
+  await expect(k.check(BIG)).rejects.toThrow("your savings wallet");
   expect(await k.use(BIG)).toBe(false);
   expect(looked).toEqual([]);
 });

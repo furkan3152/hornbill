@@ -6,7 +6,7 @@ import { NAME } from "../name.ts";
 import type { FarKeeper } from "../threads/wire.ts";
 import { IDLE } from "./App.tsx";
 import { Home } from "./Home.tsx";
-import { Out } from "./Out.tsx";
+import { type Exit, Out } from "./Out.tsx";
 import { SeeMine } from "./See.tsx";
 import type { Shown } from "./Stage.tsx";
 import { Panel, current, inside, same } from "./bits.tsx";
@@ -27,7 +27,8 @@ export interface Place extends Trip {
 export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onScene: (s: Shown) => void; onClose: () => void }) {
   const v = useSyncExternalStore(keeper.watch, keeper.view);
   const [chosen, setSize] = useState<Refill | null>(null);
-  const [open, setOpen] = useState<"see" | "out" | "words" | null>(null);
+  const [open, setOpen] = useState<{ sheet: "see" } | { sheet: "out"; way?: Exit } | null>(null);
+  const out = (way?: Exit) => setOpen({ sheet: "out", way });
   /** A step somebody went back to. */
   const [again, setAgain] = useState<"small" | "fill" | null>(null);
   /** The wallet that a small one turned out to be tied to. */
@@ -49,7 +50,7 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
   const back = again && (() => setAgain(null));
   const step = () => {
     if (!v.address) return <Words {...place} onClose={onClose} />;
-    if (!at || again === "small") return <Small {...place} onTied={setTied} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onWords={() => setOpen("words")} onClose={back ?? onClose} />;
+    if (!at || again === "small") return <Small {...place} onTied={setTied} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
     if (v.job?.what === "start") return <Working {...place} />;
     if (!v.loose || !v.pool) {
       return (
@@ -58,21 +59,21 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
           {v.trouble && v.loose && (
             <>
               <p>{NAME} looks again by itself. If it stays like this, your money can still come home.</p>
-              <div className="row"><button className="plain" onClick={() => setOpen("out")}>Take it home</button></div>
+              <div className="row"><button className="plain" onClick={() => out()}>Take money out</button></div>
             </>
           )}
         </Panel>
       );
     }
-    if (v.sealed !== false && (again === "fill" || (!mine && !v.sent && v.payments?.length === 0))) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => setOpen("out")} onWords={() => setOpen("words")} onClose={back ?? onClose} />;
-    return <Home {...place} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen("see")} onOut={() => setOpen("out")} onAgain={setAgain} onClose={onClose} />;
+    if (v.sealed !== false && (again === "fill" || (!mine && !v.sent && v.payments?.length === 0))) return <Fill {...place} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
+    return <Home {...place} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen({ sheet: "see" })} onOut={out} onAgain={setAgain} onClose={onClose} />;
   };
   return (
     <>
       {step()}
-      {play && <p className="ribbon">Practice. Nothing here is real.</p>}
-      {open === "see" && <SeeMine {...place} onClose={() => setOpen(null)} />}
-      {(open === "out" || open === "words") && v.loose && <Out {...place} words={open === "words"} onClose={() => setOpen(null)} onForgot={onClose} />}
+      {play && <p className="ribbon">Practice with play money</p>}
+      {open?.sheet === "see" && <SeeMine {...place} onFinish={onClose} onClose={() => setOpen(null)} />}
+      {open?.sheet === "out" && v.loose && <Out {...place} first={open.way} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>
   );
 }

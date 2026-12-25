@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Address, type Hex, formatEther } from "viem";
 import type { Job, View } from "../core/keeper.ts";
 import { useBack } from "./back.ts";
-import { Eyelet } from "./icons.tsx";
+import { Eyelet, type IconName } from "./icons.tsx";
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const amount = (wei: bigint, digits = 2) => Number(formatEther(wei)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -168,6 +168,31 @@ export function Tabs<T extends string>({ options, value, onChange, disabled }: {
     </nav>
   );
 }
+
+/** Somewhere to go from a page. */
+export interface Way {
+  text: string;
+  icon: IconName;
+  go: () => void;
+  id?: string;
+  off?: boolean;
+  /** It moves money at once. */
+  pays?: boolean;
+}
+/** A button that may move money. With `sleeps` it does nothing right after it has appeared, for the second of two quick taps was meant for whatever stood there before. */
+export function Pays({ className, sleeps = false, off = false, go, children }: { className: string; sleeps?: boolean; off?: boolean; go: () => void; children: ReactNode }) {
+  const [asleep, setAsleep] = useState(sleeps);
+  useEffect(() => {
+    const t = setTimeout(() => setAsleep(false), 700);
+    return () => clearTimeout(t);
+  }, []);
+  return <button className={`${className} ${asleep && !off ? "asleep" : ""}`} disabled={off || asleep} onClick={go}>{children}</button>;
+}
+/** The other ways, small under the one big button that is the next step. */
+export const Links = ({ of }: { of: Way[] }) => <p className="foot">{of.map((w) => <button key={w.text} id={w.id} className="link" disabled={w.off} onClick={w.go}>{w.text}</button>)}</p>;
+
+/** Where somebody stands on the way to the first refill. */
+export const Path = ({ at }: { at: 0 | 1 | 2 | 3 }) => <ol className="path" aria-label={`Step ${at + 1} of 4`}>{["12 words", "Small wallet", "Pay in", "Refill"].map((w, i) => <li key={w} className={i < at ? "done" : i === at ? "new" : ""} aria-current={i === at ? "step" : undefined}>{w}</li>)}</ol>;
 
 /** Runs one action at a time and shows its progress or its error next to the button that started it. */
 export function useAction() {

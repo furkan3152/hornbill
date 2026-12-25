@@ -21,7 +21,7 @@ export const withGasMargin = (estimate: bigint) => (estimate * 15n) / 10n;
 /** The refill wallet cannot pay the network. A small wallet must not help out: that payment would tie the two together for everyone. */
 export class NoFee extends Error {
   constructor() {
-    super("The refill wallet has too little BNB for the network fee. Send a little more to it from your big wallet, never from a small one. Then try again.");
+    super("The refill wallet has too little BNB for the network fee. Send a little more to it from your savings wallet, never from a small one. Then try again.");
   }
 }
 /** Also in the words of a node or a library. */

@@ -2,13 +2,13 @@
 
 [Back to the README](../README.md)
 
-Overcoat hides one thing: that your small wallet and your big wallet belong together. Everybody still sees that the big wallet fills the refill wallet, that the refill wallet puts money into the pool, and what the small wallet gets and pays. [How Overcoat works](how-it-works.md) shows step by step what the chain records.
+Overcoat hides one thing: that your small wallet and your savings wallet belong together. Everybody still sees that the savings wallet fills the refill wallet, that the refill wallet puts money into the pool, and what the small wallet gets and pays. [How Overcoat works](how-it-works.md) shows step by step what the chain records.
 
 ## Who could find the link, and how
 
 | Who looks | What they find today |
 | --- | --- |
-| **Somebody you pay**, who opens your small wallet and looks one step back | The pool, not your big wallet |
+| **Somebody you pay**, who opens your small wallet and looks one step back | The pool, not your savings wallet |
 | **Somebody who studies the whole pool**, and goes by time and amount | A list of suspects. The app asks you to wait until at least 3 others on it would be suspected before you. In [our attack](attack.md) the first suspect was the right one in 0% of 1,227 such refills, rounded, and the right one was among the first three in 4 to 11% |
 | **The same, who also knows our rules** | A good guess. Only 4 to 7 others fit these rules today, and the first suspect was right in 44 to 72% |
 | **The same, who also counts what each wallet has sent** | Mostly you. A refill wallet has sent four transactions and nothing else, and few others look like that. The first suspect was right in 60 to 96% |
@@ -26,10 +26,10 @@ Your browser asks one side about the refill wallet and the big one, and the othe
 
 | Who | Hears | In the test, nothing about |
 | --- | --- | --- |
-| Public nodes, free access points to the chain | IP address, refill wallet, big wallet, deposit, money that goes home | small wallet, refills |
-| Our server, its hosts Render and Cloudflare, and its node company Alchemy, which does not get your IP address | IP address, small wallet, refills | refill wallet, big wallet, deposit and its size, money that goes home |
+| Public nodes, free access points to the chain | IP address, refill wallet, savings wallet, deposit, money that goes home | small wallet, refills |
+| Our server, its hosts Render and Cloudflare, and its node company Alchemy, which does not get your IP address | IP address, small wallet, refills | refill wallet, savings wallet, deposit and its size, money that goes home |
 | 0xbow's public index, which only our server asks | when somebody wants the pool's lists | any wallet, deposit or payment of yours |
-| 0xbow's relayer, asked by our server for a refill | small wallet, amount | refill wallet, big wallet, deposit, money that goes home |
+| 0xbow's relayer, asked by our server for a refill | small wallet, amount | refill wallet, savings wallet, deposit, money that goes home |
 | 0xbow's relayer, asked by your browser when money goes home in private | IP address, address that gets the money, amount | small wallet, refills, refill wallet, deposit |
 
 Our server asks 0xbow in its own name. It passes on neither your IP address nor anything else that your browser says about itself ([pool.ts](../server/pool.ts), checked in [a test of its own](../test/server.test.ts)). It can refuse a refill but not change one: the proof fixes the receiver and the amount. The most that a dishonest server could take is the relayer's fee, up to 0.1 USDT, or 0.5% if that is more.
@@ -40,7 +40,7 @@ The lists leave two things out. The nodes and 0xbow can tell that it is Overcoat
 
 If a public node compares notes with our server, the split is gone. After a private payment home the same goes for 0xbow and our server. Two things tell more by themselves:
 
-- **Home in private.** The relayer has to know whom it pays, and our server must not hear that. So your browser asks the relayer itself, and 0xbow sees the address that gets the money next to your IP address. A new address keeps your big wallet out of it.
+- **Home in private.** The relayer has to know whom it pays, and our server must not hear that. So your browser asks the relayer itself, and 0xbow sees the address that gets the money next to your IP address. A new address keeps your savings wallet out of it.
 - **"What do they see?"** Our server hears the wallet you type and the wallets that filled it.
 
 ## What can still give you away
@@ -57,7 +57,7 @@ The numbers are from 23 and 24 December 2026.
 | **Several refills of one small wallet** | More with each. Everyone sees them together, and whoever comes in later could not have sent the early ones. | Counts them together, and asks for a new small wallet when waiting no longer helps, mostly after one refill. | Take at once what you need for some weeks, then a new one. |
 | **Several small wallets of one owner** | A lot, if the sums are equal. When two equal refills lay about a month apart, almost no other wallet in the pool fitted our rules both times. | Nothing. It does not count this. | Do not pay the same people from both. Take another sum the next time. |
 | **A payment between the two wallets** | Everything, for good. | Compares the small wallet's history with the wallets of yours it knows, on your device, and stops. It misses a link over a third wallet, and payments after the last refill. | Use a new account. Never pay from one to the other. |
-| **What comes back to the big wallet** | A lot. If 100 USDT went in and 70 come back to the same wallet, everyone can guess where 30 went. | Advises a new address. | Let it go home to an address that never had a payment with either wallet. |
+| **What comes back to the savings wallet** | A lot. If 100 USDT went in and 70 come back to the same wallet, everyone can guess where 30 went. | Advises a new address. | Let it go home to an address that never had a payment with either wallet. |
 | **Public exit after a refill** | Everything, for good. 0xbow can [withdraw an approval](https://docs.privacypools.com/introduction/v1-vs-v2), and then no other way out is left. | Warns before. | Go home in private while you can. |
 | **Your wallet app** | A lot, if it holds both wallets. Its company may know both. | Does not connect to it. | Use two apps. |
 | **One exchange address** | A lot. If both wallets pay into your address at an exchange, everyone sees it. | Does not notice. | Pay in from one of them only. |

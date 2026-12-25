@@ -321,6 +321,14 @@ describe("when something goes wrong on the way", () => {
       expect(saved.at(-1)).toMatchObject({ outputs: [MADE], turnedAway: true });
     });
   });
+  it("one that never left this device binds nobody: any other payment may go next", async () => {
+    const { session, spies } = account({ spend: (n) => (n.status = "SPENT") });
+    const never: Attempt = { to: SMALL, usdt: String(e(20)), shares: String(e(20)), input: toHex(44, { size: 32 }), at: 1 };
+    relay = async () => Response.json({ txHash: TX });
+    expect(await pay(session, chain({ receipt: () => receipt(e(10), THIEF) }), { repeats: never, to: THIEF, usdt: e(10) })).toMatchObject({ state: "done" });
+    // Nor does its note.
+    expect(spies.prepareYieldWithdrawRelay.mock.calls.map(([x]) => x.inputCommitments)).toEqual([[NOTE]]);
+  });
   it("an error before the hand-over leaves nothing open, but keeps an older open try", async () => {
     const { session } = account({ prove: () => { throw new Error("out of memory"); } });
     await expect(pay(session)).rejects.toThrow("out of memory");

@@ -203,7 +203,7 @@ it("keeps two wallets apart that already had a payment with each other", async (
     expect(await k.refill(10)).toBe(false);
     expect(k.view().trouble).toContain("everyone can see that they belong together");
   }
-  await expect(k.check(big.address)).rejects.toThrow("your big wallet");
+  await expect(k.check(big.address)).rejects.toThrow("your savings wallet");
   await expect(k.check(address)).rejects.toThrow("your refill wallet");
   expect(k.view().payments).toEqual([]);
 }, 120_000);

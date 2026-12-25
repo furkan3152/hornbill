@@ -64,6 +64,11 @@ export const FAR = 4;
 /** Why a refill stopped at a small wallet whose link is "unknown". The person may go on all the same. */
 export const UNREAD = `${NAME} could not read the whole history of this small wallet, so it cannot tell whether it is tied to your other wallets. Nothing was sent.`;
 
+/** How a refill ends that stopped at a small wallet which is tied to the person's other ones. */
+export const LINKED = "Make a new small wallet and refill that one.";
+/** Seconds after which a transaction that nobody has seen may be sent again. */
+export const LOST_AFTER = 600;
+
 /** Where the browser keeps the refill wallet. */
 export const STORAGE_KEY = "refill-wallet";
 

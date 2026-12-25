@@ -1,0 +1,153 @@
+import { FAR, LEAST_IN, LINKED, LOST_AFTER, MOST_IN, REFILLS, type Refill, mostHome } from "../core/config.ts";
+import { filled, startOf, stays } from "../core/day.ts";
+import type { View } from "../core/keeper.ts";
+import { NAME } from "../name.ts";
+import { CENT, SAYS, cents, current, inside, outside, same, when } from "./bits.tsx";
+
+const ONE = 10n ** 18n;
+const DAY = 86_400;
+const date = (at: number) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+
+/** What a button does. */
+export type Act = "pay" | "anyway" | "retry" | "instead" | "pass" | "remind" | "small" | "fill" | "again" | "on" | "see" | "out" | "back" | "refused";
+/** Money that is somewhere else, and what can be done about it. */
+export interface Aside {
+  text: string;
+  sum?: bigint;
+  act?: Act;
+}
+/** What the refill screen says, and what comes next. */
+export interface Now {
+  title: string;
+  text?: string;
+  /** The next step: the one button. None while there is nothing to do but wait. */
+  next?: Act;
+  /** Possible, but not what the page advises. */
+  plain?: boolean;
+  also: Act[];
+  asides: Aside[];
+}
+export interface Moment {
+  size: Refill;
+  now: number;
+  play?: boolean;
+  /** The payment that has just come in. `home`: it was no refill. */
+  came?: { usdt: number; home?: boolean } | null;
+  skipping?: boolean;
+  /** Until the page knows how a refill ended. */
+  paying?: boolean;
+}
+
+/** The payment that everything else has to wait for. One that was begun and never handed over is none: whoever closed the page then starts anew. */
+export const underWay = (v: View) => (v.open?.outputs ? v.open : null);
+
+/** Everything the refill screen goes by. */
+export function read(v: View, { size, now, skipping = false, paying = false }: Moment) {
+  const c = v.counts?.[size];
+  const { ready, waiting } = v.pool!;
+  const rate = v.rate ?? ONE;
+  /** What one refill can bring at the most, in whole USDT. */
+  const reach = mostHome(ready, rate);
+  /** Too close to the top of the list of suspects. */
+  const high = !!c && c.place < FAR;
+  /** The next smaller refill that would hide, or that there is money for. */
+  const smaller = REFILLS.filter((r) => r < size && r <= reach && (size > reach || (v.counts?.[r].place ?? 0) >= FAR)).at(-1);
+  const at = current(v);
+  /** The day drawn for this small wallet. */
+  const { day = 0 } = v.small.at(-1)!;
+  const paid = (v.payments ?? []).some((p) => at && p.to && same(p.to, at));
+  /** There is an older small wallet to pay from. */
+  const meanwhile = !paid && filled(v.payments, v.small, now);
+  /** It has not come yet. It counts for the first refill of a small wallet: whoever comes in later could not have sent that one, so waiting helps the others no more. */
+  const early = !paid && day > now;
+  const going = v.job?.what === "refill" || paying;
+  const busy = !!v.job || skipping || paying;
+  /** Nothing to refill from, and nothing on its way there. */
+  const empty = !inside(v).length && !v.sent;
+  /** From when on a day can be drawn for this refill. Null when nobody can say. */
+  const from = !c || size > reach || (high && smaller) ? null : startOf(c.enough, now);
+  /** The day may have been drawn for a smaller refill. Then it is too early for this one, and it stays. */
+  const draw = from !== null && !paid && !busy && (early ? from < day && !stays(day, from, now, !meanwhile) : high || !day);
+  return {
+    c, reach, high, smaller, day, paid, meanwhile, early, going, busy, empty, from, draw,
+    /** All refills of one small wallet belong together, and people who come in now no longer hide this one. */
+    spent: high && paid && size <= reach,
+    /** The day is one that may be named. */
+    named: early && from !== null && from < day,
+    /** What is in the pool and not refused, in USDT. */
+    worth: usdtOf([...ready, ...waiting], rate),
+    /** How many days to skip in the practice run. */
+    days: early ? Math.ceil((day - now) / DAY) : 7,
+    /** Whether the refill can be paid, after a warning when it is `high` or `early`. Never before a day was drawn. */
+    payable: !busy && !!c && size <= reach && !draw && (paid || high || !!day),
+  };
+}
+const usdtOf = (notes: readonly { shares: bigint }[], rate: bigint) => (notes.reduce((s, n) => s + n.shares, 0n) * rate) / ONE;
+
+/**
+ * One title, one step. Money that can be paid out always comes first. What lies
+ * somewhere else gets a line of its own, and the whole page only when there is
+ * nothing to refill from.
+ */
+export function sayNow(v: View, m: Moment): Now {
+  const { size, now, came, skipping, play } = m;
+  const { c, reach, high, smaller, day, paid, meanwhile, early, going, empty, spent, from, draw, named, days } = read(v, m);
+  const { waiting, refused } = v.pool!;
+  const rate = v.rate ?? ONE;
+  const loose = v.loose!.usdt;
+  const say = (title: string, text?: string, next?: Act, also: Act[] = [], plain = false): Now => ({ title, text, next, plain, also: [...also, ...(paid || came ? (["see"] as const) : []), "out" as const].filter((a) => a !== next), asides: [] });
+
+  if (skipping) return say("Days go by");
+  if (going) return say("On its way", v.job ? `${SAYS[v.job.step]}…` : "");
+  if (came?.home) return say(`${came.usdt} USDT are out`, "They have arrived at the address you gave.", "on");
+  if (came) return say(`${came.usdt} USDT arrived`, "Whoever looks one step back now finds the pool, not your savings. The fee was about 0.05 USDT.", "see", [play ? "pass" : "on"]);
+  const open = underWay(v);
+  // Both spend the same note, so the second try cannot pay twice.
+  if (open) return say("Still on its way", `${NAME} keeps looking for your last payment. If it does not come, try the same one again: only one of the two can go through.`, open.home ? "out" : "retry", [], true);
+  if (v.trouble?.endsWith(LINKED)) return say("Tied to your other wallets", undefined, "small");
+
+  /** Money that no refill can take: a line, or the whole page. */
+  const parts: { aside: Aside; page: () => Now }[] = [];
+  const part = (aside: Aside, page: () => Now) => void parts.push({ aside, page });
+  if (v.sent) {
+    const lost = now - v.sent.at >= LOST_AFTER;
+    part(lost ? { text: "A deposit has not arrived", act: "again" } : { text: "A deposit is on its way" }, () => (lost ? say("Still on its way", "BNB Chain does not show your deposit after ten minutes. You can send it again: only one of the two can go in.", "again") : say("Still on its way", "BNB Chain has not confirmed your deposit yet.")));
+  }
+  const left = outside(v) - loose;
+  if (left > CENT) part({ text: "Not finished", sum: left, act: "back" }, () => say("One step is left", `${cents(left)} USDT are out of the pool, but not turned back into USDT yet.`, "back"));
+  if (refused.length) part({ text: "Refused by 0xbow", sum: usdtOf(refused, rate), act: "refused" }, () => say("0xbow refused this deposit", "You can take the money out in public.", "refused"));
+  const checks = say("0xbow checks your money", play ? "A few seconds here. In real life often under an hour, at most 7 days." : "Often under an hour, at most 7 days. You can close this page meanwhile.", undefined, smaller ? ["instead"] : []);
+  /** The money that is ready is too little for this refill, and more of it is waiting. */
+  const soon = waiting.length > 0 && size > reach;
+  if (waiting.length && !(soon && reach >= REFILLS[0])) part({ text: "0xbow still checks", sum: usdtOf(waiting, rate) }, () => checks);
+  // As long as a deposit is on its way, its money may still be seen where it was.
+  if (loose >= BigInt(LEAST_IN) * ONE && !v.sent) {
+    const room = BigInt(MOST_IN - LEAST_IN) * ONE >= usdtOf(inside(v), rate);
+    part(v.sealed === false ? { text: "Cannot go in here", sum: loose, act: "back" } : room ? { text: "Not in the pool yet", sum: loose, act: "fill" } : { text: "Over the limit", sum: loose, act: "back" }, () =>
+      v.sealed === false ? say(NOT_HERE, FOREIGN, "back") : say("Not in the pool yet", `${cents(loose)} USDT lie in your refill wallet.`, room ? "fill" : "back", room ? ["back"] : []));
+  }
+  const asides = parts.map((p) => p.aside);
+
+  if (reach < REFILLS[0]) {
+    if (parts[0]) return { ...parts[0].page(), asides: asides.slice(1) };
+    if (empty && loose > CENT) return say("Not in the pool yet", `${cents(loose)} USDT lie in your refill wallet. Less than ${LEAST_IN} cannot go in.`, v.sealed === false ? "back" : "fill", ["back"]);
+    if (empty) return v.sealed === false ? say(NOT_HERE, FOREIGN, "out") : say("Your refill wallet is empty", "Nothing of yours is in the pool now.", "fill");
+    return say("Too little for another refill", "The rest is still yours.", v.sealed === false ? "out" : "fill");
+  }
+  const refill = (): Now => {
+    const anyway: Act[] = play ? [] : ["anyway"];
+    const pass: Act[] = play ? ["pass"] : [];
+    const wait = !play ? `Come back on ${date(day)}` : days === 1 ? "Come back tomorrow" : `Come back in ${days} days`;
+    if (soon) return checks;
+    if (size > reach) return say("Not enough for this one", `Too little is left for ${size} USDT. The fee comes on top, and about 1 USDT always stays behind.`, "instead");
+    if (!c || draw) return say("Your next refill", v.unread ? `Your earlier payments could not be read, so nobody can count. ${NAME} tries again by itself.` : undefined, "pay");
+    if (spent) return say("Time for a new wallet", "All refills of one small wallet belong together. So let a new one get ready while you still pay from this one.", "small", [...anyway, ...pass]);
+    if (high && smaller) return say("Too easy to pick out", `A refill of ${smaller} USDT hides better.`, "instead", [...anyway, ...pass]);
+    if (named || (early && !high)) return say(wait, `${high ? "By then more people may have paid in." : meanwhile ? "Pay from your old small wallet meanwhile." : "Enough people are here."} The day is picked at random, so it is harder to guess.${play ? " Here you can skip the wait." : ""}`, play ? "pass" : "remind", anyway);
+    if (high) return say(from === null ? "Too easy to pick out" : "Too early", from === null ? "Waiting alone may not change that: few people come in and stay. More money in the pool helps." : `As people come in at the moment, it may be time ${when(c.enough!)}.`, play ? "pass" : "anyway", [], !play);
+    return say("Good to go", play && !paid ? "They are real wallets in the pool, counted as if you had paid in days ago." : `This small wallet is good for ${c.lasts > 1 ? `about ${c.lasts}${paid ? " more" : ""} refills of ${size}, one a week` : `one${paid ? " more" : ""} refill of ${size}`}. Then take a new one.`, "pay", paid ? pass : []);
+  };
+  return { ...refill(), asides };
+}
+const NOT_HERE = "Do not pay in here again";
+const FOREIGN = "Another app opened this refill wallet first, so its payments are not sealed. What is inside can still pay. For new money, make a new refill wallet.";

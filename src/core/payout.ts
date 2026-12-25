@@ -26,7 +26,7 @@ export function payee(logs: Log[]): Payee {
  */
 export async function payees(hashes: readonly Hex[], at = "/api/payouts"): Promise<(Payee | null)[]> {
   if (hashes.length === 0) return [];
-  const res = await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hashes }) });
+  const res = await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hashes }), signal: AbortSignal.timeout(30_000) });
   const { got } = (await res.json().catch(() => ({}))) as { got?: unknown };
   const odd = new Error("The list of payments could not be read.");
   if (!res.ok || !Array.isArray(got) || got.length !== hashes.length) throw odd;

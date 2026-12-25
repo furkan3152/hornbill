@@ -8,7 +8,7 @@ import type { Pocket } from "../core/pocket.ts";
 import type { Question } from "../core/words.ts";
 import { NAME } from "../name.ts";
 import type { Place } from "./Journey.tsx";
-import { CENT, Copy, Panel, SAYS, Whole, amount, cents, inside, outside, same, short, useAction } from "./bits.tsx";
+import { CENT, Copy, Panel, Path, SAYS, Whole, amount, cents, inside, outside, same, short, useAction } from "./bits.tsx";
 
 const Trouble = ({ v }: Pick<Place, "v">) => v.trouble && <p className="error" role="alert">{v.trouble}</p>;
 
@@ -58,11 +58,11 @@ export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onCl
       </Panel>
     );
   return (
-    <Panel title="Twelve words" step={mode} onClose={onClose}>
-      <ol className="path" aria-label="The way of your money">{["Savings", "Refill wallet", "Pool", "Pocket"].map((w, i) => <li key={w} className={i === 1 ? "new" : ""}>{w}</li>)}</ol>
-      <p>Twelve new words open your refill wallet. Your savings pay into it, and out of the pool it fills your pocket: the small wallet you pay from.</p>
+    <Panel title="Your refill wallet" step={mode} onClose={onClose}>
+      <Path at={0} />
+      <p>It stands between your savings and the small wallet you pay with. These twelve words are its key.</p>
       <ol className="twelve">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
-      <p>{play ? "In real life you write them down: whoever has them has the money, and nobody can bring them back." : `Write them on paper, and “${NAME}” beside them. Whoever has them has the money, and nobody can bring them back. This browser keeps them too, so whoever can open it can use the refill wallet.`}</p>
+      <p>{play ? "Play words. In real life you write them down, because whoever has them has the money." : `Write them on paper, and “${NAME}” beside them. Whoever has them has the money, and nobody can bring them back. This browser keeps them too, so whoever can open it can use the refill wallet.`}</p>
       <Trouble v={v} />
       <div className="row">
         {play ? <button className="go" disabled={busy} onClick={() => void keep(words)}>Go on</button> : <>
@@ -95,20 +95,23 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
   const full = v.small.length === 0 && !!v.pool && !!v.loose && (inside(v).length > 0 || v.loose.usdt > 0n || v.loose.bnb > 0n);
   if (found?.link === "linked")
     return (
-      <Panel title="Stop. This one is tied to you" step="tied" onClose={close}>
-        <p>{play ? "This small wallet once got money straight from your big wallet." : `This small wallet and ${same(found.by!, v.address!) ? "your refill wallet" : `your wallet ${short(found.by!)}`} had a payment with each other.`} It stays on the chain for good: one step back, and anybody stands in front of your savings. Refilling it in private would change nothing.</p>
-        <p><b>The way on:</b> make a new account in your wallet app and use that one. Its first USDT, and a little BNB for fees, come out of the pool. Spend what is left on the old one, and never pay from one to the other.</p>
-        <div className="row"><button className="go" onClick={() => { setAt(""); setBig(""); reset(); if (play) check(playSmall(v.small.length)); }}>Use a new account</button></div>
+      <Panel title="That one is tied to you" step="tied" onClose={close}>
+        {!v.small.length && <Path at={1} />}
+        <p>{play ? "Say yours once got money straight from your savings, as many did." : `It had a payment with ${same(found.by!, v.address!) ? "your refill wallet" : `your wallet ${short(found.by!)}`}.`} That stays on the chain for good, and anybody can follow it back to you. A private refill would change nothing.</p>
+        <p>{play ? "So take a new one. In real life you make it in your wallet app." : "So make a new one in your wallet app. Its first USDT, and a little BNB for fees, come out of the pool. Never pay from one to the other."}</p>
         {status}
+        <div className="row"><button className="go" onClick={() => { setAt(""); setBig(""); reset(); if (play) check(playSmall(v.small.length)); }}>Use a new one</button></div>
       </Panel>
     );
   return (
-    <Panel title={v.small.length ? "A new pocket" : "Which wallet do you pay from?"} step="small" onClose={close}>
-      <p>{v.small.length ? "Spend what is left on the old one, and never pay from one to the other." : "Everybody you pay can look it up."} {!play ? "Make a new account in your wallet app, then paste its address." : v.small.length ? "In real life you make a new account in your wallet app now." : "Which one do you take?"}</p>
+    <Panel title={v.small.length ? "A new small wallet" : "Where should the refills go?"} step="small" onClose={close}>
+      {!v.small.length && <Path at={1} />}
+      <p>{v.small.length ? "Spend what is left on the old one, and never pay from one to the other." : "Into the small wallet you pay with. Everybody you pay can look it up, so it must have no tie to your savings."} {!play ? "Make a new one in your wallet app, then paste its address." : v.small.length ? "In real life you make the new one in your wallet app now." : "Which one do you take?"}</p>
+      {play && status}
       {play ? (
         <div className="row">
-          {!v.small.length && <button className="plain" disabled={busy} onClick={() => check(PLAY.old)}>One I already use</button>}
-          <button className="go" disabled={busy} onClick={() => check(playSmall(v.small.length))}>{v.small.length ? "Take the new one" : "A new account"}</button>
+          {!v.small.length && <button className="plain" disabled={busy} onClick={() => check(PLAY.old)}>The one I use now</button>}
+          <button className="go" disabled={busy} onClick={() => check(playSmall(v.small.length))}>{v.small.length ? "Take the new one" : "A new one"}</button>
         </div>
       ) : (
         <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); check(at, big); }}>
@@ -117,24 +120,22 @@ export function Small({ keeper, v, play, onTied, onDone, onOut, onWords, onClose
           </label>
           {last && !at && <p className="hint">Your last payment went to {short(last)}. <button type="button" className="link" onClick={() => setAt(last)}>Take that one again</button></p>}
           {found?.link === "apart" && (
-            <label>It has had payments before. To see whether one was with your big wallet, paste that address too
+            <label>It has had payments before. To see whether one was with your savings wallet, paste that address too
               <input value={big} onChange={(e) => setBig(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
-              <small>This address stays on your device. A new account is still the safer choice.</small>
+              <small>This address stays on your device. A new small wallet is still the safer choice.</small>
             </label>
           )}
           {found?.link === "unknown" && <p className="error" role="alert">Its history could not be read in full, so {NAME} cannot tell whether it is tied to your other wallets. Try again in a minute.</p>}
+          {status}
           <div className="row">
-            {v.loose && <button type="button" className="plain" onClick={full ? onOut : onWords}>{full ? "Take it home" : "My 12 words"}</button>}
+            {v.loose && <button type="button" className="plain" onClick={full ? onOut : onWords}>{full ? "Take money out" : "My 12 words"}</button>}
             <button className="go" disabled={busy || !at.trim() || (found?.link === "apart" && !big.trim())}>Check it</button>
           </div>
         </form>
       )}
-      {status}
     </Panel>
   );
 }
-
-const risk = (who: "I" | "you") => `that this is new software nobody has audited, that the Ethereum Foundation calls the curve under the pool’s proofs insecure, and that ${who} could lose everything ${who} put in`;
 
 /** An address for the camera of a phone, where the wallet app often is. */
 function Code({ address }: { address: Address }) {
@@ -148,47 +149,49 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
   const { usdt, bnb } = v.loose!;
   const most = BigInt(MOST_IN) * 10n ** 18n;
   const enough = usdt >= BigInt(LEAST_IN) * 10n ** 18n;
-  const some = usdt > 0n || bnb > 0n;
+  /** Play money comes all at once. */
+  const some = play ? enough : usdt > 0n || bnb > 0n;
   const here = enough && bnb > 0n;
   const [more, setMore] = useState(false);
   const start = () => (onDone(), void keeper.start());
   return (
-    <Panel title="Fill it from your savings" step="fill" onClose={onClose}>
+    <Panel title={here && !more ? "Now into the pool" : "Pay in from your savings"} step="fill" onClose={onClose}>
       <div className="stack">
-          {here && !more ? <p>Everything is here. The next step puts it into the pool.</p> : (
+          {!v.payments?.length && <Path at={2} />}
+          {here && !more ? <p>Your money is in your refill wallet, and anybody sees that it came from your savings. In the pool it lies among the money of many people. It stays yours.</p> : play ? (
+            <p>Send both from your savings to your refill wallet, like any other payment. This page never touches your savings.</p>
+          ) : (
             <>
-              <p>Two ordinary payments from your wallet app, on BNB Chain (BEP-20), to {play ? "this address" : "your refill wallet"}:</p>
-              <p className="address">{play ? "In real life the address of your refill wallet stands here." : <Whole address={v.address!} />}</p>
-              {play ? <p className="hint">It is your own wallet, not ours. Nothing is connected, nothing is signed.</p> : (
-                <div className="take">
-                  <div className="stack">
-                    <Copy text={v.address!}>Copy the address</Copy>
-                    {!some && <button type="button" className="link" onClick={onWords}>My 12 words</button>}
-                  </div>
-                  <Code address={v.address!} />
+              <p>Two ordinary payments from your wallet app, on BNB Chain (BEP-20), to your refill wallet:</p>
+              <p className="address"><Whole address={v.address!} /></p>
+              <div className="take">
+                <div className="stack">
+                  <Copy text={v.address!}>Copy the address</Copy>
+                  {!some && <button type="button" className="link" onClick={onWords}>My 12 words</button>}
                 </div>
-              )}
-              {!play && <p className="hint">It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest.</p>}
+                <Code address={v.address!} />
+              </div>
+              <p className="hint">It is your own new wallet, not ours. Take the address from here every time, never from your payment history. Send a little first, then the rest.</p>
             </>
           )}
           <ul className="arrive">
-            <li className={enough ? "yes" : ""}><b>{LEAST_IN} to {MOST_IN} USDT</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
+            <li className={enough ? "yes" : ""}><b>{play ? "500 USDT" : `${LEAST_IN} to ${MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          <p className="hint">More hides better. For refills of 20 put in about 500 USDT, for 10 about 250. The rest stays yours. But put in only what you can afford to lose.{here && !more && !play && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>
+          {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match. The rest stays yours.</p> : <p className="hint">More hides better. For refills of 20 put in about 500 USDT, for 10 about 250. The rest stays yours. But put in only what you can afford to lose.{here && !more && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>}
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
-          {play && !some && <div className="row left"><button className="go" onClick={() => void play.give()}>Send 500 play USDT</button></div>}
-          {some && (play ? <p className="hint">With real money you confirm here {risk("you")}.</p> : (
+          {play && !some && <div className="row"><button className="go" onClick={() => void play.give()}>Send both (play money)</button></div>}
+          {some && !play && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-              <span>I know {risk("I")}.</span>
+              <span>I know that this is new software nobody has audited, that the Ethereum Foundation calls the curve under the pool’s proofs insecure, and that I could lose everything I put in.</span>
             </label>
-          ))}
+          )}
           <Trouble v={v} />
           {some && (
             <div className="row">
               {!play && <button className="plain" onClick={onOut}>Send it back</button>}
-              <button className="go" autoFocus={!!play} disabled={!agreed || !enough || bnb === 0n || !!v.job} onClick={start}>Go on with {cents(usdt > most ? most : usdt).replace(/\.00$/, "")} USDT</button>
+              <button className="go" autoFocus={!!play} disabled={!agreed || !enough || bnb === 0n || !!v.job} onClick={start}>Put {cents(usdt > most ? most : usdt).replace(/\.00$/, "")} {play ? "play " : ""}USDT into the pool</button>
             </div>
           )}
       </div>
@@ -202,10 +205,11 @@ export function Working({ v, play }: Place) {
   const n = v.job!.step === "look" ? STEPS.length : Math.max(0, STEPS.findIndex((s) => s === v.job!.step));
   return (
     <Panel title="Your money joins the crowd" step="working">
+      {!v.payments?.length && <Path at={2} />}
       <ol className="steps" aria-live="polite">
         {STEPS.map((s, i) => <li key={s} className={i < n ? "done" : i === n ? "now" : ""}>{SAYS[s]}</li>)}
       </ol>
-      <p>{play ? "Play money needs no proof. With real money your device works one out here, and all four take about a minute." : "This takes about a minute. Keep the page open."}</p>
+      <p>{play ? "This runs by itself. With real money it takes about a minute." : "This runs by itself and takes about a minute. Keep the page open."}</p>
     </Panel>
   );
 }

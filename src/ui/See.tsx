@@ -83,7 +83,7 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
 }
 
 /** The person's own small wallet: as it was, and as it is now. */
-export function SeeMine({ v, play, onClose }: Place & { onClose: () => void }) {
+export function SeeMine({ v, play, onFinish, onClose }: Place & { /** Leaves the practice run. */ onFinish: () => void; onClose: () => void }) {
   const at = current(v);
   const [found, setFound] = useState<Back | null>(null);
   const { run, status } = useAction();
@@ -95,12 +95,15 @@ export function SeeMine({ v, play, onClose }: Place & { onClose: () => void }) {
   const small = { who: "Your small wallet", lines: [last ? `Got ${cents(last.usdt)} USDT ${when(last.time)}` : "Got 20 USDT"] };
   return (
     <Sheet title="What do they see?" onClose={onClose}>
-      <Trail title="Refilled from your big wallet" from={small} back={{ who: "Your big wallet", kind: "open", lines: [`For example ${RICHER}`] }} />
-      {!last && <p className="notice">After your first refill, what they find then stands here too.</p>}
+      <Trail title="Refilled straight from your savings" from={small} back={{ who: "Your savings", kind: "open", lines: [`For example ${RICHER}`] }} />
       {last && play && <Trail title={`Refilled by ${NAME}`} from={small} back={pool("The chain does not say whose money it was")} />}
       {last && !play && found && <><h3>Looked up just now, as anybody can</h3><Found who="Your small wallet" found={found} /></>}
       {status}
-      {last && <p className="hint">Still open to everyone: when your small wallet was refilled, with how much, and whom it pays.</p>}
+      {last && <p className="hint">Everybody still sees when your small wallet was refilled, with how much, and whom it pays.</p>}
+      <div className="row">
+        <button className={play && last ? "plain" : "go"} onClick={onClose}>{play && last ? "Keep playing" : "Back"}</button>
+        {play && last && <button className="go" onClick={onFinish}>End the practice</button>}
+      </div>
     </Sheet>
   );
 }

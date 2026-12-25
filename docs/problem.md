@@ -6,7 +6,7 @@ User problem report, 24 December 2026. Every link and quote was checked that day
 
 ## The problem
 
-Many people keep savings in a **big wallet** and pay from a **small wallet**. When the small one is empty, they refill it from the big one. That refill stays public. Whoever is paid from the small wallet can look one step back and may stand in front of the big one.
+Many people keep most of their money in a **savings wallet** and pay from a **small wallet**. When the small one is empty, they refill it from their savings. That refill stays public. Whoever is paid from the small wallet can look one step back and may stand in front of the savings.
 
 ## The habit is taught, the catch is not
 
@@ -88,7 +88,7 @@ So **at least 20,000 wallets** had just been filled from another personal one on
 
 | Way | What strangers find one step back | Price |
 | --- | --- | --- |
-| Refill from the big wallet | The big wallet | The link stays. |
+| Refill from the savings wallet | The savings wallet | The link stays. |
 | Withdraw from an exchange | The exchange. Faster, cheaper and hides better than a small pool. | It holds the money and knows your name and every refill. |
 | OneKey's [Private Send](https://help.onekey.so/en/articles/15388307-private-send), which [its guide](https://onekey.so/blog/ecosystem/multi-wallet-opsec-no-kyc-traders/) names for this step | A wallet of the company that pays out | It knows both wallets, takes a fee and may ask who you are. |
 | RAILGUN | [Its contract](https://docs.railgun.org/wiki/learn/helpful-links). On 24 December it held about 260,000 USDT on BNB Chain, this pool 4,460. | [0.25% in, 0.25% out](https://docs.railgun.org/wiki/learn/railgun-deductions), [an hour's wait](https://docs.railgun.org/wiki/assurance/private-proofs-of-innocence), a wallet app that supports it. |

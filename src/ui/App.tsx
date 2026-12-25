@@ -4,13 +4,13 @@ import type { SceneName } from "../film/clips.ts";
 import { NAME } from "../name.ts";
 import { newPractice, openKeeper, player } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
-import { Front, type Tale, type Way } from "./Front.tsx";
-import { Guide, type LeafName } from "./Guide.tsx";
+import { Front, type Tale } from "./Front.tsx";
+import { Guide } from "./Guide.tsx";
 import type { Journey, Trip } from "./Journey.tsx";
 import { See } from "./See.tsx";
 import { type Shown, Stage } from "./Stage.tsx";
 import { PAGES, Story } from "./Story.tsx";
-import { useAction } from "./bits.tsx";
+import { type Way, useAction } from "./bits.tsx";
 
 const loadJourney = () => import("./Journey.tsx").then((m) => m.Journey);
 
@@ -28,7 +28,6 @@ export function App() {
   const [open, setOpen] = useState<"see" | "story" | "break" | "guide" | null>(null);
   const [page, setPage] = useState(0);
   const [leaf, setLeaf] = useState<SceneName>("idle");
-  const [first, setFirst] = useState<LeafName>("Why");
   /** The front page shows how it goes the usual way, and then how it goes here. The rest is for whoever asks. */
   const [tale, setTale] = useState<Tale>("usual");
   const [picked, setPicked] = useState(false);
@@ -67,10 +66,6 @@ export function App() {
     setGoing(null);
     setOwn(IDLE);
   };
-  const guide = (leaf: LeafName) => () => {
-    setFirst(leaf);
-    setOpen("guide");
-  };
   const toBreak = useCallback(() => setOpen("break"), []);
   const story = () => {
     setPage(0);
@@ -84,7 +79,7 @@ export function App() {
 
   const mine = keepsOne();
   const ready = isOpen() || mine;
-  const see: Way = { text: "Look one step back", icon: "prints", id: "see", go: () => setOpen("see") };
+  const see: Way = { text: "Look up a wallet", icon: "prints", id: "see", go: () => setOpen("see") };
   const how: Way = { text: "How it works", icon: "book", id: "story", go: story };
   const play: Way = { text: "Try it with play money", icon: "hat", go: practise };
   const mended: Way = { text: mine ? "My refill wallet" : "Refill a wallet", icon: "pocket", go: start };
@@ -96,9 +91,9 @@ export function App() {
         {open === "story" ? (
           <Story page={page} onPage={setPage} onBreak={toBreak} onTry={practise} onClose={close("story")} />
         ) : open === "break" ? (
-          <Break onTry={practise} onClose={close("Limits")} />
+          <Break onTry={practise} onClose={close("guide")} />
         ) : open === "guide" ? (
-          <Guide first={first} onScene={setLeaf} onBreak={toBreak} onClose={close(first)} />
+          <Guide onScene={setLeaf} onBreak={toBreak} onClose={close("guide")} />
         ) : going ? (
           <going.On {...going} onScene={setOwn} onClose={leave} />
         ) : null}
@@ -110,8 +105,8 @@ export function App() {
             onTale={(t) => { setTale(t); setPicked(true); }}
             people={people}
             note={note}
-            ways={ready ? [mended, play, see] : [play, see, how]}
-            more={[...(ready ? [how] : []), { text: "Why not an exchange?", icon: "book", id: "Why", go: guide("Why") }, { text: "Limits and risks", icon: "book", id: "Limits", go: guide("Limits") }]}
+            way={ready ? mended : play}
+            more={[...(ready ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }]}
             busy={busy}
             status={busy || failed ? status : null}
           />

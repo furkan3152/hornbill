@@ -14,7 +14,7 @@ const leaves = (onBreak: () => void): Leaf[] => [
       "An exchange hides your savings from whoever you pay, and it is fast. But it knows your name and every refill. If that is fine with you, use it.",
       `And the pool alone? It pays out even when anybody can tell that it was you. ${NAME} waits until they cannot tell at a glance.`,
       "Paying people straight from the pool works too, in 0xbow’s own app. But most apps want a wallet to pay with, and this fills the one you have.",
-      "A refill costs about 0.05 USDT, and so does paying in. The first one often takes two to four weeks, even with 500 USDT in. The next pocket mostly gets ready while you pay from this one.",
+      "A refill costs about 0.05 USDT, and so does paying in. The first one often takes two to four weeks, even with 500 USDT in. The next small wallet mostly gets ready while you pay from this one.",
     ],
   },
   { tab: "The way", title: "In through one door, out through another", scene: "covered", text: "Your savings make two ordinary payments to a refill wallet of your own. That one puts the USDT into Privacy Pools, a pool that many people share, and the company 0xbow checks every deposit. Later the pool pays your small wallet through a relayer, so the refill wallet does not appear.", see: "That your savings paid the refill wallet, what that put into the pool, and that the pool paid your small wallet: how much and when", not: "Whose money it was. While few people use the pool, time and amount give hints" },
@@ -62,12 +62,10 @@ const leaves = (onBreak: () => void): Leaf[] => [
   },
 ];
 
-/** The leaves that the front page leads to. */
-export type LeafName = "Why" | "Limits";
 /** How it works, and its limits, one leaf at a time. The street shows what the leaf is about. */
-export function Guide({ first, onScene, onBreak, onClose }: { first: LeafName; onScene: (s: SceneName) => void; onBreak: () => void; onClose: () => void }) {
+export function Guide({ onScene, onBreak, onClose }: { onScene: (s: SceneName) => void; onBreak: () => void; onClose: () => void }) {
   const LEAVES = useMemo(() => leaves(onBreak), [onBreak]);
-  const [n, setN] = useState(() => LEAVES.findIndex((l) => l.tab === first));
+  const [n, setN] = useState(0);
   const leaf = LEAVES[n]!;
   useEffect(() => onScene(leaf.scene), [leaf.scene, onScene]);
   const go = (to: number) => LEAVES[to] && setN(to);

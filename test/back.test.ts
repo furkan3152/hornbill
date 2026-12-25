@@ -1,5 +1,5 @@
 /** The back button of a phone closes what is open and does not leave the page. */
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type Level, levels } from "../src/ui/back.ts";
 
 /** A browser's history with one page before ours. It moves a moment after it was asked, as the real one does. */
@@ -7,9 +7,12 @@ let entries: unknown[];
 let at: number;
 let pop: () => void;
 let enter: ReturnType<typeof levels>;
-const tick = () => new Promise((r) => setTimeout(r, 5));
+/** Long enough for everything that is under way, however busy this machine is. */
+const tick = () => vi.advanceTimersByTimeAsync(50);
 const go = (n: number) => setTimeout(() => ((at += n), pop()), 1);
+afterEach(() => void vi.useRealTimers());
 beforeEach(() => {
+  vi.useFakeTimers();
   [entries, at] = [["elsewhere", null], 1];
   const history = {
     get state() {

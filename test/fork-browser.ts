@@ -119,7 +119,7 @@ try {
   await title("They see your pocket. Not your savings.");
   await shot("front");
 
-  await press("Limits and risks");
+  await press("Questions and risks");
   await press("Later");
   await press("Try to break it");
   await press("Open them all");
@@ -130,7 +130,7 @@ try {
   await press("Close");
   log("the attack ran in the browser: every usual account opened three ways, the sealed ones in none");
 
-  await press("Look one step back");
+  await press("Look up a wallet");
   await page.getByLabel("Look behind any wallet on BNB Chain").fill(old);
   await press("Look");
   await sees(`Holds 8,115.00 in USDT and USDC`);
@@ -139,31 +139,30 @@ try {
   log("looked one step back from a wallet that was filled the usual way");
 
   await press("Try it with play money", page.getByRole("dialog"));
-  await title("Twelve words");
+  await title("Your refill wallet");
   await press("Go on");
-  await press("One I already use");
-  await title("Stop. This one is tied to you");
-  await press("Use a new account");
-  await press("Send 500 play USDT");
-  await press("Go on with 500 USDT");
+  await press("The one I use now");
+  await title("That one is tied to you");
+  await press("Use a new one");
+  await press("Send both (play money)");
+  await press("Put 500 play USDT into the pool");
   // Mostly one press leads to the drawn day. When too few others are in by then, the page names another one.
   const ready = page.getByRole("heading", { name: "Good to go", exact: true });
   for (let i = 0; i < 6 && !(await ready.isVisible()); i++) {
     await page.getByRole("button", { name: /^Skip (a day|\d+ days)$/ }).click();
     await page.waitForTimeout(500);
-    await page.locator("button:enabled", { hasText: /^Skip/ }).waitFor({ timeout: 30_000 });
     await page.getByRole("heading", { name: /^(Good to go|Come back (tomorrow|in \d+ days))$/ }).waitFor({ timeout: 30_000 });
   }
   await ready.waitFor({ timeout: 30_000 });
   await press("Refill 20 USDT");
-  await title("It is in your pocket", 30_000);
-  await page.locator(".places", { hasText: "In your pocket20.00 USDT" }).waitFor({ timeout: 30_000 });
+  await title("20 USDT arrived", 30_000);
+  await page.locator(".places", { hasText: "In your small wallet20.00 USDT" }).waitFor({ timeout: 30_000 });
   await press("What do they see?");
   await sees("Refilled by Overcoat");
   await shot("practice-end");
   // The back button of a phone closes one thing after the other and stays on the page.
   await page.goBack();
-  await title("It is in your pocket");
+  await title("20 USDT arrived");
   await page.goBack();
   await title("They see your pocket. Not your savings.");
   check(page.url() === new URL(SITE).href, `the back button led to ${page.url()}`);
@@ -172,7 +171,7 @@ try {
 
   for (const l of Object.values(heard)) l.length = 0;
   await press("Refill a wallet");
-  await title("Twelve words");
+  await title("Your refill wallet");
   await shot("twelve-words");
   const words = (await page.locator(".twelve li").allTextContents()).join(" ");
   const D = accountOf(words).address;
@@ -187,7 +186,7 @@ try {
     }
     await page.locator(".answers button").filter({ hasText: new RegExp(`^${right}$`) }).first().click();
   }
-  await title("Which wallet do you pay from?");
+  await title("Where should the refills go?");
   // Whoever has nothing in it yet gets to the words as well, to read them again or to make room for another wallet.
   await press("My 12 words");
   await press("Show my 12 words");
@@ -199,12 +198,12 @@ try {
   await page.getByLabel(/^It has had payments before/).fill(big.address);
   await shot("small-wallet");
   await press("Check it");
-  await title("Stop. This one is tied to you");
+  await title("That one is tied to you");
   await shot("tied");
-  await press("Use a new account");
+  await press("Use a new one");
   await page.getByLabel("Address of the small wallet").fill(small);
   await press("Check it");
-  await title("Fill it from your savings");
+  await title("Pay in from your savings");
   check((await page.locator(".address").textContent())!.replace(/\s/g, "") === D, "another address than the one of the words");
   const dots = await page.getByRole("img", { name: /^The address as a code/ }).locator("path").getAttribute("d");
   check(encode(D, { ecc: "M", border: 0 }).data.every((row, y) => row.every((on, x) => on === dots!.includes(`M${x} ${y}h`))), "the code is not that address");
@@ -215,17 +214,17 @@ try {
   await w.payBnb(big, D, "0.001");
   await sees("100.00 USDT arrived", 30_000);
   await sees("0.0010 BNB arrived");
-  check(await page.getByRole("button", { name: "Go on with 100 USDT" }).isDisabled(), "it goes on without the risks being ticked");
+  check(await page.getByRole("button", { name: "Put 100 USDT into the pool" }).isDisabled(), "it goes on without the risks being ticked");
   await page.getByRole("checkbox").check();
   await shot("filled");
   const early = files.join();
   check(files.length === 6 && files.every((f) => /deposit|ragequit/.test(f)), `not the files for a deposit and a public exit: ${files}`);
   const stood = await screen(page);
-  await press("Go on with 100 USDT");
+  await press("Put 100 USDT into the pool");
   await title("Your money joins the crowd");
   await page.waitForTimeout(1_500);
   await shot("going-in");
-  await sees(/^0xbow is checking your money/, 180_000);
+  await title("0xbow checks your money", 180_000);
   const still = await stood();
   check(still < 1_000, `the screen stood still for ${still} ms during the deposit`);
   await shot("checking");
@@ -239,16 +238,16 @@ try {
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);
   await look(page);
-  await sees(/ would be easy to pick out/, 60_000);
+  await sees(/could be taken for the sender today/, 60_000);
   await shot("too-early");
-  await press("Refill 20 USDT");
+  await press("Refill now anyway");
   await title("You would be easy to pick out");
   await shot("too-early-asks");
   const paying = await screen(page);
   await press("Refill anyway");
   await page.waitForTimeout(6_000);
   await shot("refilling");
-  await page.locator(".places", { hasText: "In your pocket20.00 USDT" }).waitFor({ timeout: 120_000 });
+  await page.locator(".places", { hasText: "In your small wallet20.00 USDT" }).waitFor({ timeout: 120_000 });
   await page.waitForTimeout(2_000);
   await shot("refilled");
   const waited = await paying();
@@ -258,25 +257,44 @@ try {
 
   await page.reload();
   await press("My refill wallet");
-  await page.getByRole("radio", { name: "10", exact: true }).check({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Change", exact: true }).click({ timeout: 60_000 });
+  await page.getByRole("radio", { name: "10", exact: true }).check();
   // Nobody has come in since, so this small wallet hides no better than before.
-  await title("Time for a new pocket", 60_000);
+  await title("Time for a new wallet", 60_000);
   await shot("new-pocket");
   await press("Refill this one anyway");
   await press("Refill anyway");
-  await page.locator(".places", { hasText: "In your pocket30.00 USDT" }).waitFor({ timeout: 120_000 });
+  // The page is closed during the proof. Nothing has left it, so everything is as before.
+  await sees("Working out the proof on your device", 60_000);
+  await page.reload();
+  await press("My refill wallet");
+  await page.getByRole("button", { name: "Change", exact: true }).click({ timeout: 60_000 });
+  await page.getByRole("radio", { name: "10", exact: true }).check();
+  // Then it is handed over, the relayer keeps silent, and the page is closed again. The same payment can be tried again, and pays once.
+  fork.relays = "not at all";
+  await press("Refill this one anyway");
+  await press("Refill anyway");
+  await sees("Waiting for BNB Chain", 90_000);
+  await page.reload();
+  await press("My refill wallet");
+  await title("Still on its way", 60_000);
+  fork.relays = "well";
+  await shot("still-on-its-way");
+  await press("Try the same again");
+  await press("Refill anyway");
+  await page.locator(".places", { hasText: "In your small wallet30.00 USDT" }).waitFor({ timeout: 120_000 });
   await press("What do they see?");
   await title("Looked up just now, as anybody can");
   await page.locator(".trail .shut", { hasText: "Privacy Pools" }).waitFor({ timeout: 30_000 });
   await shot("what-they-see");
   await page.keyboard.press("Escape");
-  log("second refill after the page was closed; one step back stands the pool");
+  log("second refill, tried again after the page was closed in the middle of it; one step back stands the pool");
 
   const phone = await open({ ...devices["Pixel 7"] });
   await phone.page.goto(SITE);
   await phone.shot("phone-front");
   await phone.press("Refill a wallet");
-  await phone.title("Twelve words");
+  await phone.title("Your refill wallet");
   await phone.shot("phone-words");
   await phone.press("I have 12 words");
   await phone.page.getByLabel(/^The 12 words/).fill(words);
@@ -286,13 +304,13 @@ try {
   await phone.press("Check it");
   await phone.page.getByLabel(/^It has had payments before/).fill(big.address);
   await phone.press("Check it");
-  await phone.page.locator(".places", { hasText: "In your pocket30.00 USDT" }).waitFor({ timeout: 60_000 });
+  await phone.page.locator(".places", { hasText: "In your small wallet30.00 USDT" }).waitFor({ timeout: 60_000 });
   await phone.shot("phone-home");
-  await phone.press("Take it home");
+  await phone.press("Take money out");
   await phone.page.getByLabel("To which address").fill(reserve);
   await phone.page.getByLabel(/^How much/).fill("40");
   await phone.shot("phone-take-home");
-  await phone.press("Take 40 USDT home");
+  await phone.press("Take out 40 USDT");
   await phone.page.getByRole("dialog").waitFor({ state: "detached", timeout: 120_000 });
   check((await usdt(reserve)) >= parseEther("40"), "less than 40 USDT came home");
   log("a phone with the words alone took 40 USDT home in private");
@@ -332,11 +350,11 @@ try {
   await phone.title("Your refill wallet", 60_000);
   await phone.sees("The pool's public index did not answer. Try again in a minute.", 60_000);
   await phone.shot("phone-nobody-answers");
-  await phone.press("Take it home");
+  await phone.press("Take money out");
   await phone.page.getByRole("checkbox").check();
   await phone.shot("phone-in-public");
   await phone.press("Take it out in public");
-  await phone.page.getByLabel("To your big wallet").fill(big.address, { timeout: 180_000 });
+  await phone.page.getByLabel("To your savings wallet").fill(big.address, { timeout: 180_000 });
   await phone.page.getByLabel(/^Your earlier payments could not be read/).check();
   const before = await usdt(big.address);
   await phone.shot("phone-send-back");
@@ -351,13 +369,13 @@ try {
   fork.down = null;
   await phone.sees("Nothing of yours is in the pool now.", 60_000);
   await phone.shot("phone-empty");
-  await phone.press("Take it home");
-  await phone.page.getByLabel("To your big wallet").fill(big.address);
+  await phone.press("Take money out");
+  await phone.page.getByLabel("To your savings wallet").fill(big.address);
   await phone.press("Send back the rest");
   await phone.page.getByRole("dialog").waitFor({ state: "detached", timeout: 60_000 });
   check((await client.getBalance({ address: D })) < parseEther("0.00002"), "BNB stayed behind");
   check(named("ours", near).length === 0, "our own server heard of the refill wallet");
-  await phone.press("Take it home");
+  await phone.press("Take money out");
   await phone.press("12 words");
   await phone.page.getByRole("checkbox").check();
   await phone.press("Forget them in this browser");

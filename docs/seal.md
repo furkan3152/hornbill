@@ -47,7 +47,7 @@ What is left is to guess the 12 words, or to break the hashes. The words hold 12
 
 ## Try it
 
-**In your browser.** On the front page press "Limits and risks", then "Later" and "Try to break it". Twelve made-up accounts of the usual kind and some sealed ones go through a refill, with the pool's own tools for keys and notes. Then an attacker gets the private key behind every public one.
+**In your browser.** On the front page press "Questions and risks", then "Later" and "Try to break it". Twelve made-up accounts of the usual kind and some sealed ones go through a refill, with the pool's own tools for keys and notes. Then an attacker gets the private key behind every public one.
 
 **With the real contracts.** [This test](../test/fork-seal.test.ts) runs on a local copy of BNB Chain. A usual wallet and a sealed one register, deposit and refill with real proofs. Then [the same attacker](../src/core/codebreaker.ts) gets all private keys. The usual refill opens in three ways, the sealed one in none that we tried. The test also searches everything that the browser told anybody for the words and the keys that have to stay on the device, and finds none.
 

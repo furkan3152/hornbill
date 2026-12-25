@@ -2,18 +2,18 @@
 
 [Back to the README](../README.md)
 
-Some people keep savings in a **big wallet** and pay from a **small wallet**. Each refill stays on the chain, so whoever is paid from the small wallet can look one step back and find the savings. Overcoat refills the small wallet out of [Privacy Pools v2](https://docs.privacypools.com), 0xbow's shared pool on BNB Chain. A third wallet, the **refill wallet**, puts the money in. One step back, people then find the pool.
+Some people keep most of their money in a **savings wallet** and pay from a **small wallet**. Each refill stays on the chain, so whoever is paid from the small wallet can look one step back and find the savings. Overcoat refills the small wallet out of [Privacy Pools v2](https://docs.privacypools.com), 0xbow's shared pool on BNB Chain. A third wallet, the **refill wallet**, puts the money in. One step back, people then find the pool.
 
 ## The way of the money
 
 | Step | What happens | What the chain records |
 | --- | --- | --- |
 | 1. Twelve words | The browser makes the refill wallet, an ordinary wallet of 12 words. | Nothing |
-| 2. Fill it | Two plain payments from the big wallet: 12 to 1,000 USDT, and 0.001 BNB for fees. | Both wallets, amounts, time |
+| 2. Pay in | Two plain payments from the savings wallet: 12 to 1,000 USDT, and 0.001 BNB for fees. | Both wallets, amounts, time |
 | 3. Into the pool | Four transactions of the refill wallet, some seconds apart: it registers, lists its second key, allows the pool's router the exact amount, and deposits. It now owns a *note*, the pool's record of this money. | Refill wallet, the second key, amount, time, number of the note |
 | 4. Approval | 0xbow screens the deposit, [often within an hour, at most 7 days](https://docs.privacypools.com/protocol/asp/attestation-flow). | One number that stands for the list of approved deposits |
 | 5. Refill | The browser proves that it owns an approved note, without saying which. 0xbow's relayer sends the proof, and the small wallet gets USDT. | Small wallet, amount, fee, time, a number that marks the old note as spent, and the leftover note, locked. Not which deposit paid. |
-| 6. Take it home | In private like a refill, or in public back to the refill wallet. | In private: as in step 5. In public: refill wallet and note. After a refill the note names that refill. |
+| 6. Take money out | In private like a refill, or in public back to the refill wallet. | In private: as in step 5. In public: refill wallet and note. After a refill the note names that refill. |
 
 [keeper.ts](../src/core/keeper.ts) runs these steps. Money enters or leaves the pool only after a button is pressed.
 
@@ -66,7 +66,7 @@ Before every refill the page does what a watcher would do, with the same public 
 
 1. **Who could it have been?** Everybody who had enough in the pool for all refills of this small wallet. A payment that empties a deposit exactly counts as its owner's. All others are dealt out at random, up to 200 times, to wallets that had the money ([crowd.ts](../src/core/crowd.ts)).
 2. **Who first?** Three lists: by time, because most people pay soon after their deposit; by amount, because a small payment comes out of little money sooner than out of much; and by both.
-3. **Where do you stand?** The page takes the list where you stand highest and shows how many stand before you: "6 others would be suspected before you".
+3. **Where do you stand?** The page takes the list where you stand highest and shows how many stand before you: "6 others could be taken for the sender".
 4. **Is that enough?** While fewer than three do, it asks you to wait or proposes a smaller refill, and it estimates how long the wait may take. It takes for granted that as many people come in as in the last month.
 5. **On which day?** Whoever knows the app can work out on which day it first says go, and most people would refill right then. So for the first refill of each small wallet the page picks one of the 10 days after it at random, and one of 21 while you have another one to pay from that was filled in the last month ([day.ts](../src/core/day.ts)). The day stays until it has come. While too few others are in, it draws around the day that is likely. If it is still too early then, it names another one.
 6. **How long does a small wallet last?** All its refills count together, and whoever comes in later could not have sent the first one. So after the first refill waiting mostly no longer helps, and the page leads you to a new small wallet. It does not count that two small wallets with equal refills [can be tied together](attack.md).

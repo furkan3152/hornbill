@@ -115,6 +115,6 @@ describe("what the refill wallet sends", () => {
     const c = chain({ send: poor, receipt: () => null });
     const e = await run(sender(account, c as never)({ to, value: parseEther("1") })).catch((x) => x);
     expect(e).not.toBeInstanceOf(Unconfirmed);
-    expect(e.message).toContain("too little BNB for the network fee. Send a little more to it from your big wallet, never from a small one.");
+    expect(e.message).toContain("too little BNB for the network fee. Send a little more to it from your savings wallet, never from a small one.");
   });
 });

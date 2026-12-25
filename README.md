@@ -14,12 +14,12 @@ You pay people from a small wallet. Overcoat refills it out of a pool that many 
 
 BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_.
 
-> **Status, 24 December 2026: in testing, and closed for real money.** The whole path has run in a real browser on a copy of BNB Chain mainnet, with the real contracts and proofs. No mainnet deposit, no users and no audit so far. To see the real screens and not only the practice run, open [the app with `#test`](https://hornbill.onrender.com/#test). Do not put money in yet.
+> **Status, 25 December 2026: in testing, and closed for real money.** The whole path has run in a real browser on a copy of BNB Chain mainnet, with the real contracts and proofs. No users and no audit so far. To see the real screens and not only the practice run, open [the app with `#test`](https://hornbill.onrender.com/#test). Do not put money in yet.
 
 ## Try it, without a wallet
 
 1. [Open the app](https://hornbill.onrender.com) and press **Try it with play money**. You walk the whole way on the real screens, among the people who are really in the pool.
-2. **Look one step back** takes any wallet on BNB Chain and shows who filled it, as anybody can.
+2. **Look up a wallet** takes any wallet on BNB Chain and shows who filled it, as anybody can.
 3. With Node.js: `npm ci && npm run quantum` makes a real deposit and a real refill on a copy of BNB Chain, and then attacks [the seal](docs/seal.md). It takes about a minute and needs no key.
 
 The free server sleeps when nobody visits, so the first load can take half a minute.
@@ -40,10 +40,10 @@ We drew 9,500 payments of 5 to 500 USDT on BNB Chain from 22 to 24 December 2026
 | --- | --- | --- |
 | **1. Twelve words** | Write them on paper | Makes a **refill wallet** in your browser, and its pool keys from the words by hashes alone. No wallet to connect, no prompts |
 | **2. Your small wallet** | Paste its address | Stops if it finds a payment between it and a wallet of yours that it knows, and leads you to a new account |
-| **3. Fill it** | Send USDT and a little BNB from any wallet app | Registers a second key instead of the one that locks your notes, then `prepareYieldDeposit`. 0xbow checks the money, often within an hour |
-| **4. Wait two to four weeks** | Nothing | Plays the attacker: lists everybody who could have sent this refill and says how many would be suspected before you. While that is fewer than 3, it asks you to wait. Then it picks the day at random, because whoever knows the app looks at the first day it says go. Meanwhile the pool lends the USDT out through Aave |
+| **3. Pay in** | Send USDT and a little BNB from any wallet app | Registers a second key instead of the one that locks your notes, then `prepareYieldDeposit`. 0xbow checks the money, often within an hour |
+| **4. Wait two to four weeks** | Nothing | Plays the attacker: lists everybody who could have sent this refill and says how many others could be taken for the sender. While that is fewer than 3, it asks you to wait. Then it picks the day at random, because whoever knows the app looks at the first day it says go. Meanwhile the pool lends the USDT out through Aave |
 | **5. Refill** | Press once | The pool's relayer pays a round sum to the small wallet, with some BNB if it has none. `prepareYieldWithdrawRelay`. All refills of one small wallet belong together, so mostly it then asks for a new one. With 500 USDT or more in, that one mostly gets ready while you pay from this one |
-| **6. Take it home** | Press once | In private like a refill, or in public if the pool or its relayer is down. `prepareRageQuit` |
+| **6. Take money out** | Press once | In private like a refill, or in public if the pool or its relayer is down. `prepareRageQuit` |
 
 No contract of ours. The SDK is the published package, and five of its methods are wrapped at run time, so that nobody is asked about your notes. [How it works, with links into the code](docs/how-it-works.md)
 
@@ -69,14 +69,14 @@ The 0%, which is rounded, is what the app is built for: it refuses every refill 
 
 | Way to refill | Hides your savings from people you pay | What it costs |
 | --- | --- | --- |
-| From the big wallet | No | The link stays for good |
+| From the savings wallet | No | The link stays for good |
 | From an exchange | Yes | Fast and cheap, but a company knows you and every refill. If that is fine with you, do this |
 | [OneKey's Private Send](https://help.onekey.so/en/articles/15388307-private-send) | Yes | A partner company moves the money, knows both wallets and takes a fee |
 | [RAILGUN](https://docs.railgun.org/wiki/learn/railgun-deductions) | Yes, with far more USDT in its pool | 0.25% in and 0.25% out, and one more kind of wallet to learn |
 | A second account in 0xbow's own app | Yes, the same pool | You look for old links and judge the crowd yourself. [WenWithdraw](https://wenwithdraw.xyz) gives advice on the day. Its keys come from a signature, and the viewing key is published |
 | **Overcoat** | Yes, from whoever looks one step back | About 0.05 USDT a refill, two to four weeks of waiting before the first, new software that nobody has audited |
 
-The pool, the check, the relayer and paying any address are 0xbow's work. New here is what happens around them: nothing to connect, a stop at old links, an attack on yourself before every refill, a page that asks one party about your big wallet and another about your small one, and [a seal for later](#and-years-later).
+The pool, the check, the relayer and paying any address are 0xbow's work. New here is what happens around them: nothing to connect, a stop at old links, an attack on yourself before every refill, a page that asks one party about your savings wallet and another about your small one, and [a seal for later](#and-years-later).
 
 ## What can still give you away
 

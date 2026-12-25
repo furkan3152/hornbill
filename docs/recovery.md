@@ -10,12 +10,12 @@ Nobody has done this with real money yet. On 24 December 2026 we ran the script 
 
 Any wallet app that takes 12 words can open the refill wallet.
 
-1. Take the app that holds your big wallet, not the one with your small wallet. Otherwise its company may learn that both are yours.
+1. Take the app that holds your savings wallet, not the one with your small wallet. Otherwise its company may learn that both are yours.
 2. Choose to import a wallet with a *recovery phrase*, also called seed phrase or secret phrase. Not with a private key.
-3. Type the 12 words in their order. The refill wallet is the first account the app shows, with the address you paid from your big wallet.
+3. Type the 12 words in their order. The refill wallet is the first account the app shows, with the address you paid from your savings wallet.
 4. Switch the app to BNB Chain. The USDT you see is yours. Send it home. Keep the BNB there until the pool is empty too.
 
-**Everyone sees** both addresses, the amount and the time. So never send to your small wallet from here: it would be tied to your big wallet for good.
+**Everyone sees** both addresses, the amount and the time. So never send to your small wallet from here: it would be tied to your savings wallet for good.
 
 ## 2. What is in the pool: 0xbow's own app
 
@@ -54,7 +54,7 @@ npm run recover
 
 Take the first one while it works. The second one cannot be undone: after a refill it ties your small wallet to your big one for good.
 
-It asks again before money leaves the pool or the wallet. Taking out one deposit in public took less than 0.00005 BNB on our copy (24 December 2026). If BNB is missing, send it from your big wallet, never from a small one.
+It asks again before money leaves the pool or the wallet. Taking out one deposit in public took less than 0.00005 BNB on our copy (24 December 2026). If BNB is missing, send it from your savings wallet, never from a small one.
 
 The script never asks Overcoat's server, and the relayer only for a payment in private. It reads free public nodes, access points to BNB Chain, and 0xbow's public index, a list of what happened in the pool.
 
@@ -70,7 +70,7 @@ NodeReal's [free plan](https://nodereal.io/pricing) should do. Its pages promise
 
 ## 4. What nobody can bring back
 
-Lost words. Neither we nor 0xbow have them. As long as the page works, the browser that you used shows them under "Take it home", "12 words".
+Lost words. Neither we nor 0xbow have them. As long as the page works, the browser that you used shows them under "Take money out", "12 words".
 
 Everything else comes back with them. That includes money that somebody sent to the refill wallet *inside* the pool: our page and our script find it with the second key. But whoever pays you there knows whose deposit it was. If you take that money out in public, everybody sees the mark that the note carries, and 0xbow can tell whose deposit has it. So give the refill wallet's address to nobody.
 
