@@ -56,3 +56,14 @@ it("says before anybody pays in that this browser can make no proof, and lets wh
   await press("My refill wallet");
   expect([opened, told]).toEqual([["the wallet"], null]);
 });
+
+it("has its final size in the first picture, and does not jump to it a moment later", async () => {
+  const steps: string[] = [];
+  vi.doMock("react-dom/client", () => ({ createRoot: () => ({ render: () => void steps.push("the page") }) }));
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  // A phone.
+  for (const [k, v] of Object.entries({ innerWidth: 390, innerHeight: 844, devicePixelRatio: 3 })) vi.stubGlobal(k, v);
+  vi.stubGlobal("document", { getElementById: () => ({}), documentElement: { style: { setProperty: (k: string, v: string) => void steps.push(`${k} ${v}`) } } });
+  await import("../src/main.tsx");
+  expect(steps).toEqual([`--p ${5 / 3}px`, "--w 390px", "the page"]);
+});

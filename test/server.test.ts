@@ -4,7 +4,7 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFi
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, win32 } from "node:path";
 import { promisify } from "node:util";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -343,6 +343,44 @@ it.each(["once", "twice"])("still answers whoever is waiting when it is told to 
   expect((await readdir(join(root, "tmp"))).filter((f) => f.startsWith("page-"))).toEqual([]);
 });
 
+it("finds its files on Windows too, where paths have backslashes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "page-test-"));
+  await mkdir(join(root, "assets"));
+  await writeFile(join(root, "assets/a.js"), "let a = 1;");
+  vi.doMock("node:path", async (real) => ({ ...(await real<typeof import("node:path")>()), relative: win32.relative, sep: win32.sep }));
+  const { server } = await (await import("../server/index.ts")).app(root);
+  vi.doUnmock("node:path");
+  await listen(server);
+  url = at(server);
+  expect((await ask("/assets/a.js")).body.toString()).toBe("let a = 1;");
+  server.closeAllConnections();
+  server.close();
+});
+
+it("packs the page's own code first and then the proof files, each from small to large, because whoever wakes the server waits for the page", async () => {
+  const root = await mkdtemp(join(tmpdir(), "page-test-"));
+  const files = [["circuits/b/vkey", 2_000], ["assets/d.js", 300_000], ["circuits/a/zkey", 900_000], ["index.html", 5_000], ["assets/c.js", 100_000], ["assets/e.css", 20_000], ["circuits/b/zkey", 400_000]] as const;
+  for (const d of ["assets", "circuits/a", "circuits/b"]) await mkdir(join(root, "dist", d), { recursive: true });
+  const names = new Map<string, string>();
+  for (const [name, size] of files) {
+    const text = randomBytes(size / 2).toString("hex");
+    await writeFile(join(root, "dist", name), text);
+    names.set(createHash("sha256").update(text).digest("hex").slice(0, 32), name);
+  }
+  // Each copy lies under the hash of what it holds.
+  const packed: (string | undefined)[] = [];
+  vi.doMock("node:fs", async (real) => {
+    const fs = await real<typeof import("node:fs")>();
+    return { ...fs, createWriteStream: (at: string) => (packed.push(names.get(basename(at))), fs.createWriteStream(at)) };
+  });
+  const { server, compressed } = await (await import("../server/index.ts")).app(join(root, "dist"));
+  vi.doUnmock("node:fs");
+  await compressed;
+  expect(packed).toEqual(["index.html", "assets/e.css", "assets/c.js", "assets/d.js", "circuits/b/vkey", "circuits/b/zkey", "circuits/a/zkey"]);
+  // Closes what was never opened, so that the copies go too.
+  server.emit("close");
+});
+
 describe("the web server", () => {
   const PROOF = 40_000_000;
   const WAY_OUT = 9_000_000;
@@ -532,6 +570,40 @@ describe("the web server", () => {
     const no = await again();
     expect([no.status, JSON.parse(no.body.toString())]).toEqual([429, { error: "Your network has downloaded this page too often today. Try again tomorrow." }]);
     expect((await again({ "if-none-match": etag! })).status).toBe(304);
+  });
+  /** One of each kind of answer about a file, for one visitor: the statuses. Most of these are headers and little else. */
+  const kinds = async (ip: string) => {
+    const from = { "cf-connecting-ip": ip };
+    const { etag } = (await ask("/demo.mp4", { "cf-connecting-ip": "10.6.9.9" }, "HEAD")).headers;
+    const all = [ask("/", from), ask("/nope", from), ask("/demo.mp4", { ...from, "if-none-match": etag! }), ask("/", from, "HEAD"), ask("/", from, "POST"), ask("/demo.mp4", { ...from, range: "bytes=10-" }), ask("/demo.mp4", { ...from, range: "bytes=0-0" }), ask("/circuits/deposit/zkey", { ...from, "sec-fetch-site": "cross-site" })];
+    return (await Promise.all(all)).map((r) => r.status);
+  };
+  const EACH = [200, 404, 304, 200, 405, 416, 206, 403];
+  it("stops a visitor who asks for files on and on, whatever the answers are, and nobody else", async () => {
+    for (let i = 0; i < 150; i++) expect(await kinds("10.6.0.1")).toEqual(EACH);
+    expect(await kinds("10.6.0.1")).toEqual(EACH.map(() => 429));
+    const no = await ask("/", { "cf-connecting-ip": "10.6.0.1" });
+    expect([JSON.parse(no.body.toString()), Number(no.headers["retry-after"]) > 0]).toEqual([{ error: "Too many requests. Wait a minute." }, true]);
+    // An open page still gets its answers, and the host still hears that the server is up.
+    expect((await ask("/api/rpc", { ...own, "cf-connecting-ip": "10.6.0.1" }, "POST", chainId)).status).toBe(200);
+    expect((await ask("/healthz", { "cf-connecting-ip": "10.6.0.1" })).status).toBe(200);
+    expect(await kinds("10.6.0.2")).toEqual(EACH);
+  });
+  it("counts the headers of every answer about a file for the day", async () => {
+    const { tooOften } = await import("../server/traffic.ts");
+    let most = 0;
+    while (!tooOften("10.7.0.1")) most++;
+    expect(await kinds("10.7.0.1")).toEqual(EACH.map(() => 429));
+    for (let i = EACH.length + 1; i < most; i++) tooOften("10.7.0.2");
+    expect(await kinds("10.7.0.2")).toEqual(EACH);
+    expect((await ask("/", { "cf-connecting-ip": "10.7.0.2" })).body.toString()).toContain("Try again tomorrow.");
+    expect(await kinds("10.7.0.3")).toEqual(EACH);
+  });
+  it("says no in fewer bytes than it saves, and never to the host, which asks again and again whether it is up", async () => {
+    const size = (r: Awaited<ReturnType<typeof ask>>) => JSON.stringify(r.headers).length + r.body.length;
+    for (const r of [await ask("/healthz"), await ask("/", {}, "POST"), await ask("/api/nope"), await ask("/%zz"), await ask("/api/rpc", {}, "POST", chainId)]) expect(size(r)).toBeLessThan(350);
+    const up = async (n: number) => new Set((await Promise.all(Array.from({ length: n }, () => ask("/healthz")))).map((r) => `${r.status} ${r.body}`));
+    for (let i = 0; i < 15; i++) expect([...(await up(100))]).toEqual(["200 ok"]);
   });
   it("counts what the node's answers take of the traffic too", async () => {
     const long = Buffer.alloc(4_000_000, 0x20);

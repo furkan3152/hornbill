@@ -55,6 +55,10 @@ export class Film {
   /** What the canvas shows. It stays there without playing when nothing can take its place. */
   private last: HTMLVideoElement | null = null;
   private files = new Map<string, Promise<string>>();
+  /** The one clip that is on its way. Two side by side both come late on a slow line, or never. */
+  private going: { url: string; stop: AbortController } | null = null;
+  /** The clip that will be needed after the one that is wanted now. */
+  private soon: string | null = null;
   /** Ends the loading of clips while the person waits for something else. */
   private calls = new AbortController();
   /** Settled while clips may be loaded. */
@@ -142,9 +146,14 @@ export class Film {
     else this.lay();
   }
 
-  /** Fetches a clip that will be needed soon. */
+  /** Fetches a clip that will be needed soon, once the one that is wanted now is here. */
   ready(name: string) {
-    if (this.way !== "still" && this.place) void this.file(name).catch(() => {});
+    this.soon = name;
+    this.next();
+  }
+
+  private next() {
+    if (this.soon && !this.going && this.way !== "still" && this.place) void this.file(this.soon).then(() => (this.soon = null), () => {});
   }
 
   /** Loads nothing for a while. A clip that was on its way is asked for again afterwards. */
@@ -168,6 +177,7 @@ export class Film {
   end() {
     this.over.abort();
     this.turn += 1;
+    this.soon = null;
     clearTimeout(this.clock!);
     this.on?.pause();
     void this.ink.then((i) => i?.end());
@@ -179,35 +189,47 @@ export class Film {
     return this.clips[name]![this.place!.frame === PHONE ? "phone" : "wide"];
   }
 
-  /** The whole file at once: a clip that has begun never waits for the network. */
+  /** The whole file at once: a clip that has begun never waits for the network. Whatever else is on its way makes room. */
   private file(name: string): Promise<string> {
     const cut = this.cut(name);
     const url = document.createElement("video").canPlayType('video/mp4; codecs="avc1.4D401E"') ? cut.mp4 : cut.webm;
     let f = this.files.get(url);
     if (!f) {
       if (performance.now() - this.missed < REST) return Promise.reject(new Error("A clip did not load a moment ago."));
-      f = this.load(url);
-      f.catch(() => {
-        this.files.delete(url);
-        this.missed = performance.now();
-      });
+      if (this.going) {
+        this.files.delete(this.going.url);
+        this.going.stop.abort();
+      }
+      const mine = (this.going = { url, stop: new AbortController() });
+      f = this.load(url, mine.stop.signal);
+      const over = (here: boolean) => {
+        if (this.going !== mine) return;
+        this.going = null;
+        if (!here) {
+          this.files.delete(url);
+          this.missed = performance.now();
+        }
+        this.next();
+      };
+      f.then(() => over(true), () => over(false));
       this.files.set(url, f);
     }
     return f;
   }
 
-  private async load(url: string): Promise<string> {
+  private async load(url: string, other: AbortSignal): Promise<string> {
     await this.free;
+    if (other.aborted) throw new Error("Another clip is wanted by now.");
     const { signal } = this.calls;
     const stop = new AbortController();
     const late = setTimeout(() => stop.abort(), REST);
-    signal.addEventListener("abort", () => stop.abort());
+    for (const s of [signal, other]) s.addEventListener("abort", () => stop.abort());
     try {
       const r = await fetch(url, { signal: stop.signal, priority: "low" });
       if (!r.ok) throw new Error(`The clip did not load (${r.status}).`);
       return URL.createObjectURL(await r.blob());
     } catch (e) {
-      if (signal.aborted) return this.load(url);
+      if (signal.aborted) return this.load(url, other);
       throw e;
     } finally {
       clearTimeout(late);

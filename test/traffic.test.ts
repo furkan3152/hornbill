@@ -30,7 +30,7 @@ afterEach(() => void vi.useRealTimers());
 function get(name: Name, who: string): string | null {
   const [path, type, size] = FILES[name];
   const from = traffic.shareOf(path, type);
-  const no = from && traffic.usedUp(from, who, size);
+  const no = traffic.tooOften(who) ?? traffic.usedUp(from, who, size);
   if (no) return no.error;
   for (let left = size; left > 0; left -= 65_536) if (!traffic.sent(from, who, Math.min(left, 65_536))) return "broken off";
   total += size;
@@ -51,6 +51,30 @@ it("opens for new people and lets them out of the pool after ten strangers have 
   for (let i = 100; i < 120; i++) for (const name of ["page", "plainCode", "font", "picture", "wayOut"] as const) expect([i, name, get(name, ip(i))]).toEqual([i, name, null]);
   // And one of them can still make a refill.
   for (const name of ["deposit", "refill"] as const) expect([name, get(name, ip(200))]).toEqual([name, null]);
+});
+it("opens the front page for whoever comes, and nobody who asks for it on and on takes the month from the others", () => {
+  // A script gets this many in some minutes.
+  for (let i = 0; i < 1e6; i++) get("page", ip(0));
+  expect(total).toBeLessThan(15e6);
+  expect(get("page", ip(0))).toBe("Your network has downloaded this page too often today. Try again tomorrow.");
+  const all = ["page", "code", "picture", "film", "deposit", "refill", "wayOut"] as const;
+  for (const name of all) expect([name, get(name, ip(1))]).toEqual([name, null]);
+  // Many of them at once keep nobody out either.
+  for (let i = 2; i < 100; i++) for (let k = 0; k < 5e3; k++) get("page", ip(i));
+  for (const name of all) expect([name, get(name, ip(200))]).toEqual([name, null]);
+});
+it("counts an answer that is nothing but headers as well, and ends when somebody asks for those on and on", () => {
+  let n = 0;
+  while (n < 1e6 && !traffic.tooOften(ip(0))) n++;
+  // Some hundred visits of many files each.
+  expect([n > 10_000, n < 15_000]).toEqual([true, true]);
+  expect([traffic.tooOften(ip(0))?.status, get("page", ip(0)), get("page", ip(1)), get("code", ip(1))]).toEqual([429, expect.stringMatching(/^Your network/), null, null]);
+  vi.advanceTimersByTime(DAY);
+  expect(traffic.tooOften(ip(0))).toBeNull();
+});
+it("lets nobody use up the month for the others with the answers that have limits of their own", () => {
+  for (let i = 0; i < 1e5; i++) expect(traffic.sent(null, ip(0), 65_536)).toBe(true);
+  for (const name of ["page", "code", "picture", "film", "deposit", "refill", "wayOut"] as const) expect([name, get(name, ip(1))]).toEqual([name, null]);
 });
 it("says whose downloads were too many", () => {
   while (!get("code", ip(0)));

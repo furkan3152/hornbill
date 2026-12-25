@@ -437,6 +437,137 @@ describe("a clip that comes", () => {
   });
 });
 
+describe("on a slow line", () => {
+  /** What is on its way, by address. Each comes when the test says so. */
+  let coming: Map<string, () => void>;
+  const comes = async (url: string) => {
+    coming.get(url)!();
+    await settle();
+    videos().at(-1)?.at(0);
+  };
+  beforeEach(() => {
+    coming = new Map();
+    vi.stubGlobal("fetch", (url: string, { signal }: { signal: AbortSignal }) => {
+      asked.push(url);
+      return new Promise((ok, no) => {
+        coming.set(url, () => (coming.delete(url), ok({ ok: true, blob: async () => url })));
+        signal.addEventListener("abort", () => (coming.delete(url), no(signal.reason)));
+      });
+    });
+  });
+  const onItsWay = () => [...coming.keys()];
+
+  it("the clip that is wanted comes first and the next one after it", async () => {
+    film.show("usual", false, 2);
+    film.ready("covered");
+    await settle();
+    expect(onItsWay()).toEqual(["usual.mp4"]);
+    await comes("usual.mp4");
+    expect([seen(), onItsWay()]).toEqual(["usual.mp4", ["covered.mp4"]]);
+    // It is asked for once, also when it is wanted before it is here.
+    await show("covered", true);
+    expect(seen()).toBe("usual.mp4");
+    await comes("covered.mp4");
+    expect([seen(), asked]).toEqual(["covered.mp4", ["usual.mp4", "covered.mp4"]]);
+  });
+
+  it("another scene that is wanted by now takes the place of what is on its way, and does not wait for it", async () => {
+    film.show("usual", false, 2);
+    film.ready("covered");
+    await settle();
+    await show("later", true);
+    expect(onItsWay()).toEqual(["later.mp4"]);
+    // Alone it has the whole half minute.
+    await wait(29);
+    await comes("later.mp4");
+    expect([seen(), onItsWay()]).toEqual(["later.mp4", ["covered.mp4"]]);
+    // The same while the next one is on its way, which comes after that.
+    await show("idle", true);
+    expect(onItsWay()).toEqual(["idle.mp4"]);
+    await comes("idle.mp4");
+    expect([seen(), onItsWay()]).toEqual(["idle.mp4", ["covered.mp4"]]);
+    await wait(29);
+    await comes("covered.mp4");
+    expect(onItsWay()).toEqual([]);
+  });
+
+  it("one that had to make room and is wanted again comes all the same, and no still picture", async () => {
+    film.show("usual", true);
+    await settle();
+    film.show("later", true);
+    film.show("usual", true);
+    await settle();
+    expect([onItsWay(), seen()]).toEqual([["usual.mp4"], "usual, first picture"]);
+    await comes("usual.mp4");
+    expect([seen(), moves]).toEqual(["usual.mp4", [true]]);
+  });
+
+  it("one that is wanted in the other form after the window has changed takes its place too", async () => {
+    film.show("usual", true);
+    film.ready("covered");
+    await settle();
+    Object.assign(host, { clientWidth: 390, clientHeight: 300 });
+    vi.stubGlobal("devicePixelRatio", 3);
+    resized();
+    await settle();
+    expect(onItsWay()).toEqual(["usual on a phone.mp4"]);
+    await comes("usual on a phone.mp4");
+    expect([seen(), onItsWay()]).toEqual(["usual on a phone.mp4", ["covered on a phone.mp4"]]);
+  });
+
+  it("one that had to stop while the person waited for something else does not come back beside the one that is wanted by now", async () => {
+    film.show("usual", true);
+    film.ready("covered");
+    await settle();
+    film.back(true);
+    await settle();
+    film.show("later", true);
+    await wait(60);
+    expect(onItsWay()).toEqual([]);
+    film.back(false);
+    await settle();
+    expect(onItsWay()).toEqual(["later.mp4"]);
+    await comes("later.mp4");
+    expect([seen(), onItsWay()]).toEqual(["later.mp4", ["covered.mp4"]]);
+  });
+
+  it("nothing more comes when the one that is wanted took too long, nor for whoever wants nothing to move by now, nor after the end", async () => {
+    film.show("usual", false);
+    film.ready("covered");
+    await wait(30);
+    expect([seen(), onItsWay(), asked]).toEqual(["usual, still", [], ["usual.mp4"]]);
+    await wait(30);
+    film.show("later", false);
+    await settle();
+    turned({ matches: true });
+    await comes("later.mp4");
+    expect([seen(), onItsWay()]).toEqual(["later, still", []]);
+    film.end();
+    host.kids = [];
+    open();
+    film.show("usual", false);
+    film.ready("covered");
+    await settle();
+    film.end();
+    coming.get("usual.mp4")!();
+    await settle();
+    expect(onItsWay()).toEqual([]);
+  });
+
+  it("the next one is asked for once, and not again in the other form when the window changes much later", async () => {
+    film.show("usual", true);
+    film.ready("covered");
+    await settle();
+    for (const url of ["usual.mp4", "covered.mp4"]) await comes(url);
+    Object.assign(host, { clientWidth: 390, clientHeight: 300 });
+    vi.stubGlobal("devicePixelRatio", 3);
+    resized();
+    await settle();
+    await comes("usual on a phone.mp4");
+    expect([seen(), onItsWay()]).toEqual(["usual on a phone.mp4", []]);
+  });
+});
+
 describe("while the person waits for something else", () => {
   it("no clip is loaded, and what was on its way is asked for again afterwards", async () => {
     await show("days", false);

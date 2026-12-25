@@ -9,7 +9,7 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { extname, join, relative } from "node:path";
+import { extname, join, relative, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
@@ -20,7 +20,7 @@ import { NAME } from "../src/name.ts";
 import { PATHS } from "./pool.ts";
 import * as rpc from "./rpc.ts";
 import { HEADERS } from "./headers.ts";
-import { type Share, answers, sent, shareOf, usedUp } from "./traffic.ts";
+import { type Share, answers, sent, shareOf, tooOften, usedUp } from "./traffic.ts";
 
 type Run = (r: Request) => Promise<Response>;
 const API = new Map<string, Record<string, Run>>([
@@ -41,6 +41,8 @@ const TYPES: Record<string, string> = {
 const PACKED = new Set([".woff2", ".png", ".webp", ".mp4", ".webm"]);
 
 const requests = new Limiter(1200, 60_000);
+/** The same for files. One visit loads some dozens, and many people can share one address. */
+const loads = new Limiter(1200, 60_000);
 /** The requests that are still coming in, and whose they are. What has come of each lies in memory until it is whole. */
 const coming = new Map<IncomingMessage, string>();
 const MAX_COMING = 400;
@@ -62,14 +64,16 @@ async function listFiles(root: string): Promise<Map<string, File>> {
     const at = join(e.parentPath, e.name);
     const hash = createHash("sha256");
     await pipeline(createReadStream(at), hash);
-    files.set(`/${relative(root, at)}`, { at, size: (await stat(at)).size, etag: hash.digest("hex").slice(0, 32), type: TYPES[extname(at)] ?? "application/octet-stream" });
+    files.set(`/${relative(root, at).replaceAll(sep, "/")}`, { at, size: (await stat(at)).size, etag: hash.digest("hex").slice(0, 32), type: TYPES[extname(at)] ?? "application/octet-stream" });
   }
   return files;
 }
 
 /** Compressed copies nearly halve the proof files. Until one is ready, the plain file is served. */
 async function compress(files: Map<string, File>, dir: string) {
-  for (const f of files.values()) {
+  const proof = (path: string) => Number(path.startsWith("/circuits/"));
+  // Whoever wakes this server is waiting for the page. The proof files are much longer, and nobody needs them before it.
+  for (const [, f] of [...files].sort(([p, a], [q, b]) => proof(p) - proof(q) || a.size - b.size)) {
     if (PACKED.has(extname(f.at)) || f.size < 1000) continue;
     const at = join(dir, f.etag);
     await pipeline(createReadStream(f.at), createGzip(), createWriteStream(at));
@@ -101,7 +105,9 @@ const meter = (from: Share | null, who: string) => new Transform({ transform: (p
 
 const takesGzip = (req: IncomingMessage) => /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(String(req.headers["accept-encoding"] ?? ""));
 
+/** Without the headers of a page, which are three times as long as all this: whoever is refused can ask again and again. */
 function say(res: ServerResponse, status: number, error: string, more: Record<string, string | number> = {}) {
+  for (const k of Object.keys(HEADERS)) res.removeHeader(k);
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...more }).end(JSON.stringify({ error }));
 }
 
@@ -146,6 +152,10 @@ export async function api(path: string, req: IncomingMessage, res: ServerRespons
 }
 
 async function file(files: Map<string, File>, path: string, req: IncomingMessage, res: ServerResponse) {
+  const who = whois(req);
+  if (!loads.take(who)) return say(res, 429, "Too many requests. Wait a minute.", { "retry-after": loads.wait, connection: "close" });
+  const full = tooOften(who);
+  if (full) return say(res, full.status, full.error, { "retry-after": full.wait });
   if (req.method !== "GET" && req.method !== "HEAD") return say(res, 405, "This address does not take that method.", { allow: "GET, HEAD" });
   const f = files.get(path === "/" ? "/index.html" : path);
   if (!f) return void res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end(`There is no page here. ${NAME} lives at the front page: /`);
@@ -165,9 +175,8 @@ async function file(files: Map<string, File>, path: string, req: IncomingMessage
   const end = Math.min(Number(asked?.[2] || size), size - 1);
   const length = end - start + 1;
   if (asked && length < 1) return void res.writeHead(416, { "content-range": `bytes */${size}` }).end();
-  const who = whois(req);
   const from = shareOf(path, f.type);
-  const no = from && usedUp(from, who, length);
+  const no = usedUp(from, who, length);
   if (no) return say(res, no.status, no.error, { "retry-after": no.wait });
   res.writeHead(asked ? 206 : 200, { ...head, "content-length": length, ...(film && { "accept-ranges": "bytes" }), ...(asked && { "content-range": `bytes ${start}-${end}/${size}` }), ...(packed && { "content-encoding": "gzip" }) });
   if (req.method === "HEAD" || !length) return void res.end();
@@ -179,10 +188,11 @@ export async function app(root: string) {
   const files = await listFiles(root);
   // Render's edge keeps its lines for 75 seconds. One that is closed here before that would now and then swallow a payment.
   const server = createServer({ requestTimeout: 30_000, keepAliveTimeout: 120_000 }, async (req, res) => {
-    for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
     try {
       const path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
+      // The host asks this on and on, so it is never refused. It is shorter than any refusal.
       if (path === "/healthz") return void res.end("ok");
+      for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
       if (path.startsWith("/api/")) return await api(path, req, res);
       await file(files, path, req, res);
     } catch (e) {
