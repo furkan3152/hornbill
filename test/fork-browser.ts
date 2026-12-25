@@ -238,7 +238,7 @@ try {
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);
   await look(page);
-  await sees(/could be the sender today/, 60_000);
+  await sees(/would be suspected before you today/, 60_000);
   await shot("too-early");
   await press("Refill now anyway");
   await title("You would be easy to pick out");

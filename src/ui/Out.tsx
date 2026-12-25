@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { PLAY, mostHome } from "../core/config.ts";
 import type { Place } from "./Journey.tsx";
-import { CENT, Choices, SAYS, Sheet, Tabs, amount, cents, inside, outside, same, whole } from "./bits.tsx";
+import { CENT, Choices, DUST, FeeTo, SAYS, Sheet, Tabs, amount, cents, inside, outside, same, whole } from "./bits.tsx";
 import { firstSize, underWay } from "./now.ts";
 
 const ONE = 10n ** 18n;
@@ -17,12 +17,14 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
   const loose = v.loose!;
   const open = underWay(v);
   const lies = outside(v);
+  /** The last fee leaves a little BNB behind that is worth less than sending it. */
+  const nothing = none && lies < CENT && loose.bnb <= DUST && !v.sent && !v.step;
   const pooled = (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / ONE;
   /** A refused deposit can leave without the rest. */
   const both = refused.length > 0 && ready.length + waiting.length > 0;
   const [all, setAll] = useState(false);
   const refusedOnly = refused.length > 0 && !(both && all);
-  const [way, setWay] = useState<Exit>(first ?? (none && lies < CENT && loose.bnb === 0n ? "words" : open?.home ? "private" : refused.length && !both ? "public" : none || lies > ONE ? "back" : unread ? "public" : "private"));
+  const [way, setWay] = useState<Exit>(first ?? (none && lies < CENT && loose.bnb <= DUST ? "words" : open?.home ? "private" : refused.length && !both ? "public" : none || lies > ONE ? "back" : unread ? "public" : "private"));
   const busy = !!v.job;
   /** It stays while a payment runs, and so does the form: the page behind says how it ended. */
   const top = useRef(mostHome(ready, v.rate ?? 0n));
@@ -31,7 +33,8 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
   /** A payment home that has not shown up is filled in, to try it again as it was. Otherwise a small sum, for nearly all of a deposit is easy to match to it. */
   const [to, setTo] = useState<string>(open?.home ? open.to : "");
   const [sum, setSum] = useState(String(open?.home ? BigInt(open.usdt) / ONE : Math.min(most, firstSize(v, null))));
-  const [read, setRead] = useState(false);
+  /** What somebody has ticked. The tick belongs to that text, so another one asks for a new tick. */
+  const [read, setRead] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
   const [words, setWords] = useState<string | null>(null);
   // A payment that had not shown up has arrived by itself, or never will. The page behind this says so, and nothing filled in here may pay it again.
@@ -47,8 +50,9 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
   /** Several of them name several payments, and so tie together whoever got those. */
   const ties = (refusedOnly ? refused : inside(v)).filter((n) => n.time !== n.since).length > 1 && new Set(v.payments?.map((p) => p.to?.toLowerCase())).size !== 1;
   const elsewhere = v.payments?.some((p) => !p.to || !v.small.some((w) => same(w.at, p.to!)));
-  // Whoever has ticked it has read another text.
-  useEffect(() => setRead(false), [names, paid, ties, elsewhere]);
+  const brings = refusedOnly ? "0xbow refused this deposit. This brings it back into your refill wallet." : `This works even when 0xbow does not answer${unread ? ". Then the pool’s whole past is read from BNB Chain, which can take a few minutes" : ""}. It brings everything back into your refill wallet.`;
+  const shows = `that your refill wallet put this money in and took it out again${!names ? "." : `, and also${paid ? "" : ", if it has paid your small wallet,"} that it was the one that paid ${!paid ? "it" : `your small wallet${ties ? "s" : ""}${elsewhere ? `, or the address${ties ? "es" : ""} that got your money in private` : ""}`}.${ties ? " Each deposit names the last wallet it paid, so these get tied to each other." : ""} That can never be taken back.`}`;
+  const tick = (text: string, says: string) => <label className="agree"><input type="checkbox" checked={read === text} onChange={(e) => setRead(e.target.checked ? text : null)} disabled={busy} /><span>{says}</span></label>;
   /** This browser may not know all small wallets: another device can have filled one. */
   const unsure = !play && (!v.payments || v.payments.some((p) => p.to && same(p.to, to.trim())));
   const go = (work: () => Promise<boolean>, then: () => void) => (e: FormEvent) => (e.preventDefault(), void work().then((done) => done && then()));
@@ -66,11 +70,12 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
       {v.job && <p className="busy">{SAYS[v.job.step]}</p>}
       {/* What a look ran into stands on the screen behind this, and stops nobody here. */}
       {!v.job && v.by === "command" && <p className="error">{v.trouble}</p>}
+      {!v.job && v.by === "command" && <FeeTo v={v} />}
     </div>
   );
   const n = whole(sum);
   const screens: Record<Exit, ReactNode> = {
-    private: most < 1 && !busy ? <p>{unread ? "What you have in the pool could not be read, so it cannot pay anything right now." : waiting.length ? "0xbow is still checking your money. After that it can come out in private." : "There is not enough in the pool for a payment in private."}</p> : (
+    private: most < 1 && !busy ? <p>{unread ? "What you have in the pool could not be read, so it cannot pay anything right now." : waiting.some((n) => !n.asks) ? "0xbow is still checking your money. After that it can come out in private." : waiting.length ? "0xbow wants to know more about your money. Until it has approved it, it can come out only in public." : refused.length ? "0xbow refused your money, so it can come out only in public." : "There is not enough in the pool for a payment in private."}</p> : (
       <form className="stack" onSubmit={go(() => keeper.home(play ? PLAY.home : to, n, sure, v.open), onClose)}>
         <p>The pool pays it out like a refill, so the chain does not say whose money it was. A new address is best: if your savings get back 70 of their 100 USDT, everyone can guess what became of the other 30.</p>
         {open && !busy && <p className="notice">Your last payment has not shown up. This one takes its place, so only one of the two goes through.</p>}
@@ -85,16 +90,16 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
     ),
     public: none && !busy ? <p>Nothing of yours is in the pool.</p> : (
       <form className="stack" onSubmit={go(() => keeper.exit(refusedOnly ? "refused" : "all"), () => setWay("back"))}>
-        {both && <Choices legend="What to take out" name="what" options={[{ value: 0, label: "The refused deposit" }, { value: 1, label: "Everything" }]} value={all ? 1 : 0} onChange={(x) => (setAll(!!x), setRead(false))} disabled={busy} />}
-        <p>{refusedOnly ? "0xbow refused this deposit. This brings it back into your refill wallet." : `This works even when 0xbow does not answer${unread ? ". Then the pool’s whole past is read from BNB Chain, which can take a few minutes" : ""}. It brings everything back into your refill wallet.`}</p>
-        <p className="notice"><b>What it shows:</b> that your refill wallet put this money in and took it out again{!names ? "." : `, and also${paid ? "" : ", if it has paid your small wallet,"} that it was the one that paid ${!paid ? "it" : `your small wallet${ties ? "s" : ""}${elsewhere ? `, or the address${ties ? "es" : ""} that got your money in private` : ""}`}.${ties ? " Each deposit names the last wallet it paid, so these get tied to each other." : ""} That can never be taken back.`}</p>
-        <label className="agree"><input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} disabled={busy} /><span>I have read what this shows.</span></label>
+        {both && <Choices legend="What to take out" name="what" options={[{ value: 0, label: "The refused deposit" }, { value: 1, label: "Everything" }]} value={all ? 1 : 0} onChange={(x) => setAll(!!x)} disabled={busy} />}
+        <p>{brings}</p>
+        <p className="notice"><b>What it shows:</b> {shows}</p>
+        {tick(brings + shows, "I have read what this shows.")}
         {state}
-        <div className="row"><button className="go" disabled={busy || !read}>Take it out in public</button></div>
+        <div className="row"><button className="go" disabled={busy || read !== brings + shows}>Take it out in public</button></div>
       </form>
     ),
-    back: lies < CENT && (loose.bnb === 0n || !none) && !busy ? <p>Nothing lies in the refill wallet itself{loose.bnb > 0n ? ` but ${amount(loose.bnb, 5)} BNB for its fees. Those go back last, when the pool is empty` : ""}.</p> : (
-      <form className="stack" onSubmit={go(() => keeper.back(play ? PLAY.big : to, sure), () => (onBack(`${lies >= CENT ? `${cents(lies)} USDT are` : "The rest is"} back in your savings.`), onClose()))}>
+    back: lies < CENT && (loose.bnb <= DUST || !none) && !busy ? <p>Nothing lies in the refill wallet itself{loose.bnb > DUST ? ` but ${amount(loose.bnb, 5)} BNB for its fees. Those go back last, when the pool is empty` : ""}.</p> : (
+      <form className="stack" onSubmit={go(() => keeper.back(play ? PLAY.big : to, sure), () => (onBack([lies >= CENT ? `${cents(lies)} USDT are back in your savings.` : "", !none ? "" : keeper.view().loose!.bnb > DUST ? "The BNB is still in the refill wallet: nobody could say for sure that the pool is empty. Send it back later." : lies < CENT ? "The rest is back in your savings." : ""].filter(Boolean).join(" ")), onClose()))}>
         <p>In the refill wallet itself, outside the pool, lie {cents(lies)} USDT and {amount(loose.bnb, 5)} BNB. {none ? "" : "The BNB stays as long as the pool may hold money of yours. "}Everyone sees where they go, so never send them to a small wallet.</p>
         {address("To your savings wallet")}
         {state}
@@ -104,17 +109,17 @@ export function Out({ keeper, v, play, first, onBack, onClose, onForgot }: Place
     words: (
       <div className="stack">
         <p>They open the refill wallet in this page on another device. In any other wallet app they show what lies in the wallet itself, but not what is in the pool.</p>
-        <p className="notice">{unread ? "What is still in the pool could not be read." : none && lies < CENT ? "Nothing is inside now." : `Still inside: ${cents(pooled + lies)} USDT.`} {!(none && lies < CENT) && "Only these words bring it back."}</p>
+        <p className="notice">{unread ? "What is still in the pool could not be read." : v.sent || v.step ? "Something is still on its way." : nothing ? "Nothing is inside now." : `Still inside: ${none && lies < CENT ? "" : `${cents(pooled + lies)} USDT`}${none && loose.bnb > DUST ? `${lies < CENT ? "" : " and "}${amount(loose.bnb, 5)} BNB` : ""}.`} {!nothing && "Only these words bring it back."}</p>
         {words ? <ol className="twelve" translate="no">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol> : <button className="plain" onClick={() => void keeper.words().then(setWords)}>Show my 12 words</button>}
-        <label className="agree"><input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} disabled={busy} /><span>I have the 12 words on paper.</span></label>
+        {tick("12 words", "I have the 12 words on paper.")}
         {state}
-        <button className="plain" disabled={busy || !read} onClick={() => void keeper.forget().then((done) => done && onForgot())}>Forget them in this browser</button>
+        <button className="plain" disabled={busy || read !== "12 words"} onClick={() => void keeper.forget().then((done) => done && onForgot())}>Forget them in this browser</button>
       </div>
     ),
   };
   return (
     <Sheet title="Take money out" step={way} onClose={onClose} busy={busy}>
-      <Tabs options={[["private", "In private"], ["public", "In public"], ["back", "Send back"], ["words", "12 words"]]} value={way} onChange={(w) => { void keeper.hush(); setRead(false); setWay(w); }} disabled={busy} />
+      <Tabs options={[["private", "In private"], ["public", "In public"], ["back", "Send back"], ["words", "12 words"]]} value={way} onChange={(w) => { void keeper.hush(); setRead(null); setWay(w); }} disabled={busy} />
       {screens[way]}
     </Sheet>
   );

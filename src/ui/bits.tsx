@@ -15,6 +15,8 @@ export const cents = (wei: bigint) => amount((wei / 10n ** 16n) * 10n ** 16n);
 export const whole = (typed: string) => (/^\s*\d+\s*$/.test(typed) ? Number(typed) : NaN);
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export const CENT = 10n ** 16n;
+/** So little BNB is what the last fee leaves behind. Sending it costs as much. */
+export const DUST = 2n * 10n ** 13n;
 export const inside = (v: View) => (v.pool ? [...v.pool.ready, ...v.pool.waiting, ...v.pool.refused] : []);
 /** The small wallet in use. */
 export const current = (v: View) => v.small.at(-1)?.at;
@@ -172,6 +174,9 @@ export function TxLink({ hash, children }: { hash: Hex; children: ReactNode }) {
 
 /** A whole address, wrapped, for when every character counts. */
 export const Whole = ({ address }: { address: Address }) => <span className="whole" translate="no">{address.match(/.{1,6}/g)!.map((g, i) => <span key={i}>{g}</span>)}</span>;
+
+/** Where the BNB has to go that a step was missing. No other page may show the address any more. */
+export const FeeTo = ({ v }: { v: View }) => (v.address && /too little BNB/.test(v.trouble ?? "") ? <div className="row"><p className="address"><Whole address={v.address} /></p><Copy text={v.address}>Copy the address</Copy></div> : null);
 
 /** A row of choices that look like buttons. */
 export function Choices<T extends string | number>({ legend, name, options, value, onChange, disabled }: { legend: string; name: string; options: readonly { value: T; label: string; note?: string }[]; value: T; onChange: (v: T) => void; disabled?: boolean }) {

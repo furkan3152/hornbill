@@ -98,6 +98,9 @@ describe("the same becomes the next step when nothing can be paid out", () => {
     expect(say({ pool: { ...none, denied: [e(30)] }, loose: loose(30) }).next).toBe("back");
     // Once that has gone home, somebody may begin anew.
     expect(starts({ pool: { ...none, denied: [e(30)] } })).toBe(true);
+    // Money that has only come halfway out has to be finished first.
+    expect(starts({ pool: none, loose: loose(0, 60) })).toBe(false);
+    expect(say({ pool: none, loose: loose(0, 60) })).toMatchObject({ title: "One step is left", next: "back" });
     for (const p of [{ pool: pool({ ready: 30 }) }, { pool: none, sealed: false }, { pool: none, payments: null }, { pool: none, payments: [paidOut(SMALL)] }, { pool: none, sent: { hash: HASH, count: 1, commitment: HASH, at: T - 60 } }] as Partial<View>[]) expect(starts(p)).toBe(false);
   });
   it("counts no deposit twice while it is on its way", () => {
@@ -110,6 +113,15 @@ it("a payment that has not shown up can be tried again, for it may never have le
   expect(say({ open: attempt })).toMatchObject({ title: "Still on its way", next: "retry" });
   // Money for home goes the way it went before.
   expect(say({ open: { ...attempt, home: true } }).next).toBe("out");
+  // One that BNB Chain has turned down does not come any more by itself.
+  const failed = say({ open: { ...attempt, failed: true, txHash: HASH } });
+  expect(failed).toMatchObject({ title: "The payment failed", next: "retry", tx: HASH });
+  expect(failed.text).toBe("BNB Chain turned it down, so nothing was paid. Your money is still in the pool. Try it again later, or take a new small wallet instead: only one of the two can go through.");
+  expect(failed.also).toContain("small");
+  const home = say({ open: { ...attempt, home: true, failed: true } });
+  expect(home).toMatchObject({ title: "The payment failed", next: "out" });
+  expect(home.text).toContain("Try it again later: it can go through only once.");
+  expect(home.also).not.toContain("small");
   // The page was closed before anything was handed over, so nothing has to be waited for.
   const { outputs, ...kept } = attempt;
   expect(say({ open: kept })).toMatchObject({ title: "Good to go", next: "pay" });
@@ -215,18 +227,21 @@ it("names the small wallet that was paid when it is not the one in use", () => {
 });
 
 describe("a deposit that 0xbow asks about", () => {
+  /** The way that is open for it has to stand there, for nothing else on the page leads to it. */
+  const ASKS = "0xbow wants to know more, so write to support@0xbow.io";
   const asked = (usdt: number) => ({ ...note(usdt), asks: true as const });
   it("is no longer one that only has to be waited for", () => {
     const n = say({ pool: { ...pool({}), waiting: [asked(50)] } });
     expect(n).toMatchObject({ title: "0xbow wants to know more", next: "refused", asides: [] });
     expect(n.text).not.toContain("7 days");
+    expect(n.text).toContain("Write to support@0xbow.io, or take the money out in public.");
     // Nor does a smaller refill, or a larger one, wait for it.
-    expect(say({ pool: { ...pool({ ready: 15 }), waiting: [asked(100)] } })).toMatchObject({ title: "Not enough for this one", asides: [{ text: "0xbow wants to know more", sum: e(100) }] });
+    expect(say({ pool: { ...pool({ ready: 15 }), waiting: [asked(100)] } })).toMatchObject({ title: "Not enough for this one", asides: [{ text: ASKS, sum: e(100) }] });
   });
   it("hides neither the refill of money that is ready nor another one that is being checked", () => {
-    expect(say({ pool: { ...pool({ ready: 300 }), waiting: [asked(50)] } })).toMatchObject({ title: "Good to go", next: "pay", asides: [{ text: "0xbow wants to know more", sum: e(50) }] });
+    expect(say({ pool: { ...pool({ ready: 300 }), waiting: [asked(50)] } })).toMatchObject({ title: "Good to go", next: "pay", asides: [{ text: ASKS, sum: e(50) }] });
     expect(say({ pool: { ...pool({}), waiting: [note(70), asked(50)] } })).toMatchObject({ title: "0xbow checks your money", asides: [{ sum: e(50) }] });
-    expect(say({ pool: { ...pool({ ready: 300 }), waiting: [note(70), asked(50)] } }).asides.map((a) => [a.text, a.sum])).toEqual([["0xbow still checks", e(70)], ["0xbow wants to know more", e(50)]]);
+    expect(say({ pool: { ...pool({ ready: 300 }), waiting: [note(70), asked(50)] } }).asides.map((a) => [a.text, a.sum])).toEqual([["0xbow still checks", e(70)], [ASKS, e(50)]]);
   });
 });
 
@@ -365,4 +380,46 @@ it("says why there is not enough for a refill: one payment never takes from two 
   const text = say({ pool: pool({ ready: 45 }) }, { size: 50 }).text;
   expect(text).toContain("Too little is left for 50 USDT.");
   expect(text).not.toContain("two of them");
+  // Each of these has more than 20, but not enough for the fee and for what stays behind.
+  const close = say({ pool: { ready: [note(20.5), note(20.5)], waiting: [], refused: [] } }).text;
+  expect(close).toContain("None of your deposits is enough for 20 USDT and the fee");
+});
+
+it("does not wait for a step that a wrong clock has put into the future", () => {
+  const lying = (at: number) => say({ pool: pool({}), loose: loose(500), step: { hash: HASH, count: 1, at } });
+  expect(lying(T - 60).title).not.toBe("Not in the pool yet");
+  expect(lying(T + 30)).toEqual(lying(T - 60));
+  expect(lying(T + 3 * DAY)).toEqual(lying(T - 3 * DAY));
+});
+
+it("says that 0xbow takes longer than it promises, and what can be done", () => {
+  const since = (days: number) => say({ pool: { ...pool({}), waiting: [{ ...note(50), time: T - days * DAY, since: T - days * DAY }] } });
+  expect(since(6)).toMatchObject({ title: "0xbow checks your money", text: "Often under an hour, at most 7 days. You can close this page meanwhile." });
+  expect(since(8)).toMatchObject({ title: "0xbow checks your money", text: "It promises an answer within 7 days, and that has passed. Write to support@0xbow.io, or take the money out in public.", next: "refused" });
+  // Beside money that is ready it is one line.
+  const beside = { ...pool({ ready: 300 }), waiting: [{ ...note(50), time: T - 8 * DAY, since: T - 8 * DAY }] };
+  expect(say({ pool: beside })).toMatchObject({ title: "Good to go", asides: [{ text: "0xbow still checks, longer than it promises", sum: e(50) }] });
+});
+
+describe("advice that can be followed", () => {
+  const picked = { counts: Object.fromEntries(REFILLS.map((r) => [r, count(1, Infinity)])) as View["counts"] };
+  it("to put in more leads to the address, and is not given when no more may go in", () => {
+    const n = say({ ...picked, pool: pool({ ready: 100 }) }, { size: 5 });
+    expect(n.text).toContain("More money in the pool helps.");
+    expect(n.also[0]).toBe("fill");
+    for (const p of [{ pool: pool({ ready: 995 }) }, { pool: pool({ ready: 100 }), sealed: false }]) {
+      const none = say({ ...picked, ...p }, { size: 5 });
+      expect(none.text).toBe("Waiting alone may not change that: few people come in and stay.");
+      expect(acts(none)).not.toContain("fill");
+    }
+    // Not twice when money lies there already.
+    expect(acts(say({ ...picked, pool: pool({ ready: 100 }), loose: loose(50) }, { size: 5 })).filter((a) => a === "fill")).toHaveLength(1);
+  });
+});
+
+it("names the BNB that is left when nothing else is", () => {
+  const none = { pool: pool({}), payments: [paidOut(SMALL)] };
+  expect(say(none)).toMatchObject({ title: "Your refill wallet is empty", text: "Nothing of yours is in the pool now. 0.00100 BNB for fees are still here.", also: ["back", "see", "out"] });
+  // The last fee leaves so little behind that sending it would cost as much.
+  expect(say({ ...none, loose: { usdt: 0n, bnb: e(0.000009), shares: 0n } })).toMatchObject({ text: "Nothing of yours is in the pool now.", also: ["see", "out"] });
 });

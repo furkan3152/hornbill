@@ -33,9 +33,9 @@ const leaves = (onBreak: () => void): Leaf[] => [
     title: "When it hides you badly",
     scene: "covered",
     points: [
-      "The pool is small: about one new person a day. So you wait, and you put in much more than you take at once, about 500 USDT for refills of 20, but no round sum. The rest stays yours.",
+      "The pool is small: about one new person a day. So you wait, and put in much more than you take: 400 to 1,000 USDT for refills of 20, never a round sum. The rest stays yours.",
       "It hides you from people who look one step back, not from somebody who studies the whole pool. Whoever knows how this page works named the right wallet in about half of our tests or more, and nearly always when they also counted what it had sent.",
-      "All refills of one small wallet belong together. And whoever guesses that two small wallets have one owner can mostly check it.",
+      "All refills of one small wallet belong together. And whoever rightly takes two wallets for one person’s can mostly tell whose.",
       "One payment between the small wallet and another of yours ends it, for good.",
     ],
   },

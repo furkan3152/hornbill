@@ -5,6 +5,7 @@ import type { Address, Hex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAY } from "../src/core/config.ts";
 import { EMPTY, type View } from "../src/core/keeper.ts";
+import { NoFee } from "../src/core/tx.ts";
 import { readable } from "../src/readable.ts";
 import { Front } from "../src/ui/Front.tsx";
 import { Home } from "../src/ui/Home.tsx";
@@ -86,14 +87,16 @@ describe("paying in", () => {
     const l = Array.from({ length: 200 }, oddSum);
     for (const s of l) {
       expect(s).toMatch(/^\d{3}\.\d{2}$/);
-      expect(Number(s)).toBeGreaterThan(440);
-      expect(Number(s)).toBeLessThan(560);
+      expect(Number(s)).toBeGreaterThan(400);
+      expect(Number(s)).toBeLessThan(990);
       // No whole number, and no ten cents.
       expect(s.at(-1)).not.toBe("0");
     }
     expect(new Set(l).size).toBeGreaterThan(150);
+    // From the whole width: few wallets in the pool have put in 440 to 560, so that would be a mark of its own.
+    for (const [from, to] of [[400, 500], [500, 600], [600, 700], [700, 800], [800, 900], [900, 990]] as const) expect(l.some((s) => Number(s) >= from && Number(s) < to), `${from}`).toBe(true);
     const { text } = show(Fill, { v: at(0, 0) });
-    expect(text).toMatch(/For refills of 20 send about 500, like \d{3}\.\d{2}: a round sum stands out\./);
+    expect(text).toMatch(/For refills of 20 send 400 to 1,000, like \d{3}\.\d{2}: a round sum stands out\./);
   });
   it("tells whoever cannot see the page that the first of the two has arrived", () => expect(show(Fill, { v: at(50, 0) }).html).toMatch(/<ul class="arrive" aria-live="polite">/));
   it("tells them each step of the way in", () => {
@@ -117,6 +120,13 @@ describe("paying in", () => {
   it("says first that everything can be lost, for the rest may lie below the edge", () => {
     expect(show(Fill, { v: at(500, 0.001) }).text).toContain("I know that I could lose everything I put in:");
   });
+  it("asks for that, and offers to go on, only once both have arrived", () => {
+    for (const [usdt, bnb] of [[0, 0.001], [5, 0.001], [500, 0]] as const) {
+      const { text } = show(Fill, { v: at(usdt, bnb) });
+      expect(text).toContain("Send it back");
+      for (const no of ["I know that I could lose", "into the pool"]) expect(text, `${usdt} ${bnb}`).not.toContain(no);
+    }
+  });
   it("has a way back in the practice run too, once the money has been in the pool", () => {
     const play = {} as never;
     expect(show(Fill, { v: at(500, 0.001), play }).text).not.toContain("Send it back");
@@ -127,6 +137,78 @@ describe("paying in", () => {
     const returned = "500.00 USDT are back in your savings.";
     expect(show(Fill, { v: at(0, 0), returned }).text).toContain(returned);
   });
+});
+
+describe("paying in more", () => {
+  const more = (inside: number, usdt: number, p: Partial<View> = {}) => show(Fill, { v: view({ pool: { ready: [note(inside)], waiting: [], refused: [] }, loose: { usdt: e(usdt), bnb: e(0.001), shares: 0n }, payments: [paid(SMALL)], ...p }) }).text;
+  it("names what fits next to the money that is in already", () => {
+    const text = more(604, 800);
+    expect(text).toContain("12 to 396 USDT");
+    expect(text).toContain("Put 396 USDT into the pool");
+    expect(text).not.toContain("400 to 1,000");
+    expect(more(604, 200)).toContain("Put 200 USDT into the pool");
+  });
+  const GO = "Take your refill first: when new money goes in, the next one has to wait some days again.";
+  const counts = (place: number) => Object.fromEntries([5, 10, 20, 50, 100].map((r) => [r, { place, others: 20, enough: null, lasts: 1 }])) as unknown as View["counts"];
+  it("says that it makes the first refill wait again, to whoever could take that one now", () => {
+    const small = [{ at: SMALL, since: 1, day: 5 }];
+    expect(more(300, 100, { payments: [], small, counts: counts(8) })).toContain(GO);
+    expect(more(300, 100, { payments: [], small, counts: counts(2) })).not.toContain(GO);
+    // The day that was drawn has not come.
+    expect(more(300, 100, { payments: [], small: [{ ...small[0]!, day: Date.now() / 1000 + 9e5 }], counts: counts(8) })).not.toContain(GO);
+    // A small wallet that has had a refill waits no more.
+    expect(more(300, 100, { payments: [paid(SMALL)], small, counts: counts(8) })).not.toContain(GO);
+  });
+});
+
+describe("a page that is closed for new money", () => {
+  const nothingIn = { loose: { usdt: 0n, bnb: 0n, shares: 0n }, pool: { ready: [], waiting: [], refused: [] }, payments: [] };
+  const trip = (v: View, more = {}) => show(Journey as FunctionComponent<any>, { v, keeper: { watch: () => nothing, view: () => v }, onScene: nothing, ...more } as never).text;
+  const CLOSED = "It takes no new money yet";
+  it("takes none from whoever types the words of an empty wallet", () => {
+    for (const small of [[], [{ at: SMALL, since: 1 }]]) {
+      const text = trip(view({ ...nothingIn, small }));
+      expect(text).toContain("Nothing here or in the pool.");
+      expect(text).toContain(CLOSED);
+      for (const no of ["Pay in from your savings", "Copy the address", "Address of the small wallet"]) expect(text).not.toContain(no);
+    }
+  });
+  it("still opens a wallet that holds something, has paid, or is about to", () => {
+    const sent = { hash: HASH, count: 1, commitment: HASH, at: 1 } as const;
+    for (const p of [{ loose: { usdt: e(5), bnb: 0n, shares: 0n } }, { loose: { usdt: 0n, bnb: e(0.001), shares: 0n } }, { pool: view().pool }, { payments: [paid(SMALL)] }, { payments: null }, { sent }, { step: sent }]) expect(trip(view({ ...nothingIn, ...p })), JSON.stringify(Object.keys(p))).not.toContain(CLOSED);
+  });
+  it("opens for us with #test, and the practice run is always open", () => {
+    expect(trip(view(nothingIn), { play: {} })).not.toContain(CLOSED);
+    vi.stubGlobal("location", { hash: "#test", host: "example.org" });
+    expect(trip(view(nothingIn))).toContain("Pay in from your savings");
+  });
+});
+
+it("shows where the BNB has to go when a step was missing some, also in a wallet that is not sealed", () => {
+  const trouble = new NoFee().message;
+  for (const sealed of [true, false]) {
+    const p = { trouble, by: "command" as const, sealed, small: [{ at: SMALL, since: 1, day: 5 }] };
+    for (const text of [show(Home as FunctionComponent<any>, { v: view(p), size: 20 } as never).text, show(Out, { v: view(p), first: "public" }).text]) expect(text.replace(/ /g, "")).toContain(`${PLAY.refill}Copytheaddress`);
+    expect(show(Home as FunctionComponent<any>, { v: view({ ...p, trouble: "The relayer made no offer." }), size: 20 } as never).text).not.toContain("Copy the address");
+  }
+});
+
+describe("a small wallet on another device", () => {
+  const none = { small: [], loose: { usdt: 0n, bnb: e(0.0009), shares: 0n } };
+  it("is not taken for the address that got money home", () => {
+    const text = show(Small, { v: view({ ...none, payments: [paid(SMALL, 20), paid(HOME, 70)] }) }).text;
+    expect(text).toContain("0x2222…2222");
+    expect(text).not.toContain("0x5555…5555");
+    expect(text).toContain("Only if it is your small wallet:");
+    expect(show(Small, { v: view({ ...none, payments: [paid(HOME, 70)] }) }).text).not.toContain("Take that one again");
+  });
+});
+
+it("says of the count what it counts: how many would be suspected before this person", () => {
+  const counts = (place: number) => Object.fromEntries([5, 10, 20, 50, 100].map((r) => [r, { place, others: 20, enough: null, lasts: 1 }])) as unknown as View["counts"];
+  const home = (place: number) => show(Home as FunctionComponent<any>, { v: view({ counts: counts(place), small: [{ at: SMALL, since: 1, day: 5 }] }), size: 20 } as never).text;
+  expect(home(1)).toContain("0 others would be suspected before you today. You need at least 3.");
+  expect(home(7)).toContain("6 others would be suspected before you. Enough at a glance");
 });
 
 describe("after 12 words that somebody typed", () => {
@@ -159,6 +241,29 @@ describe("taking money out", () => {
     expect(text).toContain("the pool’s whole past is read from BNB Chain");
     expect(show(Out, { v: view({ ...empty, payments: null, unread: true }), first: "words" }).text).toContain("What is still in the pool could not be read.");
     expect(show(Out, { v: view({ ...empty, payments: [paid(SMALL)] }), first: "public" }).text).toContain("Nothing of yours is in the pool.");
+  });
+  const none = { pool: { ready: [], waiting: [], refused: [] }, payments: [paid(SMALL)] };
+  const loose = (usdt: number, bnb: number) => ({ usdt: e(usdt), bnb: e(bnb), shares: 0n });
+  it("in private names the real reason when nothing can come out", () => {
+    const why = (p: Partial<NonNullable<View["pool"]>>) => show(Out, { v: view({ pool: { ...none.pool, ...p } }), first: "private" }).text;
+    expect(why({ refused: [note(500)] })).toContain("0xbow refused your money, so it can come out only in public.");
+    expect(why({ waiting: [{ ...note(500), asks: true as const }] })).toContain("0xbow wants to know more about your money. Until it has approved it, it can come out only in public.");
+    expect(why({ waiting: [note(500), { ...note(500), asks: true as const }] })).toContain("0xbow is still checking your money.");
+    expect(why({ ready: [note(1.5)] })).toContain("There is not enough in the pool for a payment in private.");
+  });
+  it("names what still lies there before the words are forgotten", () => {
+    const words = (p: Partial<View>) => show(Out, { v: view({ ...none, ...p }), first: "words" }).text;
+    expect(words({ loose: loose(0, 0.0009) })).toContain("Still inside: 0.00090 BNB. Only these words bring it back.");
+    expect(words({ loose: loose(5, 0.0009) })).toContain("Still inside: 5.00 USDT and 0.00090 BNB. Only");
+    expect(words({ loose: loose(0, 0), sent: { hash: HASH, count: 1, commitment: HASH, at: 1 } })).toContain("Something is still on its way.");
+    // What the last fee leaves is worth less than sending it.
+    for (const bnb of [0, 0.000009]) expect(words({ loose: loose(0, bnb) })).toContain("Nothing is inside now.");
+  });
+  it("offers nothing to send back when only the dust of the last fee is left", () => {
+    const back = (bnb: number) => show(Out, { v: view({ ...none, loose: loose(0, bnb) }), first: "back" }).text;
+    expect(back(0.000009)).toContain("Nothing lies in the refill wallet itself.");
+    expect(back(0.000009)).not.toContain("Send back the rest");
+    expect(back(0.0009)).toContain("Send back the rest");
   });
   it("never reads another sum out of the field than the one that was typed", () => {
     expect([whole("12"), whole(" 70 ")]).toEqual([12, 70]);

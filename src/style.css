@@ -149,7 +149,7 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
   .ways .foot .link { min-height: 32px; }
   .twelve { row-gap: var(--p); }
 }
-@media (max-height: 610px) and (min-width: 541px) { .roomy { display: none; } }
+@media (max-height: 645px) and (min-width: 541px) { .roomy { display: none; } }
 /* A phone on its side. */
 @media (max-height: 600px) and (min-width: 541px) {
   .top { display: none; }

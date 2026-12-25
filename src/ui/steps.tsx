@@ -2,19 +2,27 @@
 import { type FormEvent, useMemo, useState } from "react";
 import { encode } from "uqr";
 import type { Address } from "viem";
-import { LEAST_IN, MOST_IN, PLAY, playSmall } from "../core/config.ts";
+import { FAR, LEAST_IN, MOST_IN, PLAY, REFILLS, mostHome, playSmall } from "../core/config.ts";
 import type { Job, View } from "../core/keeper.ts";
 import type { Pocket } from "../core/pocket.ts";
 import type { Question } from "../core/words.ts";
 import { NAME } from "../name.ts";
 import type { Place } from "./Journey.tsx";
-import { CENT, Copy, Panel, Path, Pays, SAYS, Whole, amount, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
+import { CENT, Copy, FeeTo, Panel, Path, Pays, SAYS, Whole, amount, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
 
 /** Two words that have changed places can open another wallet, one time in eighteen without any other sign. */
 const Empty = () => <p className="notice">Nothing here or in the pool. Expected money? Compare your 12 words with your paper.</p>;
+/** For whoever has typed the words of an empty wallet while the page is closed: they may only get money out, not in. */
+export const Closed = ({ onWords, onClose }: { onWords: () => void; onClose: () => void }) => (
+  <Panel title="Your refill wallet" step="closed" onClose={onClose}>
+    <Empty />
+    <p>{NAME} is still being tested. It takes no new money yet.</p>
+    <div className="row"><button className="plain" onClick={onWords}>My 12 words</button><button className="go" onClick={onClose}>Close</button></div>
+  </Panel>
+);
 /** In the pool and in the refill wallet itself. */
 const usdtIn = (v: View) => (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 10n ** 18n)) / 10n ** 18n + outside(v);
-const isEmpty = (v: View) => v.payments?.length === 0 && !!v.pool && !inside(v).length && !!v.loose && v.loose.usdt + v.loose.bnb + v.loose.shares === 0n;
+export const isEmpty = (v: View) => v.payments?.length === 0 && !!v.pool && !inside(v).length && !v.sent && !v.step && !!v.loose && v.loose.usdt + v.loose.bnb + v.loose.shares === 0n;
 
 const Trouble = ({ v }: Pick<Place, "v">) => v.trouble && <p className="error" role="alert">{v.trouble}</p>;
 
@@ -101,7 +109,8 @@ export function Small({ keeper, v, play, typed, onTied, onDone, onOut, onWords, 
     });
   const close = () => (reset(), onClose());
   /** On a device that knows the 12 words only, the chain still tells where the last refill went. */
-  const last = v.small.length ? null : v.payments?.at(-1)?.to;
+  /** Money that went home may look the same, so only the person can say. Another sum than a refill was never one. */
+  const last = v.small.length ? null : v.payments?.filter((p) => REFILLS.some((r) => p.usdt > BigInt(r) * 10n ** 18n - CENT && p.usdt < BigInt(r) * 10n ** 18n + CENT)).at(-1)?.to;
   const full = v.small.length === 0 && !!v.pool && !!v.loose && (inside(v).length > 0 || v.loose.usdt > 0n || v.loose.bnb > 0n);
   if (found?.link === "linked")
     return (
@@ -128,7 +137,7 @@ export function Small({ keeper, v, play, typed, onTied, onDone, onOut, onWords, 
           <label>Address of the small wallet
             <input value={at} onChange={(e) => { setAt(e.target.value); setBig(""); reset(); }} placeholder="0x…" spellCheck={false} autoComplete="off" />
           </label>
-          {last && !at && <p className="hint">Your last payment went to {short(last)}. <button type="button" className="link" onClick={() => setAt(last)}>Take that one again</button></p>}
+          {last && !at && <p className="hint">The pool last sent a refill, or money home, to {short(last)}. Only if it is your small wallet: <button type="button" className="link" onClick={() => setAt(last)}>Take that one again</button></p>}
           {found?.link === "apart" && (
             <label>It has had payments before. Was one with your savings wallet? Paste its address too
               <input value={big} onChange={(e) => setBig(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
@@ -154,13 +163,14 @@ function Code({ address }: { address: Address }) {
   return <svg className="code" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="The address as a code for your phone’s camera"><path d={dots} /></svg>;
 }
 
-/** Close to 500 and not round, for few in the pool have put in a round sum. Another one for everybody, or it would be a mark of its own. */
-export const oddSum = () => `${441 + Math.floor(Math.random() * 118)}.${Math.floor(Math.random() * 10)}${1 + Math.floor(Math.random() * 9)}`;
+/** Not round, for few in the pool have put in a round sum. From a wide range, for a narrow one that everybody can read here would be a mark of its own. */
+export const oddSum = () => `${400 + Math.floor(Math.random() * 590)}.${Math.floor(Math.random() * 10)}${1 + Math.floor(Math.random() * 9)}`;
 
 export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClose }: Place & { /** What has just come home. */ returned?: string | null; onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
   const [agreed, setAgreed] = useState(!!play);
   const { usdt, bnb } = v.loose!;
-  const most = BigInt(MOST_IN) * 10n ** 18n;
+  /** What still fits next to the money that is in already. */
+  const most = BigInt(MOST_IN) * 10n ** 18n - (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / 10n ** 18n;
   const enough = usdt >= BigInt(LEAST_IN) * 10n ** 18n;
   /** Play money comes all at once. */
   const some = play ? enough : usdt > 0n || bnb > 0n;
@@ -170,6 +180,10 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
   /** Sending more to what is here already. */
   const [more, setMore] = useState(false);
   const start = () => (onDone(), void keeper.start());
+  const held = inside(v).length > 0;
+  const { at, day } = v.small.at(-1) ?? {};
+  /** The first refill of this small wallet could go today. The count begins anew with the newest deposit. */
+  const first = !play && held && !!day && day <= Date.now() / 1000 && !!v.payments && !v.payments.some((p) => p.to && same(p.to, at!)) && REFILLS.some((r) => r <= mostHome(v.pool!.ready, v.rate ?? 0n) && (v.counts?.[r]?.place ?? 0) >= FAR);
   const odd = useMemo(oddSum, []);
   return (
     <Panel title={here && !more ? "Now into the pool" : "Pay in from your savings"} step="fill" onClose={onClose}>
@@ -192,23 +206,25 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
             </>
           )}
           <ul className="arrive" aria-live="polite">
-            <li className={enough ? "yes" : ""}><b>{play && !enough ? "500 USDT" : `${LEAST_IN} to ${MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
+            <li className={enough ? "yes" : ""}><b>{play && !enough ? "500 USDT" : `${LEAST_IN} to ${held ? most / 10n ** 18n : MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match, best if it is not round. The rest stays yours.</p> : !more && <p className="hint">For refills of 20 send about 500, like {odd}: a round sum stands out. The rest stays yours.{!some && !isTest() ? " But put in only what you can afford to lose." : ""}{here && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>}
+          {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match, best if it is not round. The rest stays yours.</p> : !more && (!held || here) && <p className="hint">{!held && `For refills of 20 send 400 to 1,000, like ${odd}: a round sum stands out. The rest stays yours. ${some || isTest() ? "" : "But put in only what you can afford to lose. "}`}{here && <button type="button" className="link" onClick={() => setMore(true)}>Send more</button>}</p>}
+          {first && <p className="notice">Take your refill first: when new money goes in, the next one has to wait some days again.</p>}
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
           {play && !some && <div className="row"><button className="go" onClick={() => void play.give()}>Send both (play money)</button></div>}
-          {some && !play && !more && (
+          {here && !play && !more && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
               <span>I know that I could lose everything I put in: this is new software nobody has audited, and the Ethereum Foundation calls the curve under the pool’s proofs insecure.</span>
             </label>
           )}
           <Trouble v={v} />
+          {here && !more && <FeeTo v={v} />}
           {more ? <div className="row"><button className="go" onClick={() => setMore(false)}>Go on</button></div> : some && (
             <div className="row">
               {(!play || been) && <button className="plain" onClick={onOut}>Send it back</button>}
-              <button className="go" autoFocus={!!play} disabled={!agreed || !enough || bnb === 0n || !!v.job} onClick={start}>{`Put ${cents(usdt > most ? most : usdt).replace(/\.00$/, "")} ${play ? "play " : ""}USDT into the pool`}</button>
+              {here && <button className="go" autoFocus={!!play} disabled={!agreed || !!v.job} onClick={start}>{`Put ${cents(usdt > most ? most : usdt).replace(/\.00$/, "")} ${play ? "play " : ""}USDT into the pool`}</button>}
             </div>
           )}
       </div>

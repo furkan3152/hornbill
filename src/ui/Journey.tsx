@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Refill } from "../core/config.ts";
+import { type Refill, isOpen } from "../core/config.ts";
 import type { View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
 import { waits } from "../film/turn.ts";
@@ -12,7 +12,7 @@ import { SeeMine } from "./See.tsx";
 import type { Shown } from "./Stage.tsx";
 import { CENT, Panel, current, outside } from "./bits.tsx";
 import { firstSize, toFill } from "./now.ts";
-import { Fill, Small, Words, Working } from "./steps.tsx";
+import { Closed, Fill, Small, Words, Working, isEmpty } from "./steps.tsx";
 
 export interface Trip {
   keeper: FarKeeper;
@@ -69,6 +69,7 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
   const back = again && (() => setAgain(null));
   const step = () => {
     if (!v.address) return <Words {...place} gone={had.current} onTyped={(yes) => (typed.current = yes)} onClose={onClose} />;
+    if (!play && !isOpen() && isEmpty(v)) return <Closed onWords={() => out("words")} onClose={onClose} />;
     if ((!at && !unread) || again === "small") return <Small {...place} typed={!!typed.current} onTied={setTied} onDone={() => (setAgain(null), setSize(null))} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
     if (v.job?.what === "start") return <Working {...place} />;
     if (!v.loose || !v.pool) {
