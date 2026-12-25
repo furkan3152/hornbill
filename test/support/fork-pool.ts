@@ -142,8 +142,8 @@ export class ForkServices {
       const said = await r.json();
       return this.lie ? this.lie(url, said) : said;
     }
+    if (path.includes("/leaves")) return this.list().then((live) => ({ ...live, leaves: [...live.leaves, ...this.approved.map(String)] }));
     const live = await getJson(ASP_URL + path);
-    if (path.includes("/leaves")) return { ...live, leaves: [...live.leaves, ...this.approved.map(String)] };
     // The live index runs ahead of the fork, so it is cut at the fork block. What happened on the fork itself follows.
     const old = (rows: { blockNumber: string }[]) => rows.filter((r) => BigInt(r.blockNumber) <= this.forkBlock);
     if (path.includes("/event-snapshot/")) return this.snapshot(Object.fromEntries(Object.entries(live).map(([k, v]) => [k, Array.isArray(v) ? old(v) : v])));
@@ -259,13 +259,20 @@ export class ForkServices {
     await new Promise((r) => setTimeout(r, 6_000));
   }
 
+  private live?: Promise<{ leaves: string[] }>;
+  /** 0xbow's list of approved deposits, as it was when it was first asked for. The real one grows while a test runs, and the fork's contract does not hear of that. */
+  private list() {
+    this.live ??= getJson(`${ASP_URL}/association-set/leaves?chainId=${CHAIN_ID}&entrypoint=${POOL.entrypoint}`).catch((e) => ((this.live = undefined), Promise.reject(e)));
+    return this.live!;
+  }
+
   /** Approves a deposit made on the fork and publishes the new root, as the ASP's postman would. */
   async approve(label: Hex) {
     await this.settle();
     const poseidon = await PoseidonHashService.create();
     const hash = (...x: bigint[]) => BigInt(poseidon.hash(x.map((v) => numberToHex(v))) as Hex);
     this.approved.push(hash(BigInt(label)));
-    const live = await getJson(`${ASP_URL}/association-set/leaves?chainId=${CHAIN_ID}&entrypoint=${POOL.entrypoint}`);
+    const live = await this.list();
     const { root } = new LeanIMT<bigint>(hash, [...live.leaves.map(BigInt), ...this.approved]);
     const inner = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [POSTMAN_ROLE, 0n]));
     const slot = keccak256(encodeAbiParameters([{ type: "address" }, { type: "bytes32" }], [POSTMAN, inner]));
