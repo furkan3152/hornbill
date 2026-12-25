@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Refill } from "../core/config.ts";
+import { type Refill, firstRefill } from "../core/config.ts";
 import type { View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
 import { NAME } from "../name.ts";
@@ -26,12 +26,13 @@ export interface Place extends Trip {
 /** Everything that happens with one refill wallet: the steps to fill it, then the refills. */
 export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onScene: (s: Shown) => void; onClose: () => void }) {
   const v = useSyncExternalStore(keeper.watch, keeper.view);
-  const [size, setSize] = useState<Refill>(20);
+  const [chosen, setSize] = useState<Refill | null>(null);
   const [open, setOpen] = useState<"see" | "out" | "words" | null>(null);
   /** A step somebody went back to. */
   const [again, setAgain] = useState<"small" | "fill" | null>(null);
   /** The wallet that a small one turned out to be tied to. */
   const [tied, setTied] = useState(false);
+  const size = chosen ?? (v.pool ? firstRefill([...v.pool.ready, ...v.pool.waiting], v.rate ?? 10n ** 18n) : 20);
   const at = current(v);
   const mine = inside(v).length > 0;
   useEffect(() => onScene(tied ? { name: "usual", loop: true } : IDLE), [onScene, tied]);

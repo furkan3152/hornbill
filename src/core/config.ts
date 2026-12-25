@@ -57,6 +57,8 @@ export const mostOut = (ready: readonly { shares: bigint }[]): bigint => ready.r
 export const FEE_SHARES = 47n * 10n ** 15n;
 /** The most that one payment home can bring, in whole USDT. Its fee is paid out of the same note. */
 export const mostHome = (ready: readonly { shares: bigint }[], rate: bigint): number => Math.max(0, Number(((mostOut(ready) - FEE_SHARES) * rate) / 10n ** 36n));
+/** The refill that is chosen before anybody has chosen one: 20 USDT, or the largest that there is money for. */
+export const firstRefill = (notes: readonly { shares: bigint }[], rate: bigint): Refill => REFILLS.filter((r) => r <= Math.min(20, mostHome(notes, rate))).at(-1) ?? REFILLS[0];
 /** A watcher makes a list of suspects for a refill and looks at the first few first. From this place on the refill hides, as far as we can tell. */
 export const FAR = 4;
 /** Why a refill stopped at a small wallet whose link is "unknown". The person may go on all the same. */

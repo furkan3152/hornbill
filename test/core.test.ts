@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { AUTH_TYPE_DIRECT_KEY, EvmAddressFieldConverter, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, numberToHex, toFunctionSelector } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { POOL, PUBLIC_NODES, RELAYER_URL, servicesAt } from "../src/core/config.ts";
+import { POOL, PUBLIC_NODES, RELAYER_URL, firstRefill, servicesAt } from "../src/core/config.ts";
 import { deriveKeys } from "../src/core/pool.ts";
 import { LIVE, lookAtIndex, parsePublicRecord } from "../src/core/record.ts";
 import { accountOf } from "../src/core/words.ts";
@@ -256,5 +256,22 @@ describe("the page and everybody it asks", () => {
     expect(heard.filter(({ who }) => who === RELAYER_URL).map(({ what }) => what)).toEqual(["/v1/details "]);
     const home = BIG.slice(2).toLowerCase();
     expect([heard.some(({ who, what }) => who === "a public node" && what.includes(home)), heard.some(({ who, what }) => who === "ours" && what.includes(home))]).toEqual([true, false]);
+  });
+});
+
+describe("the refill that is chosen first", () => {
+  const S = 10n ** 18n;
+  const rate = 1_006n * 10n ** 15n;
+  const notes = (...usdt: number[]) => usdt.map((u) => ({ shares: (BigInt(u) * S * S) / rate }));
+  it("is 20 USDT, or the largest one that there is money for", () => {
+    expect(firstRefill(notes(500), rate)).toBe(20);
+    expect(firstRefill(notes(100), rate)).toBe(20);
+    expect(firstRefill(notes(15), rate)).toBe(10);
+    expect(firstRefill(notes(12), rate)).toBe(10);
+  });
+  it("goes by the largest deposit, because two are never spent together", () => expect(firstRefill(notes(15, 15), rate)).toBe(10));
+  it("is the smallest one when there is money for none", () => {
+    expect(firstRefill(notes(3), rate)).toBe(5);
+    expect(firstRefill([], rate)).toBe(5);
   });
 });

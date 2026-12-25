@@ -59,6 +59,8 @@ export function Home({ keeper, v, play, size, setSize, onDays, onSee, onOut, onA
   const refill = async (anyway?: boolean) => {
     setAsking(null);
     setCame(null);
+    // What is left afterwards must not choose another one.
+    setSize(size);
     setPaying(true);
     const done = await keeper.refill(size, anyway, v.open);
     setPaying(false);
