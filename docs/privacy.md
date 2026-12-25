@@ -14,7 +14,7 @@ Overcoat hides one thing: that your small wallet and your savings wallet belong 
 | **The same, who also counts what each wallet has sent** | Mostly you. A refill wallet has sent four transactions and nothing else, and few others look like that. The first suspect was right in 60 to 96% |
 | **The same, who has read our code** and looks at the seconds between these four | You. Today nobody else in the pool fits all of that |
 | **0xbow** | It sees every deposit, and which refills come from Overcoat, because they come from our server. While we have few users, it can guess well |
-| **Whoever else serves you:** public nodes, our server | [A part each](#who-hears-what). Our server can make a good guess from the time |
+| **Whoever else serves you:** public nodes, our server | [A part each](#who-hears-what). Our server can make a good guess from the time, and whoever runs it could [test the guess](#who-hears-what) |
 | **Somebody who can work out private keys** from public ones, perhaps one day with a large quantum computer | Every note but the [sealed](seal.md) ones, and ours are. But they can cross out all the others, and are left with the few who seal theirs. Alone, the seal hides nothing from them |
 | **Whoever has your 12 words or your browser** | Everything, and the money |
 
@@ -32,11 +32,15 @@ Your browser asks one side about the refill wallet and the savings wallet, and t
 | 0xbow's relayer, asked by our server for a refill | small wallet, amount | refill wallet, savings wallet, deposit, money that goes home |
 | 0xbow's relayer, asked by your browser when money goes home in private | IP address, address that gets the money, amount | small wallet, refills, refill wallet, deposit |
 
+When our node company gives us no more for a while, our server asks a public node about the small wallet instead. That node then hears of it, with our server's address and not yours.
+
 Our server asks 0xbow in its own name. It passes on neither your IP address nor anything else that your browser says about itself ([pool.ts](../server/pool.ts), checked in [a test of its own](../test/server.test.ts)). It can refuse a refill but not change one: the proof fixes the receiver and the amount. The most that a dishonest server could take is the relayer's fee, up to 0.1 USDT, or 0.5% if that is more.
 
 Your browser finds your payments by itself in the pool's public list. To learn who got them, it asks our server about everybody's payments at once, so that question does not say which are yours.
 
 The lists leave two things out. The nodes and 0xbow can tell that it is Overcoat that asks. And our server sees when your page is open, and that it asks more often while money moves. So it can guess the moment of a deposit or a payment.
+
+**Whoever runs our server could also test a guess.** Before each refill your browser asks it which wallets had payments with the small one, compares them with yours on your device, and stops if one of yours is among them. A dishonest server could put wallets that it suspects on that list. If the refill then stops, one of them is yours, and you read that the two had a payment with each other, which is not true. If it goes on, none of them is, and your screen shows nothing of it. One list can name many wallets, and only 53 had put USDT into the pool by 24 December 2026. So our server is not told your refill wallet, but it could find out. The same goes for its hosts, and for its node company, whose answer it passes on. If you read of such a payment and know of none, look at the small wallet in a block explorer before you believe it.
 
 If a public node compares notes with our server, the split is gone. After a private payment home the same goes for 0xbow and our server. Two things tell more by themselves:
 

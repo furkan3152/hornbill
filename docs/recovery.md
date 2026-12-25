@@ -35,13 +35,17 @@ We took all this from 0xbow's documents and the app's public code. **Nobody has 
 
 ## 3. What is in the pool: our script
 
-You need a terminal, [Node](https://nodejs.org) 22.18 or newer and a copy of this repository.
+You need a terminal, [Node](https://nodejs.org) 22.18 or newer and a copy of this repository. With [git](https://git-scm.com), the first line gets it.
 
 ```sh
+git clone https://github.com/furkan3152/hornbill
+cd hornbill
 npm ci
 npm run circuits   # the pool's proof files, 118 MB
 npm run recover
 ```
+
+If the download of the proof files breaks off, type `npm run circuits` again. The files that are complete stay, and only the others are loaded.
 
 [The script](../scripts/recover.ts) asks for your 12 words. They do not show, and it keeps them nowhere. Then it shows the refill wallet's address, what lies there and in the pool, and up to four choices:
 
@@ -54,7 +58,11 @@ npm run recover
 
 Take the first one while it works. The second one cannot be undone: after a refill it ties your small wallet to your savings wallet for good.
 
+When the script cannot read the pool, it still offers the fourth. When proof files for the first are missing, it names them and leaves that choice out.
+
 It asks again before money leaves the pool or the wallet. Taking out one deposit in public took less than 0.00005 BNB on our copy (24 December 2026). If BNB is missing, send it from your savings wallet, never from a small one.
+
+When a payment in private has not shown up after half a minute, the script says so. It does not go on looking by itself: leave the window open and type `look` a few minutes later. If the payment does not come, make the same one again there. Only one of the two can go through.
 
 The script never asks Overcoat's server, and the relayer only for a payment in private. It reads free public nodes, access points to BNB Chain, and 0xbow's public index, a list of what happened in the pool.
 

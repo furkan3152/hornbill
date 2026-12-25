@@ -27,7 +27,7 @@ Some people keep most of their money in a **savings wallet** and pay from a **sm
 | Keys: `CryptoService.deriveKeysFromSignature` | [seal.ts](../src/core/seal.ts), [pool.ts](../src/core/pool.ts) | It gets 65 bytes that come from the 12 words by hashes alone, where a wallet's signature would go. The same 65 bytes have the documented form of an [account key](https://docs.privacypools.com/using/account-key-sessions) for 0xbow's app, but nobody has tried them there yet. |
 | Keystore: `prepareRegisterKeystore` without a viewing key, then `encodeSetViewingKey` | [pool.ts](../src/core/pool.ts) | The list gets a second key instead of the one that locks our notes. [Why](seal.md) |
 | Note discovery: `discoverNotes`, `withNoteDiscoveryService` | [pool.ts](../src/core/pool.ts) | Any device with the 12 words finds all earlier payments. A second look, with the second key, finds what others paid in private. |
-| Own index provider: [`withAspDataProvider`](https://docs.privacypools.com/sdk/pool-session-builder) | [pool.ts](../src/core/pool.ts) | It reads the public list whole and answers from it when the SDK asks about one note, so nobody hears which note is ours. |
+| Own index provider: [`withAspDataProvider`](https://docs.privacypools.com/sdk/pool-session-builder) | [pool.ts](../src/core/pool.ts) | It reads the public list whole and answers from it when the SDK asks about one note, so nobody hears which note is ours. When an account opens, the list has to match the newest root in the pool's contract. One with a note missing is refused. |
 | Own interactors: [`withRpcInteractor`, `withWalletInteractor`](https://docs.privacypools.com/sdk/pool-session-builder) | [nodes.ts](../src/core/nodes.ts), [pool.ts](../src/core/pool.ts) | Public nodes hear of the refill wallet, our server of the small one. The wallet behind the SDK can only register and exit in public. |
 | Proof files: `withCircuitArtifacts` | [circuits.ts](../src/core/circuits.ts) | Compared with the fingerprints in 0xbow's list before they are used. |
 
@@ -117,4 +117,4 @@ npm run test:fork  # asks live services
 npm run test:browser
 ```
 
-Node 22.18 or newer. The practice run and the tests need no key. For the rest, set `BSC_RPC_URL` to an Alchemy endpoint of your own. Without it the server asks a public node about the small wallet too, and cannot check its history at all.
+Node 22.18 or newer. The practice run and the tests need no key. For the rest, set `BSC_RPC_URL` to an Alchemy endpoint of your own, and `BSC_RPC_UNITS` to the units your plan has in a month if it is not the free one. Without it the server asks a public node about the small wallet too, and cannot check its history at all.

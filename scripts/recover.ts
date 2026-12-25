@@ -31,6 +31,8 @@ export interface Places {
   index: string;
   /** Hands over payments in private. Without it there are none. */
   relayer?: string;
+  /** The folder with the proof files. Without it the one that npm run circuits fills. */
+  files?: URL;
 }
 export interface Talk {
   /** `hidden`: what is typed must not show. */
@@ -38,15 +40,23 @@ export interface Talk {
   say(line: string): void;
 }
 
-const circuit = (name: string, file: string) => new URL(`../public/circuits/${name}/${file}`, import.meta.url);
-const bytes = async (name: string, file: string) => new Uint8Array(await readFile(circuit(name, file)));
-const circuits = { getWasm: (n: string) => bytes(n, "wasm"), getProvingKey: (n: string) => bytes(n, "zkey"), getVerificationKey: (n: string) => bytes(n, "vkey.json") };
+const FILES = new URL("../public/circuits/", import.meta.url);
+/** What each way out of the pool is proven with. A payment in private always takes one note and leaves one. */
+const [IN_PUBLIC, IN_PRIVATE] = ["ragequit", "transact_1x1"];
+/** The files for one of them that are not there. */
+async function missing(way: string, files = FILES): Promise<string[]> {
+  const needs = ["wasm", "zkey"].map((f) => `${way}/${f}`);
+  const there = await Promise.all(needs.map((f) => access(new URL(f, files)).then(() => true, () => false)));
+  return needs.filter((_, i) => !there[i]);
+}
 
 /** Nobody answers here, and nothing leaves this computer. Taking money out in public needs no relayer. */
 const NOBODY = "http://127.0.0.1:9";
 
 /** A keeper that forgets everything with the program, looks only when it is told to, and never asks who was paid. */
-function keeper({ own, nodes, index, relayer = NOBODY }: Places, say: Talk["say"]) {
+function keeper({ own, nodes, index, relayer = NOBODY, files = FILES }: Places, say: Talk["say"]) {
+  const bytes = async (name: string, file: string) => new Uint8Array(await readFile(new URL(`${name}/${file}`, files)));
+  const circuits = { getWasm: (n: string) => bytes(n, "wasm"), getProvingKey: (n: string) => bytes(n, "zkey"), getVerificationKey: (n: string) => bytes(n, "vkey.json") };
   /** While a payment in private is made. Only then is the chain asked about a payment. */
   let paying = false;
   // Who was paid and who paid in is nobody's business, so nobody is asked about it.
@@ -139,7 +149,19 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
     last = step;
   });
   const yes = async () => (await ask('Type "yes" to go on: ')).trim().toLowerCase() === "yes";
-  const trouble = () => `${k.view().trouble}${/not confirmed|last step may still/.test(k.view().trouble!) ? ` It is the newest one on https://bscscan.com/address/${k.view().address}` : ""}`;
+  function trouble() {
+    const { address, trouble } = k.view();
+    // The page looks again by itself. This does not.
+    const here = trouble!.replace(/\S+ keeps looking\.|It looks again in a few seconds\./, 'Leave this window open, and type "look" in a few minutes.');
+    return `${here}${/not confirmed|last step may still/.test(here) ? ` It is the newest one on https://bscscan.com/address/${address}` : ""}`;
+  }
+  /** What else may help when the pool could not be read. */
+  function instead() {
+    if (!places.own) return "If it stays like this, docs/recovery.md tells how to read it with a node address of your own.";
+    // The index is asked only when that node has no old lists. Without the node it would be the same index.
+    if (/public index/.test(trouble())) return "The node in BSC_RPC_URL did not give out old lists either. So wait for the index, or start again with the address of another node: see docs/recovery.md.";
+    return "Or start again without BSC_RPC_URL.";
+  }
 
   /** Null, and says why, when it is not one. */
   async function askAddress(): Promise<Address | null> {
@@ -201,31 +223,43 @@ export async function recover({ ask, say }: Talk, places: Places): Promise<void>
   await k.look();
   for (;;) {
     // A node that failed for a moment would leave old numbers on the screen.
-    if (k.view().trouble) await k.look();
-    const { address, loose, pool, rate } = k.view();
+    // What a command ran into has been said by now, so what stands there afterwards is news.
+    if (k.view().trouble) {
+      k.hush();
+      await k.look();
+    }
+    const { address, loose, pool, rate, open, by } = k.view();
     say(`\nRefill wallet ${address}`);
     if (!loose) return say(trouble());
     const notes = pool ? [...pool.ready, ...pool.waiting, ...pool.refused] : [];
     const inside = notes.reduce((s, n) => s + n.shares, 0n);
     say(`In the wallet: ${cut(loose.usdt, 2)} USDT, ${cut(loose.bnb, 6)} BNB${loose.shares ? `, ${cut(loose.shares, 2)} ppUSDT (shares of the pool, one step away from USDT)` : ""}`);
-    say(`In the pool: ${pool ? `${cut((inside * rate!) / 10n ** 18n, 2)} USDT` : `could not be read. ${trouble()} ${places.own ? "Or start again without BSC_RPC_URL." : "If it stays like this, docs/recovery.md tells how to read it with a node address of your own."}`}`);
+    say(`In the pool: ${pool ? `${cut((inside * rate!) / 10n ** 18n, 2)} USDT` : `could not be read. ${trouble()} ${instead()}`}`);
+    if (pool && by) say(`${trouble()}${by === "look" ? " Until then these numbers may be old." : ""}`);
 
     const empty = !!pool && !inside;
     const out = pool && inside + loose.shares > 0n;
     const here = loose.usdt + loose.shares > CENT || (empty && loose.bnb > DUST);
-    if (!out && !here) return pool ? say("\nThere is nothing more to do here. If money is missing, see docs/recovery.md.") : undefined;
-    const most = pool && places.relayer ? mostHome(pool.ready, rate!) : 0;
+    if (pool && !out && !here) return say("\nThere is nothing more to do here. If money is missing, see docs/recovery.md.");
+    if (open?.outputs) say(`A payment of ${formatEther(BigInt(open.usdt))} USDT out of it has not shown up yet.`);
     if (pool?.waiting.length) say("0xbow is still checking some of it. Until then that part can leave the pool only in public.");
+    if (pool?.refused.length) say("0xbow has refused some of it. That part can leave the pool only in public.");
+    let most = pool && places.relayer ? mostHome(pool.ready, rate!) : 0;
+    const lacks = most ? await missing(IN_PRIVATE, places.files) : [];
+    if (lacks.length) {
+      most = 0;
+      say(`The proof files for a payment in private are missing: ${lacks.join(", ")}. To get them, stop here, type "npm run circuits" and start again.`);
+    }
     say("");
     if (most) say("1  Take money out of the pool in private, to an address you type");
     if (out) say(inside ? "2  Take everything out of the pool into the refill wallet, for everyone to see" : "2  Turn the shares into USDT");
     if (here) say(`3  Send ${empty ? "everything" : "the USDT"} in the refill wallet to another address, for everyone to see`);
-    if (!empty) say("4  Show the key that opens this account in 0xbow's own app");
-    const pick = (await ask("Type the number, or only Enter to stop: ")).trim();
+    say("4  Show the key that opens this account in 0xbow's own app");
+    const pick = (await ask('Type the number, "look" to look again, or only Enter to stop: ')).trim();
     if (pick === "1" && most) await payHome(most);
     else if (pick === "2" && out) await takeOut(notes.map((n) => n.commitment));
     else if (pick === "3" && here) await sendAway(loose.usdt + loose.shares, empty);
-    else if (pick === "4" && !empty) await showKey();
+    else if (pick === "4") await showKey().catch((e) => say(readable(e)));
     else if (!pick) return;
     else await k.look();
   }
@@ -266,7 +300,8 @@ if (process.argv[1]?.endsWith("recover.ts")) {
   const stop = (why: string) => (console.error(why), process.exit(1));
   if (process.argv.length > 2) stop("Type nothing behind the command. Your computer keeps a list of past commands, and the words must not stand there. The script asks for them.");
   if (!process.stdin.isTTY) stop("Start this in a terminal window: it takes the words from the keyboard only.");
-  await access(circuit("ragequit", "zkey")).catch(() => stop("The files for the proof are missing. Get them first: npm run circuits"));
+  const lacks = await missing(IN_PUBLIC);
+  if (lacks.length) stop(`Proof files are missing: ${lacks.join(", ")}. Get them first: npm run circuits`);
   await recover(terminal(), { own: process.env.BSC_RPC_URL || undefined, nodes: PUBLIC_NODES, index: ASP_URL, relayer: RELAYER_URL }).catch((e) => stop(readable(e)));
   process.exit(0);
 }

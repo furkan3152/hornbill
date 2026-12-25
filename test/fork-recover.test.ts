@@ -5,9 +5,12 @@
  * asked. The test plays the person at the terminal, and nodes as strict as the
  * free ones are.
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { type Address, formatEther, parseEther, toFunctionSelector } from "viem";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Places, recover } from "../scripts/recover.ts";
@@ -21,8 +24,14 @@ import { world } from "./support/world.ts";
 const note = (text: string) => appendFileSync(process.env.SAY ?? "/dev/null", `${text}\n`);
 let w: Awaited<ReturnType<typeof world>>;
 const nodes: Server[] = [];
+/** The proof files that the script asks for before it offers a way out, and none of the others. */
+const files = mkdtempSync(join(tmpdir(), "files-"));
+for (const f of ["ragequit/wasm", "ragequit/zkey", "transact_1x1/wasm", "transact_1x1/zkey"]) {
+  mkdirSync(dirname(join(files, f)), { recursive: true });
+  symlinkSync(resolve("public/circuits", f), join(files, f));
+}
 beforeAll(async () => void (w = await world(8720)), 60_000);
-afterAll(() => (nodes.forEach((n) => n.close()), w?.stop()));
+afterAll(() => (nodes.forEach((n) => n.close()), rmSync(files, { recursive: true }), w?.stop()));
 
 const must = async (k: Keeper, done: Promise<boolean>) => expect(await done, k.view().trouble ?? "").toBe(true);
 const bare = (a: Address) => a.slice(2).toLowerCase();
@@ -45,28 +54,31 @@ async function strict(behind: string, refuses: (method: string, about: any) => [
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, heard };
 }
 
-/** Somebody at the terminal who types these answers, one after the other. Resolves to all that the screen showed. */
-async function sit(places: Places, answers: string[]) {
+/** Somebody at the terminal who types these answers, one after the other. What is a function happens right before the answer. Resolves to all that the screen showed. */
+async function sit(places: Places, answers: [string, ...(string | (() => string))[]]) {
   for (const list of Object.values(w.fork.heard)) list.length = 0;
   const screen: string[] = [];
   const left = [...answers];
   const relayer = () => w.fork.heard.direct.filter((q) => q.startsWith("/direct/relayer"));
+  let agreed = false;
   const ask = async (question: string, hidden?: boolean) => {
     screen.push(question);
     if (!left.length) throw new Error(`No answer to "${question}" after:\n${screen.join("\n")}`);
-    const typed = left.shift()!;
+    const next = left.shift()!;
+    const typed = typeof next === "string" ? next : next();
     // Whatever the person looks at or begins, the relayer hears nothing before the yes to a payment in private.
-    if (left.length > 0) expect(relayer()).toEqual([]);
+    if (!agreed) expect(relayer()).toEqual([]);
+    agreed ||= typed === "yes" && screen.at(-2)!.includes("go out of the pool to");
     if (!hidden) screen.push(`> ${typed}`);
     return typed;
   };
   const t0 = Date.now();
-  await recover({ ask, say: (line) => void screen.push(line) }, places);
+  await recover({ ask, say: (line) => void screen.push(line) }, { files: pathToFileURL(`${files}/`), ...places });
   const shown = screen.join("\n");
   note(`${shown}\n(${((Date.now() - t0) / 1000).toFixed(0)} seconds)\n`);
   expect(left, shown).toEqual([]);
   // The words show nowhere, and our server is not asked, so it asks nobody either. The relayer is asked only by whoever wants it.
-  expect(shown).not.toContain(answers[0]!.split(" ").slice(0, 2).join(" "));
+  expect(shown).not.toContain(answers[0].split(" ").slice(0, 2).join(" "));
   const { ours, asp, relayer: through } = w.fork.heard;
   expect([ours, asp, through]).toEqual([[], [], []]);
   if (!places.relayer) expect(relayer()).toEqual([]);
@@ -148,10 +160,17 @@ it("pays out in private when only the page is gone, and shows the key for 0xbow'
   const { words, address, small } = await refilled();
   const to = w.someone().address;
   const places = { nodes: [`${w.fork.node}/lists`, w.fork.node], index: w.fork.direct.asp, relayer: w.fork.direct.relayer };
-  const shown = await sit(places, [words, "4", "no", "4", "yes", "1", to, "99", "1", to, "15", "no", "1", to, "15", "yes", ""]);
+  // The first try gets lost on its way.
+  w.fork.relays = "not at all";
+  const again = () => ((w.fork.relays = "well"), "1");
+  const shown = await sit(places, [words, "4", "no", "4", "yes", "1", to, "99", "1", to, "15", "no", "1", to, "15", "yes", "look", again, to, "15", "yes", ""]).finally(() => (w.fork.relays = "well"));
   expect(shown.split(accountKeyOf(address, accountOf(words).seal))).toHaveLength(2);
   expect(shown).toContain("Do not connect it there");
   expect(shown).toContain("At most 28");
+  expect(shown).toContain('it has not shown up on BNB Chain yet. Leave this window open, and type "look" in a few minutes. If it does not come, try the same one again');
+  expect(shown).not.toContain("keeps looking");
+  // Said after that try and after the look, and no more once the second one is there.
+  expect(shown.match(/A payment of 15 USDT out of it has not shown up yet\./g)).toHaveLength(2);
   expect(Number(formatEther(await w.usdt(to)))).toBeCloseTo(15, 2);
   expect(shown.match(/In the pool: .*/g)!.at(-1)).toMatch(/ 14\.[89]\d USDT$/);
   // 0xbow hears who gets the money, and never whose it was.
@@ -166,12 +185,13 @@ it("needs nothing but the chain when the index is down too", async () => {
   w.fork.down = "both";
   try {
     await w.pay(big, address, "5");
-    const unread = await sit(free, [words, "3", big.address, "yes"]);
+    const unread = await sit(free, [words, "3", big.address, "yes", ""]);
     expect(unread).toContain("In the pool: could not be read. The pool's public index did not answer.");
     // What lies loose can go. The BNB stays, because getting money out of the pool may need it.
     expect(unread).toContain(`The USDT in the refill wallet goes to\n${big.address}\n`);
     expect(unread).toContain("The USDT is sent. The BNB stays here");
-    expect(unread).toMatch(/In the wallet: 0 USDT, 0\.000\d+ BNB\nIn the pool: could not be read\..*$/);
+    // Nothing is left here to send, and the key for 0xbow's own app is still offered.
+    expect(unread).toMatch(/In the wallet: 0 USDT, 0\.000\d+ BNB\nIn the pool: could not be read\..*\n\n4  Show the key/);
     // A free account at a node company: lists of at most 50,000 blocks, a few in a second, and one refusal for both.
     let [second, asked, hiccups] = [0, 0, 3];
     const own = await strict(w.fork.paid, (method, q) => {

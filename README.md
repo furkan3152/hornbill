@@ -139,7 +139,7 @@ npm run circuits   # the pool's proof files, 118 MB, checked against their SHA-2
 npm run dev        # http://localhost:5173
 ```
 
-The front page and the practice run work as they are. For the rest, copy `.env.example` to `.env` and set `BSC_RPC_URL` to an Alchemy endpoint for BNB Chain: with it the server reads the history of a small wallet. Without it the server asks a public node about the small wallet too, and cannot check its history at all. `npm run build && npm start` runs the production server on http://localhost:3000, and [`render.yaml`](render.yaml) describes it for Render.
+The front page and the practice run work as they are. For the rest, copy `.env.example` to `.env` and set `BSC_RPC_URL` to an Alchemy endpoint for BNB Chain: with it the server reads the history of a small wallet. If your plan has more than the 30 million units a month of a free one, set `BSC_RPC_UNITS` too. Without it the server asks a public node about the small wallet too, and cannot check its history at all. `npm run build && npm start` runs the production server on http://localhost:3000, and [`render.yaml`](render.yaml) describes it for Render.
 
 ## Check it
 
