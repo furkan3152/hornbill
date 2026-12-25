@@ -270,7 +270,9 @@ export async function deal({ deposits, spends, ragequits, asset, own }: PublicMo
 /** Who could have made all these payments, for somebody who only crosses out what is plain to see, and for each history. */
 export function suspects({ people, into, still, sure, histories }: Deal, paid: readonly Paid[]) {
   const asked = [...paid].sort(byTime).map(row);
-  const could = (had: Deal["into"], made: (w: number) => readonly Row[]) => people.filter((_, w) => short(had[w]!, made(w), asked) < HAIR);
+  // Overcoat pays each refill out of one note, and the chain shows how many a payment spent. So one deposit alone has to be large enough. Whoever joined notes inside the pool is left out as well, for nobody can see that.
+  const large = still.map((l) => asked.every((p) => l.some((d) => d.time <= p.time && d.amount + HAIR >= p.amount)));
+  const could = (had: Deal["into"], made: (w: number) => readonly Row[]) => people.filter((_, w) => large[w] && short(had[w]!, made(w), asked) < HAIR);
   return { possible: could(still, (w) => sure[w]!), histories: histories.map((h) => could(into, (w) => h[w]!)) };
 }
 

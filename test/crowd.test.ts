@@ -57,6 +57,21 @@ describe("how many others could have sent all refills of a pocket", () => {
     expect(await ask(d, [], [paid(50, 3), paid(50, 6)])).toEqual(all(1));
     expect(await ask(d, [], [paid(50, 6), paid(50, 7)])).toEqual({ after: 1, likely: 2, most: 2 });
   });
+  it("counts only whoever has one deposit large enough for each refill, because a refill spends one note", async () => {
+    const d = [put("small", 30, 1), put("small", 31, 1), put("small", 32, 1), put("large", 100, 1), put("me", 200, 3), put("late", 20, 1), put("late", 25, 2), put("late", 80, 5)];
+    expect(await ask(d, [], [paid(40, 4)])).toEqual(all(1));
+    // Two refills may come out of two deposits.
+    expect(await ask(d, [], [paid(28, 4), paid(28, 4)])).toEqual(all(2));
+    // A deposit that somebody visibly took out whole is no longer there.
+    expect(await ask([...d, put("small", 77, 1)], [out(77, 2)], [paid(40, 4)])).toEqual(all(1));
+  });
+  it("never leaves out whoever paid, also when other payments came out of the same deposit before", async () => {
+    const d = [put("me", 100, 1), put("me", 45, 1), put("a", 150, 1), put("b", 160, 1)];
+    const refills = [paid(60, 3), paid(35, 4), paid(44, 5)];
+    const dealt = await deal({ deposits: d, spends: refills.slice(0, 2).map((p) => ({ ...p, asset: A, outputs: [] })), ragequits: [], asset: A, own: refills.slice(0, 2) });
+    const { possible, histories } = suspects(dealt, refills);
+    expect([possible, ...histories].every((l) => l.some((p) => p.includes("me")))).toBe(true);
+  });
   it("leaves out you, whoever took the money back, and whoever visibly left", async () => {
     const d = [put("Me", 100, 1), put("a", 60, 1, true), put("b", 60, 1), put("c", 70, 1)];
     expect(await ask(d, [out(60, 2)], [paid(50, 3)], "mE")).toEqual(all(1));

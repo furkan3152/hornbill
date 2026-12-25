@@ -18,7 +18,7 @@ const spends: Spend[] = [{ asset: A, shares: units(77.7), time: NOW - 90 * DAY +
 const many = (n: number, usdt: number, from: number, step = 1) => Array.from({ length: n }, (_, i) => put(`w${i} ${usdt}`, usdt, from - i * step));
 
 /** What the app says about a refill of 20 USDT now, or of another size. */
-async function ask(others: PublicDeposit[], mine: PublicDeposit[], o: { paid?: Paid[]; since?: number; put?: bigint; has?: { shares: bigint }[]; usdt?: 10 | 20 | 50; unknown?: true; gone?: PublicDeposit[] } = {}) {
+async function ask(others: PublicDeposit[], mine: PublicDeposit[], o: { paid?: Paid[]; since?: number; put?: bigint; has?: { shares: bigint }[]; usdt?: 10 | 20 | 50 | 100; unknown?: true; gone?: PublicDeposit[] } = {}) {
   const deposits = [...(o.unknown ? [] : quick), ...others, ...mine];
   const out = (o.gone ?? []).map((x) => ({ asset: A, shares: x.shares, time: x.time + HOUR, outputs: [] }));
   const d = await deal({ deposits, spends: o.unknown ? [] : [...spends, ...out], ragequits: [], asset: A, own: o.paid ?? [] });
@@ -59,6 +59,11 @@ describe("the list of suspects", () => {
     // It counts as new money, however long the rest has been in.
     expect(await ask(many(9, 900, 10), [put("me", 950, 12)], o)).toMatchObject({ place: 1, by: "time" });
     expect(await ask(many(9, 60, 10), [], { ...o, since: NOW - 12 * DAY })).toMatchObject({ place: 10 });
+  });
+  it("never crosses us out, also when we joined our notes in another app or were paid inside the pool", async () => {
+    const mine = [put("me", 60, 90), put("me", 60, 91), put("me", 60, 92)];
+    expect(await ask(many(9, 900, 80), mine, { usdt: 100, has: [{ shares: units(179) }] })).toMatchObject({ place: 1, by: "amount" });
+    expect(await ask(many(9, 900, 80), [put("me", 60, 90)], { usdt: 100, has: [{ shares: units(179) }] })).toMatchObject({ place: 1, by: "amount" });
   });
 });
 

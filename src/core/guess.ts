@@ -112,7 +112,7 @@ export function count(d: Deal, usdt: Refill, { rate, now, put = 0n, has, ...o }:
   const known = all.find(isMe);
   const first = paid(1)[0]!.time;
   const waited = Math.min(known?.wait ?? Infinity, o.since && o.since <= first ? first - o.since : Infinity);
-  const me = { who: [o.me], could: known?.could ?? 1, wait: Number.isFinite(waited) ? waited : 0, left: known?.left ?? Number(put) / 1e18 };
+  const me = { who: [o.me], could: known?.could || 1, wait: Number.isFinite(waited) ? waited : 0, left: known?.left ?? Number(put) / 1e18 };
   const found = { ...crowd(d, { ...o, paid: paid(1) }), ...stand(others, me, by) };
   const notes = has?.map((n) => Number(n.shares) / 1e18) ?? [me.left - sum(o.paid.map((p) => Number(p.shares) / 1e18))];
   const most = Math.min(MOST, sum(notes.map((n) => Math.max(0, Math.floor((n - Number(LEFT_IN) / 1e18) / (Number(shares) / 1e18))))));

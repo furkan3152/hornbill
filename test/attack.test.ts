@@ -1,7 +1,7 @@
 /** The attack on made-up users, among the real people of the pool's record of 23 December 2026. */
 import { expect, it } from "vitest";
 import { type Day, onAverage, right } from "../scripts/attack-days.ts";
-import { fits, once, priceAt, roundOnes, twice } from "../scripts/attack-more.ts";
+import { NAMED, fits, named, once, priceAt, roundOnes, twice, within } from "../scripts/attack-more.ts";
 import { type Case, attack, inARow, letThrough, rank } from "../scripts/attack.ts";
 import { FAR, PP_USDT, REFILLS } from "../src/core/config.ts";
 import { deal } from "../src/core/crowd.ts";
@@ -130,6 +130,20 @@ it("tells a round sum put in from any other by the price of a share on that day"
   expect(roundOnes(record.deposits.filter((d) => d.asset === PP_USDT.toLowerCase() || d.asset === PP_USDT)).size).toBe(8);
 });
 
+it("draws the sum that the page names evenly from its range, and never a round one", () => {
+  for (const [from, to] of Object.values(NAMED)) {
+    const l = Array.from({ length: 500 }, (_, person) => named({ person, days: 7 }, [from, to]));
+    expect(l.every((x) => x > from && x < to + 1 && Math.round(x * 100) % 10 > 0)).toBe(true);
+    expect([Math.min(...l) - from, to + 1 - Math.max(...l)].every((x) => x < (to - from) / 50)).toBe(true);
+    expect(l.reduce((a, b) => a + b, 0) / l.length / (from + to)).toBeCloseTo(0.5, 1);
+  }
+  expect(named({ person: 3, days: 7 }, NAMED.now)).toBe(named({ person: 3, days: 7 }, NAMED.now));
+});
+
+it("tells who has put in a sum that the page could have named", () => {
+  expect(within([sold("low", 399.5), sold("first", 400.51), sold("some", 487.36), sold("round", 500), sold("last", 989.99), sold("high", 990.5)], NAMED.now)).toEqual(new Set(["first", "some", "last"]));
+});
+
 it("finds the deposit that a refill and what went home later add up to, but for the rest that always stays", () => {
   const [a, b, late] = [sold("a", 500), sold("b", 300), sold("c", 60)];
   const n = (d: typeof a) => Number(d.shares) / 1e18;
@@ -148,7 +162,15 @@ it("names our own person once everything has gone home, and by a round sum put i
   expect(even!.some((x) => x.rules > 1)).toBe(true);
   expect(odd!.every((x) => x.round >= x.rules)).toBe(true);
   expect(even!.some((x) => x.part > 1)).toBe(true);
+  // Whoever also knows from which range the page names a sum finds them no later than by the rules alone.
+  const told = (await Promise.all(people.map((p) => once(only, p, { range: NAMED.before })))).flat().filter((x) => x.go);
+  expect(told.length).toBeGreaterThan(3);
+  expect(told.every((x) => x.named <= x.rules)).toBe(true);
   // Two small wallets of one person fit the rules both times, whether the sums were equal or not.
   const pairs = (await Promise.all([1, 9, 17, 25].map((person) => twice(only, person, 40, 1_000, 30)))).flat();
   for (const equal of [true, false]) expect(pairs.some((x) => x.equal === equal && x.at === 1)).toBe(true);
+  // When the second refill was somebody else's, the same first person still fits both.
+  const others = (await Promise.all([1, 9, 17, 25].map((person) => twice(only, person, 40, 1_000, 30, true)))).flat();
+  expect(others.length).toBeGreaterThan(0);
+  expect(others.some((x) => x.at === 1)).toBe(true);
 }, 60_000);

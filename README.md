@@ -41,7 +41,7 @@ We drew 9,500 payments of 5 to 500 USDT on BNB Chain from 22 to 24 December 2026
 | **1. Twelve words** | Write them on paper | Makes a **refill wallet** in your browser, and its pool keys from the words by hashes alone. No wallet to connect, no prompts |
 | **2. Your small wallet** | Paste its address | Stops if it finds a payment between it and a wallet of yours that it knows, and leads you to a new account |
 | **3. Pay in** | Send USDT and a little BNB from any wallet app | Registers a second key instead of the one that locks your notes, then `prepareYieldDeposit`. 0xbow checks the money, often within an hour |
-| **4. Wait two to four weeks, or longer** | Nothing | Plays the attacker: lists everybody who could have sent this refill and says how many others could be the sender. While that is fewer than 3, it asks you to wait. Then it picks the day at random, because whoever knows the app looks at the first day it says go. Meanwhile the pool lends the USDT out through Aave, so your part is worth a little more every day |
+| **4. Wait two to four weeks, or longer** | Nothing | Plays the attacker: lists everybody who could have sent this refill and says how many others would be suspected before you. While that is fewer than 3, it asks you to wait. Then it picks the day at random, because whoever knows the app looks at the first day it says go. Meanwhile the pool lends the USDT out through Aave, so your part is worth a little more every day |
 | **5. Refill** | Press once | The pool's relayer pays a round sum to the small wallet, with some BNB if it has none. `prepareYieldWithdrawRelay`. All refills of one small wallet belong together, so mostly it then asks for a new one. With 500 USDT or more in, that one mostly gets ready while you pay from this one |
 | **6. Take money out** | Press once | In private like a refill, or in public if the pool or its relayer is down. `prepareRageQuit` |
 
@@ -54,12 +54,12 @@ No contract of ours. The SDK is the published package, and five of its methods a
 | Whose refill was it? | First suspect right | Among the first three |
 | --- | --- | --- |
 | 20 of 500 USDT, one hour after paying in | 98% | 100% |
-| Refills to which the app says go, 1,227 cases | 0% | 4 to 11% |
-| **The same, for somebody who knows the app's rules** | **44 to 72%** | **87 to 95%** |
+| Refills to which the app says go, 1,216 cases | 0% | 4 to 11% |
+| **The same, for somebody who knows the app's rules** | **43 to 72%** | **87 to 95%** |
 | **Knowing the rules, and counting what each wallet has ever sent** | **60 to 96%** | **100%** |
 | **Having read our code, and looking at the seconds between a wallet's transactions** | **100%** | **100%** |
 
-The 0%, which is rounded, is what the app is built for: it advises against every refill where this attacker would guess right, and you decide. The lines below it are the honest test. Only 4 to 7 other people fit our rules today. And a refill wallet has sent four transactions and nothing else, which gives it away to anybody who counts. So Overcoat hides you from whoever looks one step back, and not yet from somebody who studies the whole pool. [All numbers](docs/attack.md)
+The 0%, which is rounded, is what the app is built for: it advises against every refill where this attacker would guess right, and you decide. The lines below it are the honest test. Only 4 to 7 other people fit our rules today. For somebody who knows these rules the first suspect was right in 99% of the refills at the beginning of the month we looked at and in 20% at its end, probably because more wallets had come in. And a refill wallet has sent four transactions and nothing else, which gives it away to anybody who counts. So Overcoat hides you from whoever looks one step back, and not yet from somebody who studies the whole pool. [All numbers](docs/attack.md)
 
 **On which day?** Somebody who knows the app looks for refills on the first day it says go, and was right in 95% of those. So the app picks a random day instead: one of 10 for the first small wallet, and one of 21 while there is a filled one to pay from. In our test of first refills they were then right in about two of three cases with 10 days, and in about half with 21. We did not test later small wallets, or the days that the app picks from an estimate while too few others are in.
 
@@ -84,7 +84,7 @@ The pool, the check, the relayer and paying any address are 0xbow's work. New he
 - **Time and amount.** Put in many times what you take at once, but no round sum, and wait for the day the app names. At first it often cannot name one yet. When money goes home, leave a good part in the pool: a refill and all the rest add up to your deposit.
 - **The look of the refill wallet.** It has sent four transactions and nothing else, a few seconds apart. Only 4 of the pool's 53 wallets had sent exactly four on 24 December 2026, and whoever knows our rules and counts them named the right one first in 92% of the cases. Whoever has read our code and looks at the seconds in between as well was right every time: today nobody else in the pool fits all of that. We tried extra transactions, and they did not help. More people who start with a new wallet would.
 - **Repeating it.** All refills of one small wallet belong together for everybody, and whoever comes in later could not have sent the first. So most small wallets are good for one refill, and then the app asks you to take a new one. Take at once what you need for some weeks.
-- **Two small wallets, one owner.** Whoever guesses that two small wallets belong together can mostly check it. When two refills lay about a month apart, almost no other wallet in the pool fitted our rules both times. The app does not count this.
+- **Two small wallets, one owner.** Whoever guesses rightly that two small wallets belong together can mostly name the owner. The pool's record does not tell them whether the guess is right. When two refills lay about a month apart, almost no other wallet in the pool fitted our rules both times. The app does not count this.
 - **Whoever is asked.** Our server hears of the small wallet and every refill, and sees your IP address. It asks 0xbow for you, so 0xbow, which checks the deposit and runs the relayer, sees that address only when money goes home in private.
 - **The maths behind the pool.** The Ethereum Foundation [said on 6 December 2026](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that the curve under the pool's proofs should be treated as insecure. A break could let somebody take pooled money. So Overcoat takes 1,000 USDT at most, and you should put in less if losing it would hurt.
 

@@ -56,7 +56,7 @@ process.on("uncaughtException", (e: Error & { shortMessage?: string }) => {
   const limit = e instanceof BaseError && e.walk((x) => x instanceof HttpRequestError && x.status === 429 && x.url === NODEREAL);
   if (limit instanceof HttpRequestError) {
     console.error(`NodeReal says no: ${/"message":"([^"]*)"/.exec(limit.details)?.[1] ?? limit.details}`);
-    console.error(process.env.NODEREAL_URL ? "The key in NODEREAL_URL is at its limit." : "Everybody shares this key. A free one of your own from https://nodereal.io should do:\nNODEREAL_URL=https://bsc-mainnet.nodereal.io/v1/YOUR_KEY npm run measure");
+    console.error(process.env.NODEREAL_URL ? "The key in NODEREAL_URL is at its limit." : "Everybody shares this key. A free one of your own from https://nodereal.io should do:\nNODEREAL_URL=https://bsc-mainnet.nodereal.io/v1/YOUR_KEY npm run measure\nIn PowerShell on Windows:\n$env:NODEREAL_URL=\"https://bsc-mainnet.nodereal.io/v1/YOUR_KEY\"; npm run measure");
   } else console.error(`${e.shortMessage ?? e.message} The free nodes may be busy. Please try again in a few minutes.`);
   process.exit(1);
 });

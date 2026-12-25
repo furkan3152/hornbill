@@ -128,3 +128,5 @@ The script asks NodeReal about past transfers, with the key that NodeReal publis
 ```sh
 NODEREAL_URL=https://bsc-mainnet.nodereal.io/v1/YOUR_KEY npm run measure
 ```
+
+In PowerShell on Windows it is `$env:NODEREAL_URL="https://bsc-mainnet.nodereal.io/v1/YOUR_KEY"; npm run measure`.

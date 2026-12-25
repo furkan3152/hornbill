@@ -1,7 +1,7 @@
 /**
- * Three more ways to the owner, on made-up refills like those of attack.ts, for
- * somebody who has read our rules: a round sum put in, the rest of the money that
- * goes home later, and two small wallets of one person.
+ * More ways to the owner, on made-up refills like those of attack.ts, for somebody
+ * who has read our rules: a round sum put in, or one that the page names, the rest of
+ * the money that goes home later, and two small wallets of one person.
  *
  *   npm run attack:more                                 on the pool's record of this moment
  *   npm run attack:more -- test/fixtures/record.json    for the numbers in docs/attack.md
@@ -18,9 +18,10 @@ import { DAY, ME, PEOPLE, PUT_IN, type Plan, RATE, deposit, endOf, knowing, like
 const n = (shares: bigint) => Number(shares) / 1e18;
 const itsMe = (t: Trace) => t.who.includes(ME);
 const dealt = (r: Pick<PublicRecord, "deposits" | "spends" | "ragequits">) => deal({ ...r, asset: PP_USDT, own: [] });
-const says = (before: Deal, paid: ReturnType<typeof refill>) => {
+const says = (before: Deal, paid: ReturnType<typeof refill>, who = ME) => {
   const l = traces(before, [paid]);
-  return stand(l.filter((t) => !itsMe(t)), l.find(itsMe)!, lists(before.waits)).place >= FAR;
+  const me = l.find((t) => t.who.includes(who))!;
+  return stand(l.filter((t) => t !== me), me, lists(before.waits)).place >= FAR;
 };
 
 /** What one share of the pool cost in USDT, read off its contract on these days of 2026. */
@@ -38,6 +39,20 @@ export const roundOnes = (l: readonly PublicDeposit[]) => new Set(l.filter((d) =
   return Math.abs(cost - near) < near / 5_000 && near <= 1_000;
 }).map((d) => d.from));
 
+type Range = readonly [from: number, to: number];
+/** The page names a sum to put in for refills of 20: whole USDT out of this range, and odd cents. `before`: the range of an earlier version. */
+export const NAMED = { now: [400, 989], before: [441, 558] } satisfies Record<string, Range>;
+/** Such a sum for one person who does what the page says. */
+export function named({ person, days }: Pick<Plan, "person" | "days">, [from, to]: Range) {
+  const roll = roller(person, 77, days);
+  return from + Math.floor((to - from + 1) * roll()) + Math.floor(10 * roll()) / 10 + (1 + Math.floor(9 * roll())) / 100;
+}
+/** Whose deposit cost a sum out of this range that is not round. */
+export const within = (l: readonly PublicDeposit[], [from, to]: Range) => new Set(l.filter((d) => {
+  const cost = n(d.shares) * priceAt(d.time);
+  return cost >= from && cost < to + 1 && !roundOnes([d]).size;
+}).map((d) => d.from));
+
 /** What stays of a deposit when all has gone home that the app lets out in private: one share, and what whole USDT and the room for the fee leave. */
 const REST = [1, 2.1] as const;
 /** The deposits out of which came the refill and one of these sums, and nothing else but such a rest. */
@@ -45,13 +60,15 @@ export const fits = (deposits: readonly PublicDeposit[], paid: number, sums: rea
   new Set(deposits.filter((d) => sums.some((s) => ((rest) => rest >= REST[0] && rest <= REST[1])(n(d.shares) - paid - s))).map((d) => d.from));
 
 /** Where the right one stands, from 1. */
-export interface Found { go: boolean; rules: number; round: number; home: number; halves: number; part: number }
-/** One person refills once. `odd`: the sum put in is not round. `later`: so many days after the refill the rest goes home. */
-export async function once(record: PublicRecord, plan: Plan, { odd = false, later = 0 } = {}): Promise<Found[]> {
-  const { time, mine } = lived(odd ? { ...plan, putIn: plan.putIn - 7 - 16 * roller(plan.person, 99)() } : plan, endOf(record) - later * DAY);
+export interface Found { usdt: Refill; go: boolean; rules: number; round: number; named: number; home: number; halves: number; part: number }
+/** One person refills once. `odd`: the sum put in is not round. `range`: it is one that the page names. `later`: so many days after the refill the rest goes home. */
+export async function once(record: PublicRecord, plan: Plan, { odd = false, range, later = 0 }: { odd?: boolean; range?: Range; later?: number } = {}): Promise<Found[]> {
+  const putIn = range ? named(plan, range) : odd ? plan.putIn - 7 - 16 * roller(plan.person, 99)() : plan.putIn;
+  const { time, mine } = lived({ ...plan, putIn }, endOf(record) - later * DAY);
   const full = { ...record, deposits: [mine, ...record.deposits] };
   const [now, before] = [await dealt(full), await dealt(until(full, time))];
   const others = roundOnes(record.deposits);
+  const inside = range ? within(record.deposits, range) : null;
   const deposits = [...record.deposits.filter((d) => !d.takenBack && d.time < time), mine];
   const out = record.spends.filter((s) => s.time > time).map((s) => n(s.shares));
   return REFILLS.flatMap((usdt): Found[] => {
@@ -77,9 +94,11 @@ export async function once(record: PublicRecord, plan: Plan, { odd = false, late
     const second = home(mostHome([{ shares: rest - parseEther(half.toFixed(12)) }], rate));
     const two = [...out, half, second];
     return [{
+      usdt,
       go: says(before, paid),
       rules: at(l),
       round: at(l, (t) => rules(t) * (t.who.some((w) => (w === ME ? !odd : others.has(w))) ? 1 : 1e-12)),
+      named: inside ? at(l, (t) => rules(t) * (t.who.some((w) => w === ME || inside.has(w)) ? 1 : 1e-12)) : Infinity,
       home: after([...out, whole]),
       halves: after(two.flatMap((a, i) => two.slice(i + 1).map((b) => a + b))),
       // A part of it, between 40 and 90%. The rest is still in the pool.
@@ -89,21 +108,25 @@ export async function once(record: PublicRecord, plan: Plan, { odd = false, late
 }
 
 const PAIRS: [Refill, Refill][] = [[20, 20], [10, 10], [20, 10], [20, 50], [50, 20], [10, 5], [10, 20], [5, 10]];
-export interface Pair { equal: boolean; at: number; others: number }
-/** One person fills two small wallets, `gap` days apart, give or take a tenth, each when the app says go. Somebody guesses that both belong together. */
-export async function twice(record: PublicRecord, person: number, people: number, putIn: number, gap: number): Promise<Pair[]> {
+/** `others`: how many besides the owner of the first one could have sent both and fit our rules both times. `fits`: with that owner. */
+export interface Pair { equal: boolean; at: number; others: number; fits: number }
+const OTHER = `${ME} else`;
+/** One person fills two small wallets, `gap` days apart, give or take a tenth, each when the app says go. Somebody guesses that both belong together. `apart`: the guess is wrong, and the second one is filled by another person of ours. */
+export async function twice(record: PublicRecord, person: number, people: number, putIn: number, gap: number, apart = false): Promise<Pair[]> {
   const second = Math.floor(endOf(record) - ((person + roller(person, 3)()) / people) * 24 * DAY);
   const first = Math.floor(second - gap * (0.9 + 0.2 * roller(person, 4)()) * DAY);
   const mine = deposit(putIn, Math.floor(first - (9 + 12 * roller(person, 5)()) * DAY));
-  const full = { ...record, deposits: [mine, ...record.deposits] };
+  const theirs = apart ? [{ ...deposit(1_500 - putIn, Math.floor(second - (9 + 12 * roller(person, 6)()) * DAY)), from: OTHER, commitment: OTHER }] : [];
+  const full = { ...record, deposits: [mine, ...theirs, ...record.deposits] };
   const [then, before, now] = [await dealt(until(full, first)), await dealt(until(full, second)), await dealt(full)];
   return PAIRS.flatMap(([a, b]): Pair[] => {
     const [one, two] = [refill(a, first), refill(b, second)];
-    if (!says(then, one) || !says(before, two)) return [];
+    if (!says(then, one) || !says(before, two, apart ? OTHER : ME)) return [];
     const [go, too, ours, { both }] = [toldToGo(then, [one]), toldToGo(before, [two]), like(now, first), lists(now.waits)];
     const told = (t: Trace) => t.who.some((w) => go.has(w)) && t.who.some((w) => too.has(w));
     const l = traces(now, [one, two]);
-    return [{ equal: a === b, at: place(rank(l, (t) => (ours(t) ? both(t) * (told(t) ? 1 : 1e-6) : 0), roller(person, 7)), ME), others: l.filter((t) => !itsMe(t) && t.could > 0 && ours(t) && told(t)).length }];
+    const fits = l.filter((t) => t.could > 0 && ours(t) && told(t));
+    return [{ equal: a === b, at: place(rank(l, (t) => (ours(t) ? both(t) * (told(t) ? 1 : 1e-6) : 0), roller(person, 7)), ME), others: fits.filter((t) => !itsMe(t)).length, fits: fits.length }];
   });
 }
 
@@ -111,10 +134,10 @@ const percent = (x: number) => `${Math.round(100 * x)}%`;
 const often = <T>(l: readonly T[], f: (x: T) => boolean) => percent(l.filter(f).length / l.length);
 const right = (l: readonly number[]) => `${often(l, (x) => x === 1)} / ${often(l, (x) => x <= 3)}`;
 
-type Job = { kind: "round" | "odd" | "home" | "later"; plan: Plan } | { kind: "pairs"; person: number; putIn: number; gap: number };
+type Job = { kind: "round" | "odd" | "later" | keyof typeof NAMED; plan: Plan } | { kind: "pairs"; person: number; putIn: number; gap: number; apart: boolean };
 const plans: Plan[] = Array.from({ length: PEOPLE }, (_, person) => [7, 14].flatMap((days) => PUT_IN.map((putIn) => ({ person, days, putIn })))).flat();
 const TWO = 40;
-const run = (record: PublicRecord, job: Job): Promise<(Found | Pair)[]> => (job.kind === "pairs" ? twice(record, job.person, TWO, job.putIn, job.gap) : once(record, job.plan, { odd: job.kind === "odd", later: job.kind === "later" ? 14 : 0 }));
+const run = (record: PublicRecord, job: Job): Promise<(Found | Pair)[]> => (job.kind === "pairs" ? twice(record, job.person, TWO, job.putIn, job.gap, job.apart) : once(record, job.plan, { odd: job.kind === "odd", range: job.kind === "now" || job.kind === "before" ? NAMED[job.kind] : undefined, later: job.kind === "later" ? 14 : 0 }));
 
 const work = workerData as { record: PublicRecord; jobs?: Job[] } | null;
 if (work?.jobs) {
@@ -127,7 +150,9 @@ if (work?.jobs) {
   const record = onlyUsdt(file ? parsePublicRecord(JSON.parse(await readFile(file, "utf8"))) : await fetchPublicRecord(LIVE));
   const jobs: Job[] = [
     ...(["round", "odd", "later"] as const).flatMap((kind) => plans.map((plan) => ({ kind, plan }))),
-    ...[30, 7].flatMap((gap) => Array.from({ length: TWO }, (_, person) => [500, 1000].map((putIn) => ({ kind: "pairs" as const, person, putIn, gap }))).flat()),
+    // Each of them draws a sum, so what the plan says does not count.
+    ...(["now", "before"] as const).flatMap((kind) => plans.filter((plan) => plan.putIn === 500).map((plan) => ({ kind, plan }))),
+    ...[false, true].flatMap((apart) => [30, 7].flatMap((gap) => Array.from({ length: TWO }, (_, person) => [500, 1000].map((putIn) => ({ kind: "pairs" as const, person, putIn, gap, apart }))).flat())),
   ];
   const cores = availableParallelism();
   const parts = await Promise.all(Array.from({ length: cores }, (_, k) => new Promise<(Found | Pair)[][]>((done, fail) => {
@@ -139,13 +164,25 @@ if (work?.jobs) {
   console.log("First suspect right / right one among the first three, in the refills that the app lets through, after one or two weeks.\n");
   console.log(`${roundOnes(record.deposits).size} of ${new Set(record.deposits.map((d) => d.from)).size} wallets have put in a multiple of 50 USDT.`);
   console.log(`A round sum put in, ${round.length} cases. By our rules: ${right(round.map((x) => x.rules))}. Round sums first: ${right(round.map((x) => x.round))}`);
-  console.log(`7 to 23 USDT less put in, ${odd.length} cases. By our rules: ${right(odd.map((x) => x.rules))}. Round sums first: ${right(odd.map((x) => x.round))}\n`);
+  console.log(`7 to 23 USDT less put in, ${odd.length} cases. By our rules: ${right(odd.map((x) => x.rules))}. Round sums first: ${right(odd.map((x) => x.round))}`);
+  for (const kind of ["now", "before"] as const) {
+    const [[from, to], l] = [NAMED[kind], go(kind)];
+    const lets = (days: number) => often(of<Found>((j) => j.kind === kind && j.plan.days === days).filter((x) => x.usdt === 20), (x) => x.go);
+    console.log(`A sum that ${kind === "now" ? "the page names" : "an earlier version named"}, ${from} to ${to + 1} USDT and not round, as ${within(record.deposits, NAMED[kind]).size} of the wallets have put in, ${l.length} cases. By our rules: ${right(l.map((x) => x.rules))}. Such sums first: ${right(l.map((x) => x.named))}. The app says go for 20 USDT after one / two weeks in ${lets(7)} / ${lets(14)}`);
+  }
+  console.log();
   for (const [name, l] of [["The rest goes home", round], ["The rest goes home, and the record goes on for 14 more days", later]] as const)
     console.log(`${name}, ${l.length} cases. By our rules: ${right(l.map((x) => x.rules))}. After doing the sum: ${right(l.map((x) => x.home))}, in two halves ${right(l.map((x) => x.halves))}, only 40 to 90% of it ${right(l.map((x) => x.part))}`);
   console.log();
   for (const gap of [30, 7])
     for (const equal of [true, false]) {
-      const l = of<Pair>((j) => j.kind === "pairs" && j.gap === gap).filter((x) => x.equal === equal);
+      const l = of<Pair>((j) => j.kind === "pairs" && !j.apart && j.gap === gap).filter((x) => x.equal === equal);
       if (l.length) console.log(`Two small wallets, ${gap} days apart, ${equal ? "equal" : "different"} sums, ${l.length} pairs: ${right(l.map((x) => x.at))}. Nobody else fits both: ${often(l, (x) => !x.others)}, others on average ${(l.reduce((s, x) => s + x.others, 0) / l.length).toFixed(1)}`);
+    }
+  // Does the pool's record tell whether the guess is right?
+  for (const gap of [30, 7])
+    for (const apart of [false, true]) {
+      const l = of<Pair>((j) => j.kind === "pairs" && j.apart === apart && j.gap === gap);
+      if (l.length) console.log(`${apart ? "Two owners" : "One owner"}, ${gap} days apart, ${l.length} pairs: exactly one wallet fits both in ${often(l, (x) => x.fits === 1)}, and the owner of the first one does in ${often(l, (x) => x.fits > x.others)}`);
     }
 }

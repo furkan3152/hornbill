@@ -21,3 +21,10 @@ it("every link to a line leads to the thing that it names, or to a test", () => 
   });
   expect(wrong).toEqual([]);
 });
+
+it("every command that starts with a node address also stands there in the form that PowerShell takes", () => {
+  const texts = [...files, "scripts/one-step-back.ts"].map((file) => ({ file, text: readFileSync(file, "utf8").replaceAll("\\n", "\n").replaceAll('\\"', '"') }));
+  const commands = texts.flatMap(({ file, text }) => [...text.matchAll(/\b([A-Z_]{4,})=(https:\S+) (npm run [\w:]+)/g)].map(([, name, url, run]) => ({ file, text, other: `$env:${name}="${url}"; ${run}` })));
+  expect(commands.length).toBeGreaterThan(2);
+  expect(commands.filter((c) => !c.text.includes(c.other)).map(({ file, other }) => ({ file, other }))).toEqual([]);
+});

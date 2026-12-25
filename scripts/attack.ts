@@ -345,7 +345,8 @@ ${PEOPLE} made-up people refill in the last 30 days, each at another moment.`);
   const bySum = [...PUT_IN.map((x) => letThrough(all).filter((c) => c.putIn === x)), letThrough(all)];
   table(`The last of these, for somebody who also knows our rules${look ? ", and for one who puts wallets first that have sent exactly four transactions by today" : ""}`, ["", "cases", "goes by both", ...(look ? ["and by the look"] : []), "others within our limits"],
     bySum.map((l, i) => [PUT_IN[i] ? `${PUT_IN[i]} USDT in` : "together", `${l.length}`, ...(l.length ? [right(l, "rules"), ...(look ? [right(l, "look")] : []), mean(l.map((c) => c.alike)).toFixed(1)] : ["", "", ...(look ? [""] : [])])]));
-  console.log(`  one standard error is up to ${chance(bySum, "rules")}${look ? `, and ${chance(bySum, "look")} by the look` : ""}`);
+  console.log(`  one standard error is up to ${chance(bySum, "rules")}${look ? `, and ${chance(bySum, "look")} by the look` : ""}
+  goes by both, for each five days in which the refills fall: ${PARTS.map((p) => letThrough(all).filter((c) => c.part === p)).map((l) => `${right(l, "rules")} of ${l.length}`).join(", ")}`);
 
   const inRow = runs.flatMap(({ run, ...x }) => (run ? [{ ...x, ...run }] : []));
   /** Where the record ends too early, it can only say that enough have passed. */
