@@ -2,15 +2,16 @@
  * Passes read calls to BNB Chain so the node key stays on the server. It sees
  * which public data a browser asks for, never keys, notes or proofs, and never
  * the refill wallet: the browser asks public nodes about that one. The node is
- * paid for, so only what the app needs passes, and every call is counted.
+ * paid for, so only what the app needs passes, and every call is counted. When
+ * there is nothing left of it, free nodes are asked.
  */
 import { POOL, PP_USDT, PUBLIC_NODES } from "../src/core/config.ts";
-import { counted, overspent } from "./budget.ts";
+import { counted, isDrained, overspent } from "./budget.ts";
 import { capped, pieces } from "./capped.ts";
 import { Limiter, type Limits, take, waitFor } from "./limit.ts";
 
 const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
-/** Without a key of our own: the endpoint above refuses log queries, and this one knows the last hour. */
+/** The endpoint above refuses log queries. This one knows the last hour, and refuses what is older. */
 const PUBLIC_LOGS_RPC = PUBLIC_NODES[0]!;
 const MAX_BODY = 100_000;
 const MAX_BATCH = 10;
@@ -119,10 +120,12 @@ export async function POST(req: Request): Promise<Response> {
   if (needed.some((p) => waitFor([p], who))) return fail(429, "Too many requests at once.", { "retry-after": "1" });
   if (!take(often, who, weight)) return fail(429, "Too many requests. Wait a minute.", { "retry-after": String(waitFor(often, who, weight)) });
   if (wrong) return answer({ code: -32602, message: "These parameters do not pass here" });
-  // Without a time to come back at: viem would wait that long, and everything else on the page with it.
   const spent = overspent(who, units);
-  // Free nodes know little of the past, and enough for everything else.
-  if (spent && search) return fail(429, spent);
+  // Free nodes know enough for everything but the pool's past. A part of the budget is kept for that, for when they have refused.
+  const no = spent && search ? overspent(who, units, true) : null;
+  const paid = process.env.BSC_RPC_URL;
+  const free = search ? PUBLIC_LOGS_RPC : PUBLIC_RPC;
+  const nodes = !paid ? [free] : !spent ? [paid, free] : search && !no ? [free, paid] : [free];
   for (const p of needed) take([p], who);
   let held = true;
   const release = () => {
@@ -130,26 +133,38 @@ export async function POST(req: Request): Promise<Response> {
     held = false;
   };
 
-  const paid = spent ? undefined : process.env.BSC_RPC_URL;
-  const upstream = paid || (search ? PUBLIC_LOGS_RPC : PUBLIC_RPC);
+  const body = JSON.stringify(Array.isArray(json) ? calls : calls[0]);
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(TIMEOUT_MS)]);
   // Covers an answer nobody reads to the end.
   signal.addEventListener("abort", release);
-  try {
-    const coming = fetch(upstream, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Array.isArray(json) ? calls : calls[0]), signal, redirect: "error" });
-    const res = await (paid ? counted(coming, who, units, req.signal) : coming);
+  /** A free node may not know these logs any more. Then its no says nothing about them. */
+  const unsure = (node: string) => node !== paid && !!paid && search;
+  const busy = () => fail(429, "BNB Chain is busy. Wait a moment.", { "retry-after": "2" });
+  /** What this node says. Null: that is no answer, so the next one is asked. */
+  async function ask(node: string): Promise<Response | null> {
+    const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body, signal, redirect: "error" });
+    const res = await (node === paid ? counted(coming, who, units, req.signal, !!spent) : coming);
     if (!res.body || Number(res.headers.get("content-length") ?? 0) > MAX_ANSWER) throw new Error("no usable answer");
+    const isNone = (text: string) => (node === paid ? isDrained(res.status, text) : unsure(node) && (!res.ok || text.includes('"error"')));
     if (!res.ok) {
-      const error = await refusal(res, signal);
+      const text = await capped(res, MAX_ANSWER, signal);
+      if (isNone(text)) return null;
       release();
-      if (error) return answer(error);
-      return res.status === 429 ? fail(429, "BNB Chain is busy. Wait a moment.", { "retry-after": "2" }) : fail(502, "BNB Chain did not answer");
+      const error = refusal(text);
+      return error ? answer(error) : res.status === 429 ? busy() : fail(502, "BNB Chain did not answer");
     }
     const parts = pieces(res.body as ReadableStream<Uint8Array>, MAX_ANSWER, signal);
+    // Some refuse with status 200. That is short, so the first piece shows it.
+    let first: IteratorResult<Uint8Array> | null = await parts.next();
+    if (isNone(Buffer.from(first.value ?? []).toString())) {
+      await parts.return(undefined);
+      return null;
+    }
     const out = new ReadableStream<Uint8Array>({
       async pull(to) {
         try {
-          const { value, done } = await parts.next();
+          const { value, done } = first ?? (await parts.next());
+          first = null;
           if (!done) return to.enqueue(value);
           release();
           to.close();
@@ -165,6 +180,18 @@ export async function POST(req: Request): Promise<Response> {
       },
     });
     return new Response(out, { headers: { "content-type": "application/json" } });
+  }
+  try {
+    for (const node of nodes) {
+      const said = await ask(node).catch((e) => {
+        if (unsure(node) && !signal.aborted) return null;
+        throw e;
+      });
+      if (said) return said;
+    }
+    release();
+    // Without a time to come back at: viem would wait that long, and everything else on the page with it.
+    return no ? fail(429, no) : busy();
   } catch {
     release();
     return fail(502, "BNB Chain did not answer");
@@ -172,8 +199,7 @@ export async function POST(req: Request): Promise<Response> {
 }
 
 /** Some nodes refuse with an HTTP error and a JSON-RPC code. The app acts on the code; the node's own words stay here. */
-async function refusal(res: Response, limit: AbortSignal) {
-  const text = await capped(res, MAX_ANSWER, limit);
+function refusal(text: string) {
   try {
     const { error } = JSON.parse(text) as { error?: { code?: unknown; data?: unknown } };
     if (typeof error?.code !== "number" || error.code === 429) return null;

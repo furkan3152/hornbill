@@ -64,10 +64,17 @@ it("gives one stranger who comes back every day no more than a part of the month
   const all = ["preview", "film", "refill", "code", "wayOut"] as const;
   for (let day = 0; day < 30; day++, vi.advanceTimersByTime(DAY)) {
     for (const name of all) while (!get(name, ip(0)));
-    for (const name of all) expect([day, name, get(name, `10.9.0.${day}`)]).toEqual([day, name, null]);
+    // Whoever comes sees still pictures at some point, and has everything else.
+    for (const name of all) if (name !== "film" || day < 14) expect([day, name, get(name, `10.9.0.${day}`)]).toEqual([day, name, null]);
     if (day === 3) expect(get("refill", ip(0))).toBe("Your network has downloaded the proof files too often this month. Try again in 28 days.");
   }
   expect(total).toBeLessThan(2.5e9);
+});
+it("has the files for a refill all month long while some hundred new people a day look at the films", () => {
+  for (let day = 0; day < 31; day++, vi.advanceTimersByTime(DAY)) {
+    for (let i = 0; i < 120; i++) for (const name of ["page", "picture", "film", "film"] as const) get(name, `10.${day}.1.${i}`);
+    for (const name of ["code", "deposit", "refill"] as const) expect([day, name, get(name, `10.${day}.2.1`)]).toEqual([day, name, null]);
+  }
 });
 it("sends no more in a month than the host gives, and keeps the last part of it for what is needed most", () => {
   let day = 0;
@@ -78,6 +85,11 @@ it("sends no more in a month than the host gives, and keeps the last part of it 
       for (let i = 0; i < 60; i++) for (const name of names) often(name, ip(i));
     }
   };
+  // The films move no money, so they are the first to stop.
+  drain(["film"]);
+  expect(total).toBeLessThanOrEqual(1.5e9);
+  expect(get("film", ip(100))).toBe(`Many people have downloaded the films this month. Try again in ${31 - day} days.`);
+  for (const name of ["deposit", "refill"] as const) expect([name, get(name, ip(100))]).toEqual([name, null]);
   drain(["preview", "film", "refill"]);
   expect(total).toBeLessThanOrEqual(3e9);
   expect(get("refill", ip(100))).toBe(`Many people have downloaded the proof files this month. Try again in ${31 - day} days.`);

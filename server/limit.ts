@@ -1,15 +1,15 @@
 /** Counts what each visitor uses, and says who one visitor is. */
 import { isIP } from "node:net";
 
-/** At most `max` per key in each window, or at one time when the window never ends. It remembers a fixed number of keys, so strangers cannot fill the memory. */
+/** At most `max` per key in each window, or at one time when the window never ends. A function when that can change. It remembers a fixed number of keys, so strangers cannot fill the memory. */
 export class Limiter {
   private start = 0;
   private used = new Map<string, number>();
-  private max: number;
+  private max: () => number;
   private ms: number;
   private keys: number;
-  constructor(max: number, ms: number, keys = 10_000) {
-    [this.max, this.ms, this.keys] = [max, ms, keys];
+  constructor(max: number | (() => number), ms: number, keys = 10_000) {
+    [this.max, this.ms, this.keys] = [typeof max === "number" ? () => max : max, ms, keys];
   }
 
   room(key: string, n = 1): boolean {
@@ -18,7 +18,7 @@ export class Limiter {
       this.start = now;
       this.used.clear();
     }
-    return (this.used.get(key) ?? 0) + n <= this.max;
+    return (this.used.get(key) ?? 0) + n <= this.max();
   }
 
   take(key: string, n = 1): boolean {
@@ -46,6 +46,11 @@ export const take = (from: Limits[], who: string, n = 1) => from.some(({ each, a
 export const waitFor = (from: Limits[], who: string, n = 1) => Math.min(...from.map(({ each, all }) => Math.max(each.room(who, n) ? 0 : each.wait, all.room("all", n) ? 0 : all.wait)));
 /** Whether this visitor alone has used up too much, and not all together. */
 export const own = (from: Limits[], who: string, n = 1) => !from.some(({ each }) => each.room(who, n));
+/** When a limit of a month ends, in words. */
+export function inDays(seconds: number): string {
+  const days = Math.ceil(seconds / (24 * 3600));
+  return days > 1 ? `in ${days} days` : "tomorrow";
+}
 
 /** One IPv6 line usually has a whole /56, so that counts as one visitor. */
 export function visitor(ip: string): string {

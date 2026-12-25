@@ -2,13 +2,13 @@
  * How much may be downloaded from this server. Its host gives 5 GB a month for nothing, and
  * whatever else its owner runs there shares them.
  */
-import { Limiter, type Limits, own, take, waitFor } from "./limit.ts";
+import { Limiter, type Limits, inDays, own, take, waitFor } from "./limit.ts";
 
 const MB = 1e6;
 const DAY = 24 * 3_600_000;
 /**
- * Everything that is sent counts here. The last third is kept for what opens the page and
- * gets money out. The count starts anew with the server.
+ * Everything that is sent counts here. The films stop after the first third, and the last one is
+ * kept for what opens the page and gets money out. The count starts anew with the server.
  */
 const MONTH = { each: 1_000 * MB, all: 4_500 * MB };
 const month: Limits = { each: new Limiter(MONTH.each, 31 * DAY), all: new Limiter(MONTH.all, 31 * DAY) };
@@ -54,12 +54,11 @@ export function usedUp(from: Share, who: string, n: number): { status: number; e
   if (today) return no(own(from.limits, who, n), "today", today, "tomorrow");
   // Whoever has the page already gets to their money with the answers alone, and those are short.
   if (from === answers) return null;
-  const kept = from === code || from === wayOut ? 0 : 1 / 3;
+  const kept = from === code || from === wayOut ? 0 : from === films ? 2 / 3 : 1 / 3;
   const mine = !month.each.room(who, n + kept * MONTH.each);
   if (!mine && month.all.room("all", n + kept * MONTH.all)) return null;
   const { wait } = mine ? month.each : month.all;
-  const days = Math.ceil((wait * 1000) / DAY);
-  return no(mine, "this month", wait, days > 1 ? `in ${days} days` : "tomorrow");
+  return no(mine, "this month", wait, inDays(wait));
 }
 /** Counts what is on its way, and says whether it still fits. */
 export function sent(from: Share | null, who: string, n: number): boolean {

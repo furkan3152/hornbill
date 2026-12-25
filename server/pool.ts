@@ -34,10 +34,14 @@ const offers: Limits[] = [
 ];
 /** While a payment is on its way, one page asks for about 60 lists a minute. */
 const reads: Limits[] = [{ each: new Limiter(300, MINUTE), all: new Limiter(Infinity, MINUTE) }];
-/** In bytes. All lists together have about 450 KB when they are compressed, and traffic is paid for. An open wallet needs them once, and again when they change, a few times a day. That much is there for everybody, whatever the others use. */
+/** What each list of the index has when it is compressed, in bytes. */
+const sizes = new Map<string, number>();
+/** By how much all of them together have grown. In December 2026 they had about 450 KB, and every deposit makes them longer. */
+const grown = () => Math.max(1, [...sizes.values()].reduce((sum, n) => sum + n, 0) / 450_000);
+/** In bytes, and traffic is paid for. An open wallet needs all lists once, and again when they change, a few times a day. That much is there for everybody, whatever the others use and however long the lists are. */
 const traffic: Limits[] = [
-  { each: new Limiter(2_000_000, 60 * MINUTE), all: new Limiter(Infinity, 60 * MINUTE) },
-  { each: new Limiter(10_000_000, 360 * MINUTE), all: new Limiter(40_000_000, 60 * MINUTE) },
+  { each: new Limiter(() => 2_000_000 * grown(), 60 * MINUTE), all: new Limiter(Infinity, 60 * MINUTE) },
+  { each: new Limiter(() => 10_000_000 * grown(), 360 * MINUTE), all: new Limiter(40_000_000, 60 * MINUTE) },
 ];
 
 const fail = (status: number, error: string, headers?: HeadersInit) => Response.json({ error }, { status, headers });
@@ -123,6 +127,8 @@ async function ask(req: Request, q: Question): Promise<Response> {
   const said = await answerTo(q).catch(() => null);
   if (!said) return fail(502, q.silent);
   const { status, tag, block } = said;
+  // Only a good list has a tag.
+  if (tag) sizes.set(q.url, (said.packed ?? said.body).length);
   // Our server's host may compress an answer or unpack it on the way, so the tag speaks for the content alone.
   const headers = { ...(tag && { etag: `W/"${tag}"` }), ...(block && { "x-snapshot-block": block }) };
   if (tag && req.headers.get("if-none-match")?.includes(tag)) return new Response(null, { status: 304, headers });

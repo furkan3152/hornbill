@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -1021,6 +1021,21 @@ describe("what the page asks 0xbow through this server", () => {
     }
     expect(day).toBe(24 * 1 + 5 * 5);
   });
+
+  it("has enough of the lists for an open wallet also when they are ten times as long, and still an end", async () => {
+    vi.stubEnv("RENDER", "true");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const zip = { "accept-encoding": "gzip" };
+    // Digits that are random take half of their length when they are compressed.
+    const three = () => new Map([LEAVES, ...LABELS].map((path) => [path.slice(8), JSON.stringify({ leaves: randomBytes(1_500_000).toString("hex") })]));
+    let lists = three();
+    reply = (res, path) => void res.end(lists.get(path.split("?")[0]!.slice(6)));
+    // They change every half hour.
+    for (let i = 0; i < 16; i++, vi.advanceTimersByTime(1_800_000), lists = three()) for (const path of [LEAVES, ...LABELS]) expect([i, path, (await ask(path, { ...from("10.0.0.1"), ...zip })).status]).toEqual([i, path, 200]);
+    let most = 0;
+    while (most < 100 && (await ask(LEAVES, { ...from("10.0.0.2"), ...zip })).status === 200) most++;
+    expect(most).toBeLessThan(50);
+  }, 30_000);
 
   it("keeps one copy of a long list, however many people read it and however slowly", async () => {
     vi.stubEnv("RENDER", "true");

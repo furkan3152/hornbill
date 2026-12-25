@@ -7,7 +7,7 @@ import { type Hex, type Log, parseEventLogs } from "viem";
 import { poolAbi } from "../src/core/abi.ts";
 import { POOL, PP_USDT } from "../src/core/config.ts";
 import { payee } from "../src/core/payout.ts";
-import { counted, overspent } from "./budget.ts";
+import { counted, isDrained, overspent } from "./budget.ts";
 import { capped } from "./capped.ts";
 import { Limiter, type Limits, take } from "./limit.ts";
 
@@ -25,7 +25,7 @@ const BATCH = 50;
 /** One receipt has about 10,000 characters. */
 const MAX_ANSWER = 5_000_000;
 const TIMEOUT_MS = 20_000;
-/** Without a key of our own. */
+/** Without a key of our own, and when that one has nothing left. */
 const PUBLIC_RPC = "https://bsc-dataseed.bnbchain.org";
 const HASH = /^0x[0-9a-f]{64}$/;
 
@@ -47,12 +47,19 @@ function read(receipt: { status?: unknown; logs?: unknown } | null | undefined):
 async function lookUp(who: string, hashes: Hex[], left: AbortSignal) {
   const calls = hashes.map((hash, id) => ({ jsonrpc: "2.0", id, method: "eth_getTransactionReceipt", params: [hash] }));
   const signal = AbortSignal.any([left, AbortSignal.timeout(TIMEOUT_MS)]);
-  const coming = fetch(process.env.BSC_RPC_URL || PUBLIC_RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal, redirect: "error" });
-  const res = await counted(coming, who, hashes.length * UNITS, left);
-  if (!res.ok) return;
-  for (const a of JSON.parse(await capped(res, MAX_ANSWER, signal)) as { id: number; result?: object }[]) {
-    const got = read(a.result);
-    if (got && hashes[a.id]) known.set(hashes[a.id]!, got);
+  const units = hashes.length * UNITS;
+  const paid = overspent(who, units) ? undefined : process.env.BSC_RPC_URL;
+  for (const node of paid ? [paid, PUBLIC_RPC] : [PUBLIC_RPC]) {
+    const coming = fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls), signal, redirect: "error" });
+    const res = await (node === paid ? counted(coming, who, units, left) : coming);
+    const text = await capped(res, MAX_ANSWER, signal);
+    if (node === paid && isDrained(res.status, text)) continue;
+    if (!res.ok) return;
+    for (const a of JSON.parse(text) as { id: number; result?: object }[]) {
+      const got = read(a.result);
+      if (got && hashes[a.id]) known.set(hashes[a.id]!, got);
+    }
+    return;
   }
 }
 
@@ -67,7 +74,7 @@ export async function POST(req: Request): Promise<Response> {
   const parts: Hex[][] = [];
   for (let i = 0; i < fresh.length; i += BATCH) {
     const part = fresh.slice(i, i + BATCH);
-    if (!overspent(who, part.length * UNITS) && take(lookups, who, part.length)) parts.push(part);
+    if (take(lookups, who, part.length)) parts.push(part);
   }
   // What nobody looks up now, or the node does not answer, stays unknown, and what is known is told all the same. The node's own words can name its address, which holds the key.
   await Promise.all(parts.map((p) => lookUp(who, p, req.signal).catch(() => {})));

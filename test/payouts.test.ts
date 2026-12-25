@@ -113,16 +113,25 @@ describe("many visitors", () => {
     expect(looked()).toBeGreaterThan(1900);
     expect(looked()).toBeLessThanOrEqual(2000);
   });
-  it("still tells what it knows when the day's budget for the node is used up, and asks no more", async () => {
-    chain.set(id(1), receipt([spent(), moved(AAVE, SMALL, e(20))]));
-    await ask([id(1)], "7.7.7.7");
+  it("asks a node that costs nothing when the budget for the other is used up, or when that one says so itself", async () => {
+    const free = "https://bsc-dataseed.bnbchain.org";
+    for (const n of [1, 2, 3, 4]) chain.set(id(n), receipt([spent(), moved(AAVE, SMALL, e(n))]));
     const { overspent, pay } = await import("../server/budget.ts");
     while (!overspent("6.6.6.6", 20)) pay("6.6.6.6", 20_000);
+    expect(await (await ask([id(1)], "6.6.6.6")).json()).toEqual({ got: [[SMALL, String(e(1))]] });
+    expect(asked.map((a) => a.url)).toEqual([free]);
+    const used = { code: 429, message: "Monthly capacity limit exceeded." };
+    for (const [n, no] of [[2, () => new Response("no", { status: 429 })], [3, () => Response.json([{ id: 0, error: used }])]] as const) {
+      asked = [];
+      node = (body) => (asked.length === 1 ? no() : Response.json(body.map((c) => ({ id: c.id, result: chain.get(c.params[0]) }))));
+      expect(await (await ask([id(n)], "7.7.7.7")).json()).toEqual({ got: [[SMALL, String(e(n))]] });
+      expect(asked.map((a) => a.url)).toEqual([secret, free]);
+    }
+    // When that one has nothing left either, it stays unknown.
     asked = [];
-    const r = await ask([id(1), id(2)], "6.6.6.6");
-    expect([r.status, await r.json(), asked]).toEqual([200, { got: [[SMALL, String(e(20))], null] }, []]);
-    await ask([id(2)], "7.7.7.7");
-    expect(looked()).toBe(1);
+    node = () => new Response("no", { status: 429 });
+    expect(await (await ask([id(4)], "7.7.7.7")).json()).toEqual({ got: [null] });
+    expect(asked).toHaveLength(2);
   });
 });
 

@@ -2,53 +2,64 @@
 import { http, createPublicClient, toHex } from "viem";
 import { bsc } from "viem/chains";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { POOL, USDT } from "../src/core/config.ts";
+import { POOL, PUBLIC_NODES, USDT } from "../src/core/config.ts";
 
 const DAY = 24 * 3_600_000;
 /**
  * What a page asks our server when it looks once, counted with the real one against a node of
- * our own: 3 calls, a balance, 2 block numbers, 4 searches for logs and a block.
+ * our own: 3 calls, a balance, 2 block numbers, 4 searches for logs and a block. It is one call
+ * more while a deposit waits for its approval, less while the pool's index is down, and only
+ * 2 calls and a balance while a wallet that is set up waits for its first money.
  */
 const LOOK = 3 * 26 + 20 + 2 * 10 + 4 * 60 + 20;
-/** How often it looks in a day: with money ready, while a deposit waits for its approval, and while a wallet that is set up waits for its first money. */
-const [READY, WAITING, EMPTY] = [288, 1440, 180 + 210 + 660].map((n) => n * LOOK) as [number, number, number];
+/** By how often it looks in a day. */
+const [READY, WAITING, DOWN, EMPTY] = [288 * LOOK, 1440 * (LOOK + 26), 8640 * 282, (180 + 210 + 660) * 72] as const;
 const YOURS = "Your network has asked BNB Chain too often today. Try again tomorrow.";
 const ALL = "Many people have asked BNB Chain through this page today. Try again tomorrow.";
+const PAID = "https://node.example/v2/key";
+/** The free node for quick questions, and the one that knows the logs of the last hour. */
+const [FREE, RECENT] = ["https://bsc-dataseed.bnbchain.org", PUBLIC_NODES[0]!];
 
 let asked: { method: string }[];
 let urls: string[];
 let node: () => Response | Promise<Response>;
+/** What the nodes that cost nothing say. */
+let free: typeof node;
+const good = () => Response.json({ jsonrpc: "2.0", id: 1, result: "0x1" });
+/** As they answer about logs that are older than an hour. */
+const tooOld = () => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32701, message: "History has been pruned" } });
 beforeEach(() => {
   asked = [];
   urls = [];
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.resetModules();
-  vi.stubEnv("BSC_RPC_URL", "https://node.example/v2/key");
-  node = () => Response.json({ jsonrpc: "2.0", id: 1, result: "0x1" });
+  vi.stubEnv("BSC_RPC_URL", PAID);
+  node = free = good;
   vi.stubGlobal("fetch", async (url: string, i: RequestInit) => {
     urls.push(url);
     asked.push(...[JSON.parse(String(i.body))].flat());
-    return node();
+    return url === PAID ? node() : free();
   });
 });
 afterEach(() => (vi.useRealTimers(), vi.unstubAllEnvs(), vi.unstubAllGlobals()));
 
 const budget = () => import("../server/budget.ts");
-/** Uses up what somebody can get, and says how much that was. */
-async function drain(who: string, most = Infinity) {
+/** Uses up what somebody can get, and says how much that was. `past`: of what is kept for the pool's past. */
+async function drain(who: string, most = Infinity, past = false) {
   const { overspent, pay } = await budget();
   let used = 0;
-  for (const n of [500, 10]) while (used < most && !overspent(who, n)) (pay(who, n), (used += n));
+  for (const n of [500, 10]) while (used < most && !overspent(who, n, past)) (pay(who, n, past), (used += n));
   return used;
 }
 const ask = async (name: "rpc" | "links" | "payouts", body: unknown, ip: string, signal?: AbortSignal) => (await import(`../server/${name}.ts`)).POST(new Request("http://x/", { method: "POST", signal, headers: { "x-client-ip": ip }, body: JSON.stringify(body) })) as Promise<Response>;
 const call = (method: string, params: unknown[] = []) => ({ jsonrpc: "2.0", id: 1, method, params });
 const LOGS = call("eth_getLogs", [{ address: POOL.poolVault, topics: [], fromBlock: "0x1", toBlock: "0x2" }]);
 
-it("has five times what one page asks in its longest day, and less than half of the whole for one visitor", async () => {
-  expect([READY, WAITING, EMPTY]).toEqual([108_864, 544_320, 396_900]);
+it("has more than one page asks in its longest day, several times what it asks in any other, and less than half of the whole for one visitor", async () => {
+  expect([READY, WAITING, DOWN, EMPTY]).toEqual([108_864, 581_760, 2_436_480, 75_600]);
   const one = await drain("1.1.1.1");
-  expect(one).toBeGreaterThan(5 * WAITING);
+  expect(one).toBeGreaterThan(DOWN);
+  expect(one).toBeGreaterThan(4 * WAITING);
   let all = one;
   for (let i = 0; i < 9; i++) all += await drain(`2.2.2.${i}`);
   // Ten strangers have taken what they could get, and somebody new still has a whole day.
@@ -62,38 +73,134 @@ it("has five times what one page asks in its longest day, and less than half of 
 });
 
 it("says plainly that a visitor's day is used up, and lets the others go on", async () => {
-  await drain("1.1.1.1");
+  free = tooOld;
+  for (const past of [false, true]) await drain("1.1.1.1", Infinity, past);
   const no = await ask("rpc", LOGS, "1.1.1.1");
   expect([no.status, ((await no.json()) as { error: { message: string } }).error.message]).toEqual([429, YOURS]);
-  // Whoever asks for the page would wait as long as this says, with everything that comes after. See the next test.
+  // Whoever asks for the page would wait as long as this says, with everything that comes after. See the test after the next.
   expect(no.headers.get("retry-after")).toBeNull();
   const links = await ask("links", { of: USDT }, "1.1.1.1");
   expect([links.status, await links.json()]).toEqual([429, { error: YOURS }]);
-  expect(asked).toEqual([]);
+  expect(urls).toEqual([RECENT]);
   expect((await ask("rpc", LOGS, "2.2.2.2")).status).toBe(200);
   for (let i = 0; i < 100; i++) await drain(`4.4.4.${i}`);
   expect(await (await ask("links", { of: USDT }, "3.3.3.3")).json()).toEqual({ error: ALL });
   vi.advanceTimersByTime(DAY);
+  urls = [];
   for (const ip of ["1.1.1.1", "3.3.3.3"]) expect((await ask("rpc", LOGS, ip)).status).toBe(200);
+  expect(urls).toEqual([PAID, PAID]);
 });
 
-it("still answers quick questions when the day is used up, from a node that costs nothing", async () => {
+it("still answers when the day is used up, from nodes that cost nothing, and has the pool's past for whoever takes money out", async () => {
   await drain("1.1.1.1");
   expect((await ask("rpc", [call("eth_blockNumber"), call("eth_getBalance", [USDT, "latest"])], "1.1.1.1")).status).toBe(200);
-  expect(urls).toEqual(["https://bsc-dataseed.bnbchain.org"]);
-  // No free node knows the logs of the past.
-  expect((await ask("rpc", [call("eth_blockNumber"), LOGS], "1.1.1.1")).status).toBe(429);
+  expect(await (await ask("rpc", LOGS, "1.1.1.1")).json()).toEqual({ jsonrpc: "2.0", id: 1, result: "0x1" });
+  expect(urls).toEqual([FREE, RECENT]);
+  // No free node knows the logs of the past, however it says so. Part of the budget is kept for them.
+  for (free of [tooOld, () => new Response("no", { status: 403 }), () => Promise.reject(new TypeError("fetch failed"))]) {
+    urls = [];
+    expect(await (await ask("rpc", LOGS, "1.1.1.1")).json()).toEqual({ jsonrpc: "2.0", id: 1, result: "0x1" });
+    expect(urls).toEqual([RECENT, PAID]);
+  }
+  // Those three have cost 60 each. Whoever hangs up before that node is asked has used up nothing.
+  const { overspent } = await budget();
+  let most = 0;
+  while (!overspent("1.1.1.1", most + 60, true)) most += 60;
+  const gone = new AbortController();
+  free = () => new Promise((_, no) => (gone.signal.addEventListener("abort", () => no(gone.signal.reason)), gone.abort()));
+  await ask("rpc", LOGS, "1.1.1.1", gone.signal);
+  expect([most, urls.length, overspent("1.1.1.1", most, true)]).toEqual([99_780, 3, null]);
+  free = tooOld;
+  await drain("1.1.1.1", Infinity, true);
+  for (const q of [LOGS, [call("eth_blockNumber"), LOGS]]) expect((await ask("rpc", q, "1.1.1.1")).status).toBe(429);
   expect((await ask("rpc", call("eth_blockNumber"), "2.2.2.2")).status).toBe(200);
-  expect(urls.at(-1)).toBe("https://node.example/v2/key");
+  expect(urls.at(-1)).toBe(PAID);
+});
+
+it("passes on what a free node says about a quick question, also when that is no", async () => {
+  await drain("1.1.1.1");
+  const no = { jsonrpc: "2.0", id: 1, error: { code: 3, message: "execution reverted", data: "0x12" } };
+  free = () => Response.json(no);
+  expect(await (await ask("rpc", call("eth_call", [{ to: USDT }, "latest"]), "1.1.1.1")).json()).toEqual(no);
+  expect(urls).toEqual([FREE]);
 });
 
 it("does not keep the page waiting for the next day", async () => {
-  await drain("1.1.1.1");
+  free = tooOld;
+  for (const past of [false, true]) await drain("1.1.1.1", Infinity, past);
   const { POST } = await import("../server/rpc.ts");
   const fetchFn = async (_: unknown, o?: RequestInit) => POST(new Request("http://x/", { method: "POST", headers: { "x-client-ip": "1.1.1.1" }, body: o!.body! }));
   const page = createPublicClient({ chain: bsc, transport: http("http://x/", { fetchFn }) });
   await expect(page.getLogs({ address: POOL.poolVault, fromBlock: 1n, toBlock: 2n })).rejects.toThrow(YOURS);
 }, 10_000);
+
+/** Many strangers take what they can get, day after day, until there is no more. */
+async function drainMonth(past = false) {
+  let [all, days] = [0, 0];
+  for (let before = -1; before < all && days < 31; vi.advanceTimersByTime(DAY), days++) {
+    before = all;
+    for (let i = 0; i < 30; i++) all += await drain(`6.6.6.${i}`, Infinity, past);
+  }
+  return { all, days };
+}
+it("asks the node for no more in a month than it gives, and keeps the last part for the pool's past", async () => {
+  const { all, days } = await drainMonth();
+  expect(all).toBeLessThanOrEqual(20_000_000);
+  expect(all).toBeGreaterThan(19_900_000);
+  const links = await ask("links", { of: USDT }, "3.3.3.3");
+  expect([links.status, await links.json()]).toEqual([429, { error: `Many people have asked BNB Chain through this page this month. Try again in ${31 - days} days.` }]);
+  expect(urls).toEqual([]);
+  // What the page asks goes on without it.
+  for (const q of [call("eth_blockNumber"), LOGS]) expect((await ask("rpc", q, "3.3.3.3")).status).toBe(200);
+  expect(urls).toEqual([FREE, RECENT]);
+  // And so does the way out while the pool's index is down.
+  free = tooOld;
+  expect((await ask("rpc", LOGS, "3.3.3.3")).status).toBe(200);
+  expect(urls.at(-1)).toBe(PAID);
+  const kept = await drainMonth(true);
+  expect(all + kept.all).toBeLessThanOrEqual(30_000_000);
+  // However many strangers want it, it lasts for more than a week.
+  expect(kept.days).toBeGreaterThan(8);
+  vi.advanceTimersByTime(31 * DAY);
+  expect((await ask("links", { of: USDT }, "3.3.3.3")).status).toBe(502);
+  expect(urls.at(-1)).toBe(PAID);
+});
+it("gives one stranger who comes back every day no more than a part of the month", async () => {
+  let all = 0;
+  for (let day = 0; day < 30; day++, vi.advanceTimersByTime(DAY)) all += await drain("1.1.1.1");
+  expect(all).toBeLessThanOrEqual(6_000_000);
+  // Enough for a page that is open all month long.
+  expect(all).toBeGreaterThan(31 * READY + 4 * WAITING);
+  expect(await (await ask("links", { of: USDT }, "1.1.1.1")).json()).toEqual({ error: "Your network has asked BNB Chain too often this month. Try again tomorrow." });
+  expect(await drain("2.2.2.2")).toBeGreaterThan(READY);
+});
+it("knows a month of another size when the environment names one", async () => {
+  vi.stubEnv("BSC_RPC_UNITS", "3000000");
+  expect((await drainMonth()).all).toBeLessThanOrEqual(2_000_000);
+  vi.resetModules();
+  vi.stubEnv("BSC_RPC_UNITS", "");
+  expect((await drainMonth()).all).toBeGreaterThan(19_900_000);
+});
+
+it("asks a free node, once, when the node that is paid for has nothing left", async () => {
+  const used = { jsonrpc: "2.0", id: 1, error: { code: 429, message: "Monthly capacity limit exceeded." } };
+  for (node of [() => new Response("no", { status: 429 }), () => Response.json(used, { status: 429 }), () => Response.json(used, { status: 403 }), () => Response.json(used), () => Response.json([{ jsonrpc: "2.0", id: 0, result: "0x1" }, used])]) {
+    for (const [q, other] of [[call("eth_getBalance", [USDT, "latest"]), FREE], [LOGS, RECENT]] as const) {
+      urls = [];
+      expect(await (await ask("rpc", q, "1.1.1.1")).json()).toEqual({ jsonrpc: "2.0", id: 1, result: "0x1" });
+      expect(urls).toEqual([PAID, other]);
+    }
+  }
+  // It does not know the past either. Then the page hears the same as before.
+  free = tooOld;
+  const no = await ask("rpc", LOGS, "1.1.1.1");
+  expect([no.status, no.headers.get("retry-after"), await no.json()]).toEqual([429, "2", { jsonrpc: "2.0", id: null, error: { code: -32600, message: "BNB Chain is busy. Wait a moment." } }]);
+  // Any other no is an answer.
+  node = () => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "too old" } });
+  urls = [];
+  expect(((await (await ask("rpc", LOGS, "1.1.1.1")).json()) as { error: { code: number } }).error.code).toBe(-32000);
+  expect(urls).toEqual([PAID]);
+});
 
 it("counts each question at its price, whatever comes back, but none that the node did not answer", async () => {
   const { overspent, pay } = await budget();
