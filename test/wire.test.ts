@@ -144,3 +144,59 @@ test("a worker that has started and stumbles later is not started again", async 
   await Promise.resolve();
   expect([here.mock.calls.length, w.gone]).toEqual([0, false]);
 });
+
+/** The page's own clock, the files it has, and whether the server says anything. */
+function world(o: { file?: number; server: boolean }) {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  vi.stubGlobal("location", { origin: "https://page.test" });
+  vi.stubGlobal("performance", { now: () => Date.now(), getEntriesByType: () => (o.file !== undefined && Date.now() >= o.file ? [{ name: "https://page.test/assets/play.worker-x.js", startTime: 5 }] : []) });
+  vi.stubGlobal("fetch", (_: string, { signal }: RequestInit) => (o.server ? Promise.resolve(new Response()) : new Promise((_, fail) => signal!.addEventListener("abort", () => fail(signal!.reason)))));
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const c = new AbortController();
+    setTimeout(() => c.abort(new DOMException("too late", "TimeoutError")), ms);
+    return c.signal;
+  });
+  return () => (vi.useRealTimers(), vi.unstubAllGlobals(), vi.restoreAllMocks());
+}
+
+test("a worker whose file is here and that never says a word leaves the work to the page", async () => {
+  const back = world({ file: 1_000, server: true });
+  const w = new Fake();
+  const here = vi.fn(async () => (port: MessagePort) => void open.push(port));
+  const port = start(() => w as unknown as Worker, here);
+  // A slow phone may need a while for so large a file.
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(here).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(25_000);
+  expect([here.mock.calls.length, w.gone]).toEqual([1, true]);
+  open.push((await port) as MessagePort);
+  back();
+});
+
+test("a file that takes minutes on a slow line is waited for, as long as the server answers", async () => {
+  const back = world({ file: 400_000, server: true });
+  const w = new Fake();
+  const here = vi.fn();
+  const port = start(() => w as unknown as Worker, here);
+  await vi.advanceTimersByTimeAsync(405_000);
+  expect([here.mock.calls.length, w.gone]).toEqual([0, false]);
+  w.says("message", "up");
+  expect(await port).toBe(w);
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect([here.mock.calls.length, w.gone]).toEqual([0, false]);
+  back();
+});
+
+test("when neither the file nor the server gives a sign of life, it says so within a minute", async () => {
+  const back = world({ server: false });
+  const w = new Fake();
+  const said = vi.fn();
+  start(() => w as unknown as Worker, vi.fn()).catch((e: Error) => said(e.message));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(said).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(said).toHaveBeenCalledWith("A service did not answer. Check your connection and try again in a minute.");
+  expect(w.gone).toBe(true);
+  back();
+});

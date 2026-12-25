@@ -50,6 +50,11 @@ export class Film {
   /** What plays. It can still be the clip before the one that the page wants. */
   private on: HTMLVideoElement | null = null;
   private files = new Map<string, Promise<string>>();
+  /** Ends the loading of clips while the person waits for something else. */
+  private calls = new AbortController();
+  /** Settled while clips may be loaded. */
+  private free = Promise.resolve();
+  private goOn: (() => void) | null = null;
   private place: Fit | null = null;
   private side = 0;
   private pace = new Pace();
@@ -117,6 +122,19 @@ export class Film {
     if (this.way !== "still" && this.place) void this.file(name).catch(() => {});
   }
 
+  /** Loads nothing for a while. A clip that was on its way is asked for again afterwards. */
+  back(on: boolean) {
+    if (on === !!this.goOn) return;
+    if (on) {
+      this.free = new Promise((r) => (this.goOn = r));
+      this.calls.abort();
+    } else {
+      this.calls = new AbortController();
+      this.goOn!();
+      this.goOn = null;
+    }
+  }
+
   hold(on: boolean) {
     this.held = on;
     this.wake();
@@ -143,10 +161,7 @@ export class Film {
     let f = this.files.get(url);
     if (!f) {
       if (performance.now() - this.missed < REST) return Promise.reject(new Error("A clip did not load a moment ago."));
-      f = fetch(url, { signal: AbortSignal.timeout(REST) }).then(async (r) => {
-        if (!r.ok) throw new Error(`The clip did not load (${r.status}).`);
-        return URL.createObjectURL(await r.blob());
-      });
+      f = this.load(url);
       f.catch(() => {
         this.files.delete(url);
         this.missed = performance.now();
@@ -154,6 +169,24 @@ export class Film {
       this.files.set(url, f);
     }
     return f;
+  }
+
+  private async load(url: string): Promise<string> {
+    await this.free;
+    const { signal } = this.calls;
+    const stop = new AbortController();
+    const late = setTimeout(() => stop.abort(), REST);
+    signal.addEventListener("abort", () => stop.abort());
+    try {
+      const r = await fetch(url, { signal: stop.signal, priority: "low" });
+      if (!r.ok) throw new Error(`The clip did not load (${r.status}).`);
+      return URL.createObjectURL(await r.blob());
+    } catch (e) {
+      if (signal.aborted) return this.load(url);
+      throw e;
+    } finally {
+      clearTimeout(late);
+    }
   }
 
   private async start() {

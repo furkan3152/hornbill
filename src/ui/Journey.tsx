@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Refill, firstRefill } from "../core/config.ts";
 import type { View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
+import { waits } from "../film/turn.ts";
 import { NAME } from "../name.ts";
 import type { FarKeeper } from "../threads/wire.ts";
 import { IDLE } from "./App.tsx";
@@ -37,6 +38,10 @@ export function Journey({ keeper, play, fresh, onScene, onClose }: Trip & { onSc
   const at = current(v);
   const mine = inside(v).length > 0;
   useEffect(() => onScene(tied ? { name: "usual", loop: true } : IDLE), [onScene, tied]);
+
+  /** With real money the lists, the proofs and the payment come before the films. */
+  const loads = !play && !!v.address && (!!v.job || (!v.pool && !v.trouble));
+  useEffect(() => (loads ? waits() : undefined), [loads]);
 
   // The street answers once the money has moved, never before.
   const was = useRef(v);

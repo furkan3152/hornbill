@@ -4,6 +4,7 @@
  * nothing on the screen ever waits for it.
  */
 import type { Keeper, View } from "../core/keeper.ts";
+import { SILENT } from "../parts.ts";
 
 /** A worker, the page as a worker sees it, or one end of a channel. */
 export interface Port {
@@ -98,6 +99,18 @@ export async function reachKeeper<K extends Keeper = Keeper>(port: Port): Promis
   return new Proxy(near, { get: (own, name) => own[name as "view"] ?? far[name as keyof typeof far] }) as FarKeeper<K>;
 }
 
+/** So long nothing may be heard of a worker, or of the server. */
+const PATIENCE = 20_000;
+/** Whether the file of a worker that was started at `since` is here. A browser that does not tell is taken for one that still loads it. */
+const loaded = (since: number) => performance.getEntriesByType("resource").some((r) => r.startTime >= since && r.name.includes("worker"));
+const answers = async () => {
+  try {
+    return !!(await fetch(location.origin, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(PATIENCE) }));
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Starts a worker. Its first word says that it runs. A browser that is too old for
  * it does the same work in the page: slower to the hand, and just as right.
@@ -105,6 +118,7 @@ export async function reachKeeper<K extends Keeper = Keeper>(port: Port): Promis
 export function start(make: () => Worker, here: () => Promise<(port: MessagePort) => void>): Promise<Port> {
   return new Promise((done, fail) => {
     let up = false;
+    const since = performance.now();
     const inPage = (worker?: Worker) => {
       if (up) return;
       up = true;
@@ -115,10 +129,24 @@ export function start(make: () => Worker, here: () => Promise<(port: MessagePort
         done(port2);
       }, fail);
     };
+    /** Its file may take minutes on a slow line, so that alone is no reason to give up. */
+    const watch = async (worker: Worker) => {
+      while (!up) {
+        const mute = loaded(since);
+        await new Promise((r) => setTimeout(r, PATIENCE));
+        if (up) return;
+        if (mute) return inPage(worker);
+        if (loaded(since) || (await answers()) || up) continue;
+        up = true;
+        worker.terminate();
+        fail(new Error(SILENT));
+      }
+    };
     try {
       const worker = make();
       worker.addEventListener("message", () => ((up = true), done(worker)), { once: true });
       worker.addEventListener("error", () => inPage(worker));
+      void watch(worker);
     } catch {
       inPage();
     }

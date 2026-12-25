@@ -1,5 +1,5 @@
 /** Sizes that hold for the whole page. Letters and paper are drawn in points of their own, each a whole number of screen points. */
-const HIGH = "(max-width: 760px), (max-aspect-ratio: 1/1)";
+const HIGH = "(max-width: 540px), (max-aspect-ratio: 1/1)";
 
 /** Writes them where the styles find them, and says how much of the picture the tag covers at the right. */
 export function measure(): number {

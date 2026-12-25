@@ -42,7 +42,7 @@ export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onCl
     return (
       <Panel title={`Which is word number ${q.place}?`} step={q.place} onClose={onClose}>
         <p>Look at your paper. {asked.length === 1 ? "This is the last one." : `${asked.length} to go.`}</p>
-        <div className="answers">
+        <div className="answers" translate="no">
           {q.choices.map((w) => (
             <button key={w} className="plain" disabled={busy} onClick={() => {
               if (w !== q.word) return setWrong(true);
@@ -60,9 +60,9 @@ export function Words({ keeper, v, play, fresh: words, onClose }: Place & { onCl
   return (
     <Panel title="Your refill wallet" step={mode} onClose={onClose}>
       <Path at={0} />
-      <p>It stands between your savings and the small wallet you pay with. These twelve words are its key.</p>
-      <ol className="twelve">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
-      <p>{play ? "Play words. In real life you write them down, because whoever has them has the money." : `Write them on paper, and “${NAME}” beside them. Whoever has them has the money, and nobody can bring them back. This browser keeps them too, so whoever can open it can use the refill wallet.`}</p>
+      <p><span className="roomy">It stands between your savings and the small wallet you pay with. </span>These twelve words are its key.</p>
+      <ol className="twelve" translate="no">{words.split(" ").map((w, i) => <li key={i}>{w}</li>)}</ol>
+      <p>{play ? "Play words. In real life you write them down, because whoever has them has the money." : `Write them on paper, and “${NAME}” beside them. Whoever has them, or can open this browser, has the money. Nobody can bring them back.`}</p>
       <Trouble v={v} />
       <div className="row">
         {play ? <button className="go" disabled={busy} onClick={() => void keep(words)}>Go on</button> : <>
@@ -175,7 +175,7 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
             </>
           )}
           <ul className="arrive">
-            <li className={enough ? "yes" : ""}><b>{play ? "500 USDT" : `${LEAST_IN} to ${MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
+            <li className={enough ? "yes" : ""}><b>{play && !enough ? "500 USDT" : `${LEAST_IN} to ${MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > 0n ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > 0n ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
           {play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match. The rest stays yours.</p> : <p className="hint">More hides better. For refills of 20 put in about 500 USDT, for 10 about 250. The rest stays yours. But put in only what you can afford to lose.{here && !more && <> <button type="button" className="link" onClick={() => setMore(true)}>Send more</button></>}</p>}
@@ -191,7 +191,7 @@ export function Fill({ keeper, v, play, onDone, onOut, onWords, onClose }: Place
           {some && (
             <div className="row">
               {!play && <button className="plain" onClick={onOut}>Send it back</button>}
-              <button className="go" autoFocus={!!play} disabled={!agreed || !enough || bnb === 0n || !!v.job} onClick={start}>Put {cents(usdt > most ? most : usdt).replace(/\.00$/, "")} {play ? "play " : ""}USDT into the pool</button>
+              <button className="go" autoFocus={!!play} disabled={!agreed || !enough || bnb === 0n || !!v.job} onClick={start}>{`Put ${cents(usdt > most ? most : usdt).replace(/\.00$/, "")} ${play ? "play " : ""}USDT into the pool`}</button>
             </div>
           )}
       </div>

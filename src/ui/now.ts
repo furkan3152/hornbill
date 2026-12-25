@@ -1,3 +1,4 @@
+import type { Hex } from "viem";
 import { FAR, LEAST_IN, LINKED, LOST_AFTER, MOST_IN, REFILLS, type Refill, mostHome } from "../core/config.ts";
 import { filled, startOf, stays } from "../core/day.ts";
 import type { View } from "../core/keeper.ts";
@@ -15,11 +16,14 @@ export interface Aside {
   text: string;
   sum?: bigint;
   act?: Act;
+  tx?: Hex;
 }
 /** What the refill screen says, and what comes next. */
 export interface Now {
   title: string;
   text?: string;
+  /** The transaction that it is about. */
+  tx?: Hex;
   /** The next step: the one button. None while there is nothing to do but wait. */
   next?: Act;
   /** Possible, but not what the page advises. */
@@ -40,6 +44,13 @@ export interface Moment {
 
 /** The payment that everything else has to wait for. One that was begun and never handed over is none: whoever closed the page then starts anew. */
 export const underWay = (v: View) => (v.open?.outputs ? v.open : null);
+/** Such a one, when it was for an older small wallet. The next payment spends the same note, so it takes the place of this one. */
+export const passedOver = (v: View) => {
+  const [open, at] = [underWay(v), current(v)];
+  return open && !open.home && at && !same(open.to, at) ? open : null;
+};
+/** The one that this page is about until it shows up, or is tried again as it was. */
+export const awaited = (v: View) => (passedOver(v) ? null : underWay(v));
 
 /** Everything the refill screen goes by. */
 export function read(v: View, { size, now, skipping = false, paying = false }: Moment) {
@@ -101,17 +112,24 @@ export function sayNow(v: View, m: Moment): Now {
   if (going) return say("On its way", v.job ? `${SAYS[v.job.step]}…` : "");
   if (came?.home) return say(`${came.usdt} USDT are out`, "They have arrived at the address you gave.", "on");
   if (came) return say(`${came.usdt} USDT arrived`, "Whoever looks one step back now finds the pool, not your savings. The fee was about 0.05 USDT.", "see", [play ? "pass" : "on"]);
-  const open = underWay(v);
-  // Both spend the same note, so the second try cannot pay twice.
-  if (open) return say("Still on its way", `${NAME} keeps looking for your last payment. If it does not come, try the same one again: only one of the two can go through.`, open.home ? "out" : "retry", [], true);
   if (v.trouble?.endsWith(LINKED)) return say("Tied to your other wallets", undefined, "small");
+  const open = awaited(v);
+  // Both spend the same note, so the second try cannot pay twice.
+  if (open) return { ...say("Still on its way", `${NAME} keeps looking for your last payment. If it does not come, try the same one again: only one of the two can go through.`, open.home ? "out" : "retry", [], true), tx: open.txHash };
 
   /** Money that no refill can take: a line, or the whole page. */
   const parts: { aside: Aside; page: () => Now }[] = [];
   const part = (aside: Aside, page: () => Now) => void parts.push({ aside, page });
+  const gone = passedOver(v);
+  if (gone) part({ text: "Your last payment has not shown up. The next one takes its place, so only one of the two goes through", tx: gone.txHash }, () => ({ ...say("Still on its way", `${NAME} keeps looking for your last payment.`, "out", [], true), tx: gone.txHash }));
+  if (v.step) {
+    const tx = v.step.hash;
+    part({ text: "Your last step is not confirmed yet", tx }, () => ({ ...say("Still on its way", "BNB Chain has not confirmed your last step yet."), tx }));
+  }
   if (v.sent) {
     const lost = now - v.sent.at >= LOST_AFTER;
-    part(lost ? { text: "A deposit has not arrived", act: "again" } : { text: "A deposit is on its way" }, () => (lost ? say("Still on its way", "BNB Chain does not show your deposit after ten minutes. You can send it again: only one of the two can go in.", "again") : say("Still on its way", "BNB Chain has not confirmed your deposit yet.")));
+    const tx = v.sent.hash;
+    part(lost ? { text: "A deposit has not arrived", act: "again", tx } : { text: "A deposit is on its way", tx }, () => ({ ...(lost ? say("Still on its way", "BNB Chain does not show your deposit after ten minutes. You can send it again: only one of the two can go in.", "again") : say("Still on its way", "BNB Chain has not confirmed your deposit yet.")), tx }));
   }
   const left = outside(v) - loose;
   if (left > CENT) part({ text: "Not finished", sum: left, act: "back" }, () => say("One step is left", `${cents(left)} USDT are out of the pool, but not turned back into USDT yet.`, "back"));
@@ -120,8 +138,8 @@ export function sayNow(v: View, m: Moment): Now {
   /** The money that is ready is too little for this refill, and more of it is waiting. */
   const soon = waiting.length > 0 && size > reach;
   if (waiting.length && !(soon && reach >= REFILLS[0])) part({ text: "0xbow still checks", sum: usdtOf(waiting, rate) }, () => checks);
-  // As long as a deposit is on its way, its money may still be seen where it was.
-  if (loose >= BigInt(LEAST_IN) * ONE && !v.sent) {
+  // As long as a deposit or another step is on its way, its money may still be seen where it was.
+  if (loose >= BigInt(LEAST_IN) * ONE && !v.sent && !(v.step && now - v.step.at < LOST_AFTER)) {
     const room = BigInt(MOST_IN - LEAST_IN) * ONE >= usdtOf(inside(v), rate);
     part(v.sealed === false ? { text: "Cannot go in here", sum: loose, act: "back" } : room ? { text: "Not in the pool yet", sum: loose, act: "fill" } : { text: "Over the limit", sum: loose, act: "back" }, () =>
       v.sealed === false ? say(NOT_HERE, FOREIGN, "back") : say("Not in the pool yet", `${cents(loose)} USDT lie in your refill wallet.`, room ? "fill" : "back", room ? ["back"] : []));
@@ -139,7 +157,7 @@ export function sayNow(v: View, m: Moment): Now {
     const pass: Act[] = play ? ["pass"] : [];
     const wait = !play ? `Come back on ${date(day)}` : days === 1 ? "Come back tomorrow" : `Come back in ${days} days`;
     if (soon) return checks;
-    if (size > reach) return say("Not enough for this one", `Too little is left for ${size} USDT. The fee comes on top, and about 1 USDT always stays behind.`, "instead");
+    if (size > reach) return say("Not enough for this one", `Too little is left for ${size} USDT. The fee comes on top, and 1 to 2 USDT of each deposit stay behind.`, "instead");
     if (!c || draw) return say("Your next refill", v.unread ? `Your earlier payments could not be read, so nobody can count. ${NAME} tries again by itself.` : undefined, "pay");
     if (spent) return say("Time for a new wallet", "All refills of one small wallet belong together. So let a new one get ready while you still pay from this one.", "small", [...anyway, ...pass]);
     if (high && smaller) return say("Too easy to pick out", `A refill of ${smaller} USDT hides better.`, "instead", [...anyway, ...pass]);

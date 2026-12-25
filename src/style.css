@@ -21,7 +21,7 @@
   --night: #0b1020;
   --gold: #ffce54;
   --title: "Cloakroom Title", Rockwell, Georgia, serif;
-  font: 400 16px/1.4 "Figtree", system-ui, sans-serif;
+  font: 400 100%/1.4 "Figtree", system-ui, sans-serif;
   color: var(--ink);
   background: var(--night);
   font-variant-ligatures: none;
@@ -66,13 +66,13 @@ section.hang { min-height: min(calc(var(--p) * 240), calc(100svh - var(--p) * 6)
 dialog.hang { position: fixed; inset: 0 calc(var(--p) * 22) auto auto; margin: 0; padding: 0; border: 0; max-width: none; background: none; color: inherit; overflow: visible; }
 dialog.hang::backdrop { background: rgb(8 12 24 / 0.45); }
 .string { position: absolute; left: 50%; top: 0; width: calc(var(--p) * 2); height: calc(var(--p) * 28); margin-left: calc(var(--p) * -1); background: repeating-linear-gradient(#d8cba6 0 calc(var(--p) * 2), #8f7f5c 0 calc(var(--p) * 3)); z-index: 1; }
-.tag { position: relative; flex: 1; min-width: 0; margin-top: calc(var(--p) * 13); display: flex; background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); image-rendering: pixelated; }
+.tag { position: relative; flex: 1; min-width: 0; margin-top: calc(var(--p) * 13); display: flex; flex-direction: column; background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); image-rendering: pixelated; }
 .shade { position: absolute; inset: calc(var(--p) * 17) calc(var(--p) * -3) calc(var(--p) * -4) calc(var(--p) * 3); background: rgb(5 8 15 / 0.6); }
 .frame { position: absolute; inset: calc(var(--p) * 4); border: var(--p) solid var(--line); pointer-events: none; }
 .tag::before, .tag::after { content: ""; position: absolute; top: 0; width: calc(var(--p) * 20); height: calc(var(--p) * 20); background: linear-gradient(to bottom right, var(--paper) calc(50% + var(--p) * 2.6), var(--line) 0 calc(50% + var(--p) * 3.4), #0000 0); left: calc(var(--p) * 1.5); top: calc(var(--p) * 1.5); }
 .tag::after { left: auto; right: calc(var(--p) * 1.5); background: linear-gradient(to bottom left, var(--paper) calc(50% + var(--p) * 2.6), var(--line) 0 calc(50% + var(--p) * 3.4), #0000 0); }
 .eyelet { position: absolute; left: 50%; top: calc(var(--p) * 8); width: calc(var(--p) * 14); height: calc(var(--p) * 14); margin-left: calc(var(--p) * -7); shape-rendering: crispEdges; z-index: 1; }
-.in { --under: calc(var(--p) * 5); position: relative; flex: 1; min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; margin: calc(var(--p) * 24) calc(var(--p) * 5) calc(var(--p) * 5); padding: calc(var(--p) * 3) calc(var(--p) * 8) var(--under); display: flex; flex-direction: column; gap: calc(var(--p) * 5); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.in { --under: calc(var(--p) * 5); position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: calc(var(--p) * 24) calc(var(--p) * 5) calc(var(--p) * 5); padding: calc(var(--p) * 3) calc(var(--p) * 8) var(--under); display: flex; flex-direction: column; gap: calc(var(--p) * 5); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .in > [role="status"]:empty, .stack > [role="status"]:empty { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .turn1 { animation: turn-a 0.3s steps(6); }
@@ -84,13 +84,12 @@ dialog.hang::backdrop { background: rgb(8 12 24 / 0.45); }
 }
 .head { display: flex; justify-content: space-between; align-items: start; gap: calc(var(--p) * 5); }
 .head h2:focus { outline: none; }
-.close { flex: none; width: 44px; height: 44px; margin: -10px -12px -10px 0; display: grid; place-items: center; }
+.close { flex: none; width: 44px; height: 44px; margin: -10px max(-12px, var(--p) * -7) -10px 0; display: grid; place-items: center; }
 .close::before { content: ""; width: calc(var(--p) * 9); height: calc(var(--p) * 9); background: var(--soft); clip-path: polygon(0 0, 22% 0, 22% 11%, 33% 11%, 33% 22%, 50% 40%, 67% 22%, 67% 11%, 78% 11%, 78% 0, 100% 0, 100% 22%, 89% 22%, 89% 33%, 78% 33%, 60% 50%, 78% 67%, 89% 67%, 89% 78%, 100% 78%, 100% 100%, 78% 100%, 78% 89%, 67% 89%, 67% 78%, 50% 60%, 33% 78%, 33% 89%, 22% 89%, 22% 100%, 0 100%, 0 78%, 11% 78%, 11% 67%, 22% 67%, 40% 50%, 22% 33%, 11% 33%, 11% 22%, 0 22%); }
 .close:hover::before { background: var(--red); }
 hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-linear-gradient(90deg, var(--line) 0 calc(var(--p) * 4), #0000 0 calc(var(--p) * 7)); }
 .figure { font: 400 calc(var(--p) * 30) / calc(var(--p) * 32) "Cloakroom Figures", var(--title); color: var(--red); }
 .hint { color: var(--soft); }
-.top { position: absolute; z-index: 1; }
 
 /* ---------- things to press ---------- */
 /* Patches of wool, sewn on. */
@@ -117,34 +116,43 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
 .row > .plain:only-child { margin-left: auto; }
 .in > .stack:last-child { flex: 1 0 auto; }
 /* On a small screen the text runs under the last buttons, and they stay in sight. Down to the edge: browsers differ on what padding does to them. */
-.in:has(> .row:last-child), .in:has(> .stack:last-child > .row:last-child) { padding-bottom: 0; }
+.in:has(> .row:last-child), .in:has(> .stack:last-child > .row:last-child), .in:has(> .ways) { padding-bottom: 0; }
 .in > .row:last-child, .stack > .row:last-child { position: sticky; bottom: 0; z-index: 1; margin: auto calc(var(--p) * -2) 0; padding: calc(var(--p) * 2) calc(var(--p) * 2) calc(var(--p) * 2 + var(--under)); background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); }
+/* What the keyboard goes to must not end up under them. */
+.in :is(a, button, input):not(.ways *, .row *) { scroll-margin-bottom: 9em; }
 
 /* ---------- the front page ---------- */
-.top { inset: calc(var(--p) * -14) calc(var(--p) * 16) auto; display: flex; justify-content: space-between; gap: calc(var(--p) * 26); font-size: 0.85rem; color: var(--soft); }
+/* It lies in the empty space above the text, and only large letters make that space longer. */
+.top { margin: calc(var(--p) * 10) calc(var(--p) * 21) calc(var(--p) * -24); min-height: calc(var(--p) * 14); display: flex; justify-content: space-between; gap: calc(var(--p) * 26); font-size: 0.85rem; color: var(--soft); }
 .top > * { flex: 1; }
 .top span { text-align: right; }
 .front .in { gap: calc(var(--p) * 5); }
-@media (min-height: 601px) and (min-width: 761px) { .front .in { overflow: visible; } }
 .front h1 + .lead { margin-top: calc(var(--p) * -2); }
 .pages { display: grid; }
 .pages > * { grid-area: 1 / 1; visibility: hidden; }
-.pages > .on { visibility: visible; }
+.pages > .on, .pages > [role="alert"] { visibility: visible; }
 .pages .figure + p { margin-top: calc(var(--p) * 2); }
+.pages > [role="alert"] { align-self: start; }
 /* A small laptop: everything a little closer. */
-@media (max-height: 720px) and (min-width: 761px) {
+@media (max-height: 720px) and (min-width: 541px) {
   .in { --under: calc(var(--p) * 3); margin-top: calc(var(--p) * 21); gap: calc(var(--p) * 4); padding-top: calc(var(--p) * 2); }
+  .top { margin-block: calc(var(--p) * 7) calc(var(--p) * -21); }
+}
+/* The same with the bars of a browser around it. */
+@media (max-height: 660px) and (min-width: 541px) {
+  .in, .front .in { gap: calc(var(--p) * 3); }
+  .ways .foot .link { min-height: 32px; }
+  .twelve { row-gap: var(--p); }
+  .roomy { display: none; }
 }
 /* A phone on its side. */
-@media (max-height: 600px) and (min-width: 761px) {
+@media (max-height: 600px) and (min-width: 541px) {
   .top { display: none; }
   .sky { display: block; text-align: left; }
-  .in:has(> .ways) { padding-bottom: 0; }
-  .foot .link { min-height: 32px; }
-  .ways { position: sticky; bottom: 0; z-index: 1; padding-block: calc(var(--p) * 3) var(--under); background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); }
 }
 /* One big button, the next step, and small below it whatever else can be done here. */
-.ways { display: grid; gap: calc(var(--p) * 4); margin-top: auto; }
+.ways { display: grid; gap: calc(var(--p) * 4); margin-top: auto; position: sticky; bottom: 0; z-index: 1; padding: calc(var(--p) * 3) 0 var(--under); background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); }
+.in > :has(+ .ways) { margin-bottom: calc(var(--p) * -3); }
 .ways > .patch { justify-content: center; }
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1rem; font-size: 0.9rem; }
 .foot .link { min-height: 40px; }
@@ -189,7 +197,8 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .twelve li::before { content: counter(n); display: inline-block; width: 1.7rem; color: var(--red); font-weight: 400; }
 .answers { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--p) * 4); }
 .address { padding: calc(var(--p) * 4) calc(var(--p) * 5); background: var(--pale); font-weight: 700; }
-.whole { display: inline-flex; flex-wrap: wrap; gap: 0 0.35em; }
+.whole { user-select: all; }
+.whole span { display: inline-block; margin-right: 0.35em; }
 .take { display: flex; justify-content: space-between; gap: calc(var(--p) * 8); }
 .take .stack { align-items: flex-start; justify-content: center; }
 .code { flex: none; width: 108px; height: 108px; fill: var(--ink); }
@@ -200,8 +209,11 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .arrive .yes::before, .steps .done::before { background: var(--good); clip-path: polygon(0 45%, 18% 28%, 40% 52%, 82% 8%, 100% 26%, 40% 90%); }
 .steps li { color: var(--soft); }
 .steps .now { color: var(--ink); font-weight: 700; }
-.steps .now::before { background: var(--red); animation: blink 0.8s steps(2) infinite; }
-@keyframes blink { 50% { background: var(--dim); } }
+.steps .now::before { background: var(--red); }
+@media (prefers-reduced-motion: no-preference) {
+  .steps .now::before { animation: blink 0.8s steps(2) infinite; }
+  @keyframes blink { 50% { background: var(--dim); } }
+}
 .places { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--p) * 5); }
 .places dt { color: var(--soft); font-weight: 400; font-size: 0.9rem; }
 .places dd { font-weight: 700; }
@@ -234,7 +246,7 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .fallen p { max-width: 34rem; }
 
 /* ---------- a phone: the street above, the tag below ---------- */
-@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+@media (max-width: 540px), (max-aspect-ratio: 1/1) {
   .film { inset: 0 0 auto; height: 54svh; }
   .hang, dialog.hang { inset: auto 0 0; width: 100%; max-height: 90svh; min-height: 50svh; }
   .string, .shade, .eyelet, .tag::before, .tag::after { display: none; }
@@ -243,9 +255,14 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
   .in { --under: calc(var(--p) * 8 + env(safe-area-inset-bottom)); margin: calc(var(--p) * 5) calc(var(--p) * 4) 0; padding: calc(var(--p) * 5) calc(var(--p) * 7) var(--under); }
   .hold { bottom: auto; top: 0; left: 0; }
   .ribbon { bottom: auto; top: calc(var(--p) * 5); }
-  .top { inset: 0 auto auto 0; display: none; }
+  .top { display: none; }
   .sky { display: block; }
   .foot .link { min-height: 44px; }
 }
-@media (max-width: 760px) { :root { font-size: 15px; } }
+@media (max-width: 760px) { :root { font-size: 93.75%; } }
 @media (max-width: 380px) { .foot { gap: 0 0.7rem; font-size: 0.86rem; } }
+
+/* High contrast: the paper keeps its color there, so what is drawn on it keeps its own as well. */
+@media (forced-colors: active) {
+  .close::before, .hold::before, .arrive li::before, .steps li::before, .dots i, .path li, .tabs [aria-current] { forced-color-adjust: none; }
+}

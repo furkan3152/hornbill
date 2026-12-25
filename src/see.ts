@@ -29,7 +29,7 @@ const unread = () => new Error("The history of this address could not be read. T
 
 const ours = (): Reader => createPublicClient({ chain: bsc, transport: http(`${location.origin}/api/rpc`), batch: { multicall: true } });
 async function askLinks(of: Address): Promise<{ last?: unknown; complete?: unknown }> {
-  const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }) });
+  const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }), signal: AbortSignal.timeout(30_000) });
   // Trying again does not help when the server lacks the key for this. It says so itself.
   if (res.status === 501) throw new Error(((await res.json()) as { error: string }).error);
   if (!res.ok) throw unread();

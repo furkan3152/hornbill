@@ -88,7 +88,30 @@ it("a payment that has not shown up can be tried again, for it may never have le
 });
 
 it("offers another small wallet when this one is tied to the person", () => {
-  expect(say({ trouble: `Everyone can see that they belong together. ${LINKED}`, by: "command" }).next).toBe("small");
+  const tied = { trouble: `Everyone can see that they belong together. ${LINKED}`, by: "command" } as const;
+  expect(say(tied).next).toBe("small");
+  // To try the same one again would fail in the same way.
+  expect(say({ ...tied, open: attempt })).toMatchObject({ title: "Tied to your other wallets", next: "small" });
+});
+
+it("goes on with a new small wallet while a payment to the older one is open, and says that only one of the two goes through", () => {
+  const p = { small: [{ at: OLD, since: 1 }, { at: SMALL, since: 2, day: T - DAY }], open: { ...attempt, to: OLD } };
+  expect(say(p)).toMatchObject({ title: "Good to go", next: "pay", asides: [{ text: "Your last payment has not shown up. The next one takes its place, so only one of the two goes through" }] });
+  expect(say({ ...p, pool: pool({ ready: 4 }) })).toMatchObject({ title: "Still on its way", next: "out", asides: [] });
+  // One that goes home belongs to no small wallet.
+  expect(say({ ...p, open: { ...attempt, to: OLD, home: true } })).toMatchObject({ title: "Still on its way", next: "out" });
+});
+
+it("says that a step of the refill wallet is not confirmed yet, and offers no second one meanwhile", () => {
+  const step = (at: number) => ({ step: { hash: HASH, count: 4, at } });
+  for (const at of [T - 60, T - 700]) {
+    expect(say(step(at))).toMatchObject({ title: "Good to go", asides: [{ text: "Your last step is not confirmed yet" }] });
+    expect(say({ ...step(at), pool: pool({}), payments: [paidOut(SMALL)] })).toMatchObject({ title: "Still on its way", asides: [] });
+  }
+  // What it moves may still be seen where it was. After a while it seems lost, and then another one may take its place.
+  const lies = { pool: pool({}), loose: loose(100) };
+  expect(acts(say({ ...lies, ...step(T - 60) }))).toEqual(["out"]);
+  expect(acts(say({ ...lies, ...step(T - 700) }))).toEqual(expect.arrayContaining(["fill"]));
 });
 
 it("pays nothing before a day was drawn, whatever else has gone wrong", () => {
@@ -143,4 +166,80 @@ it("in every state there is a way to the money, and one to pay as long as there 
                         n++;
                       }
   expect(n).toBe(5 * 2 * 2 * 4 * 3 * 3 * 3 * 4 * 2 * 3 * 2);
+});
+
+describe("the words fit the state", () => {
+  const some = (place: Partial<Record<5 | 10 | 20 | 50 | 100, number>>, enough: number | null = null) => ({ ...counts(1, enough), ...Object.fromEntries(Object.entries(place).map(([r, p]) => [r, count(p, null)])) }) as View["counts"];
+  const paid = { payments: [paidOut(SMALL)] };
+  it.each<[string, Partial<View>, Partial<Moment>, Partial<Now>]>([
+    ["days go by", {}, { skipping: true }, { title: "Days go by" }],
+    ["a refill is under way", { job: { what: "refill", step: "prove" } }, {}, { title: "On its way" }],
+    ["nobody knows yet how it ended", {}, { paying: true }, { title: "On its way" }],
+    ["a refill has come in", {}, { came: { usdt: 20 } }, { title: "20 USDT arrived", next: "see" }],
+    ["money has gone home, which is no refill", {}, { came: { usdt: 70, home: true } }, { title: "70 USDT are out", next: "on" }],
+    ["nothing is left", { pool: pool({}), ...paid }, {}, { title: "Your refill wallet is empty", next: "fill" }],
+    ["too little is left", { pool: pool({ ready: 4 }), ...paid }, {}, { title: "Too little for another refill" }],
+    ["there is enough for a smaller one only", { pool: pool({ ready: 15 }) }, {}, { title: "Not enough for this one", next: "instead" }],
+    ["0xbow still checks what is missing", { pool: pool({ ready: 15, waiting: 100 }) }, {}, { title: "0xbow checks your money", also: ["instead", "out"] }],
+    ["nobody can name a better day", { counts: some({}, Infinity) }, {}, { title: "Too easy to pick out", next: "anyway", plain: true }],
+    ["it gets better by itself", { counts: some({}, T + 6 * DAY), small: [{ at: SMALL, since: T - DAY, day: T + 9 * DAY }] }, {}, { title: expect.stringContaining("Come back on") }],
+    ["a smaller one hides", { counts: some({ 5: 9, 10: 9 }) }, {}, { title: "Too easy to pick out", text: "A refill of 10 USDT hides better.", next: "instead", also: ["anyway", "out"] }],
+    ["this small wallet is used up", { counts: some({ 5: 9, 10: 9 }), ...paid }, {}, { title: "Time for a new wallet", next: "small" }],
+    ["the day has not come", early, {}, { title: expect.stringContaining("Come back on"), next: "remind" }],
+    ["the day has not come, but it was only for the first refill", { ...early, ...paid }, {}, { title: "Good to go", next: "pay" }],
+    ["all is well", {}, {}, { title: "Good to go", next: "pay" }],
+  ])("when %s", (_, p, m, n) => expect(say(p, m)).toMatchObject(n));
+
+  it("never calls a refill good that does not hide, that has no money, or whose day has not come", () => {
+    let n = 0;
+    for (const ready of [4, 8, 15, 300]) for (const place of [0, 1, 3, 4, 8]) for (const smaller of [1, 8]) for (const enough of [null, T + 6 * DAY]) for (const day of [undefined, T - DAY, T + 5 * DAY]) for (const payments of [[], [paidOut(SMALL)], [paidOut(OLD)]]) for (const size of [5, 10, 20, 100] as const) for (const play of [false, true]) for (const waiting of [0, 50]) {
+      const p = { pool: pool({ ready, waiting }), small: [{ at: OLD, since: 1 }, { at: SMALL, since: 2, ...(day && { day }) }], payments, counts: { ...counts(smaller, enough), [size]: count(place, place >= 4 ? null : enough) } as View["counts"] };
+      const [said, r] = [say(p, { size, play }), read(view(p), { size, now: T, play })];
+      const good = place >= 4 && ready > size + 1 && (!!payments.some((x) => x.to === SMALL) || !!(day && day <= T));
+      const why = JSON.stringify({ ready, waiting, place, smaller, enough, day, to: payments[0]?.to, size, play, title: said.title });
+      if ((said.title === "Good to go") !== good) expect(said.title, why).toBe(good ? "Good to go" : "a warning");
+      // What can be paid at all: with a warning, but never what is not there, and never before a day was drawn.
+      if (r.payable && (r.draw || ready <= size + 1)) expect(r.payable, why).toBe(false);
+      n++;
+    }
+    expect(n).toBeGreaterThan(5000);
+  });
+  it("offers a smaller refill only when that one hides, or when there is no money for this one", () => {
+    const at = (p: Partial<View>, size: 5 | 10 | 20 | 50 | 100 = 20) => read(view(p), { size, now: T }).smaller;
+    expect([at({}), at({ counts: some({}) }), at({ counts: some({ 5: 9 }) }), at({ counts: some({ 5: 9, 10: 9, 50: 9 }) }), at({ counts: some({ 5: 3 }) })]).toEqual([10, undefined, 5, 10, undefined]);
+    expect([at({ counts: some({}), pool: pool({ ready: 15 }) }), at({ counts: null, pool: pool({ ready: 15 }) }), at({ pool: pool({ ready: 4 }) })]).toEqual([10, 10, undefined]);
+    expect(at({ rate: 10n ** 18n / 2n, pool: pool({ ready: 15 }) })).toBe(5);
+  });
+  it("lets nobody pay before the count is there, nor while something is going on, nor twice", () => {
+    const r = (p: Partial<View>, m: Partial<Moment> = {}) => { const { payable, draw, busy } = read(view(p), { size: 20, now: T, ...m }); return { payable, draw, busy }; };
+    expect(r({})).toEqual({ payable: true, draw: false, busy: false });
+    expect(r({ counts: null })).toEqual({ payable: false, draw: false, busy: false });
+    const undrawn = { small: [{ at: SMALL, since: T }] };
+    expect(r(undrawn)).toEqual({ payable: false, draw: true, busy: false });
+    for (const p of [{}, undrawn]) for (const [q, m] of [[{ job: { what: "refill", step: "prove" } }, {}], [{}, { skipping: true }], [{}, { paying: true }]] as [Partial<View>, Partial<Moment>][]) expect(r({ ...p, ...q }, m)).toEqual({ payable: false, draw: false, busy: true });
+  });
+  it("names an older small wallet to pay from only when there is one that was filled of late, and this one was not", () => {
+    const both = [{ at: OLD, since: 1 }, { at: SMALL, since: 2 }];
+    const m = (p: Partial<View>) => read(view({ small: both, ...p }), { size: 20, now: T }).meanwhile;
+    expect([m({}), m({ payments: [paidOut(OLD)] }), m({ payments: [paidOut(OLD, 31)] }), m({ payments: [paidOut(OLD), paidOut(SMALL)] })]).toEqual([false, true, false, false]);
+  });
+});
+
+it("leads to the transaction that has not been seen yet, whether it is what the page is about or a line of it", () => {
+  const sent = (at: number) => ({ sent: { hash: HASH, count: 1, commitment: HASH, at } as const });
+  for (const at of [T - 60, T - 700]) {
+    expect(say({ ...sent(at), pool: pool({}) })).toMatchObject({ title: "Still on its way", tx: HASH, asides: [] });
+    expect(say(sent(at))).toMatchObject({ title: "Good to go", asides: [{ tx: HASH }] });
+  }
+  expect(say({ open: { ...attempt, txHash: HASH } })).toMatchObject({ title: "Still on its way", tx: HASH });
+  // The relayer has not said which one it is.
+  expect(say({ open: attempt }).tx).toBeUndefined();
+  const step = { step: { hash: HASH, count: 1, at: T } as const };
+  expect(say({ ...step, pool: pool({}), payments: [paidOut(SMALL)] })).toMatchObject({ title: "Still on its way", tx: HASH });
+  expect(say(step)).toMatchObject({ title: "Good to go", asides: [{ tx: HASH }] });
+  expect(say({ small: [{ at: OLD, since: 1 }, { at: SMALL, since: 2, day: T - DAY }], open: { ...attempt, to: OLD, txHash: HASH } }).asides).toMatchObject([{ tx: HASH }]);
+});
+
+it("says what stays behind when a refill is more than there is", () => {
+  expect(say({ pool: pool({ ready: 15 }) }).text).toBe("Too little is left for 20 USDT. The fee comes on top, and 1 to 2 USDT of each deposit stay behind.");
 });

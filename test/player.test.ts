@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIPS } from "../src/film/clips.ts";
 import { type Clip, Film } from "../src/film/player.ts";
+import { heed, waits } from "../src/film/turn.ts";
 
 /** What was last drawn on the canvas, and how much of it was the new clip. */
 let drawn = { src: "", grown: 0 };
@@ -319,6 +320,57 @@ describe("a clip that comes", () => {
     expect(drawn).toEqual({ src: "covered.mp4", grown: 1 });
     expect(videos().every((v) => v.paused)).toBe(true);
   });
+});
+
+describe("while the person waits for something else", () => {
+  it("no clip is loaded, and what was on its way is asked for again afterwards", async () => {
+    await show("days", false);
+    fails.covered = "nothing";
+    await show("covered", false);
+    expect(asked).toEqual(["days.mp4", "covered.mp4"]);
+    film.back(true);
+    film.ready("later");
+    // Far longer than a clip may take.
+    await wait(100);
+    expect(asked).toEqual(["days.mp4", "covered.mp4"]);
+    expect(seen()).toBe("days.mp4");
+    fails = {};
+    film.back(false);
+    await settle();
+    videos().at(-1)!.at(0);
+    expect(seen()).toBe("covered.mp4");
+    expect(asked.slice(2).sort()).toEqual(["covered.mp4", "later.mp4"]);
+  });
+  it("one that is here already plays all the same", async () => {
+    await show("days", false);
+    film.ready("covered");
+    await settle();
+    film.back(true);
+    await show("covered", false);
+    expect(seen()).toBe("covered.mp4");
+  });
+  it("it is their turn again once nobody waits any more", () => {
+    const told: boolean[] = [];
+    const end = heed((back) => void told.push(back));
+    const [a, b] = [waits(), waits()];
+    a();
+    a();
+    expect(told.at(-1)).toBe(true);
+    b();
+    expect(told.at(-1)).toBe(false);
+    end();
+    waits()();
+    expect(told).toHaveLength(5);
+  });
+});
+
+it("throws nothing at the page in a browser that is too old for it", async () => {
+  vi.stubGlobal("AbortSignal", {});
+  film.show("usual", false);
+  expect(() => film.ready("covered")).not.toThrow();
+  await settle();
+  videos().at(-1)?.at(0);
+  expect(seen()).toBe("usual.mp4");
 });
 
 it("shows one picture that stands still when this computer is too slow, and the page goes on", async () => {

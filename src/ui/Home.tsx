@@ -6,9 +6,9 @@ import { NAME } from "../name.ts";
 import { remind } from "../remind.ts";
 import type { Place } from "./Journey.tsx";
 import type { Exit } from "./Out.tsx";
-import { CENT, Choices, Links, Panel, Path, Pays, Sheet, type Way, cents, outside, same } from "./bits.tsx";
+import { CENT, Choices, Links, Panel, Path, Pays, Sheet, TxLink, type Way, cents, outside, same } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
-import { type Act, read, sayNow, underWay } from "./now.ts";
+import { type Act, awaited, read, sayNow, underWay } from "./now.ts";
 
 const ONE = 10n ** 18n;
 
@@ -26,9 +26,10 @@ export function Home({ keeper, v, play, size: chosen, setSize, onDays, onSee, on
   const [choosing, setChoosing] = useState(false);
   /** The refill that has just come in. */
   const [came, setCame] = useState<{ usdt: number; home?: boolean } | null>(null);
-  /** One that is still open is only ever tried again as it was. */
   const open = underWay(v);
-  const size = open && !open.home ? (Number(BigInt(open.usdt) / ONE) as Refill) : chosen;
+  /** This page only ever tries it again as it was. */
+  const late = awaited(v);
+  const size = late && !late.home ? (Number(BigInt(late.usdt) / ONE) as Refill) : chosen;
   const moment = { size, now: Date.now() / 1000, play: !!play, came, skipping, paying };
   const { c, reach, high, early, spent, meanwhile, going, busy, draw, from, days, worth, payable } = read(v, moment);
   const say = sayNow(v, moment);
@@ -95,15 +96,21 @@ export function Home({ keeper, v, play, size: chosen, setSize, onDays, onSee, on
     again: () => ({ text: "Send it again", icon: "pocket", pays: true, off: busy, go: () => void keeper.start() }),
     on: () => ({ text: "Go on", icon: "pocket", go: () => setCame(null) }),
     see: () => ({ text: "What do they see?", icon: "prints", go: onSee }),
-    out: () => ({ text: "Take money out", icon: "house", off: skipping, go: () => onOut() }),
+    // What comes out next is another payment than the one that has just come in.
+    out: () => ({ text: "Take money out", icon: "house", off: skipping, go: () => (setCame(null), onOut()) }),
     back: () => ({ text: outside(v) - v.loose!.usdt > CENT ? "Finish it" : "Send it back", icon: "house", off: busy, go: () => onOut("back") }),
     refused: () => ({ text: "Take it out", icon: "house", off: busy, go: () => onOut("public") }),
   };
+  const change = () => {
+    setChoosing(true);
+    setTimeout(() => document.querySelector<HTMLElement>('input[name="size"]:checked')?.focus());
+  };
+  const tx = say.tx && <> <TxLink hash={say.tx}>Look at it</TxLink></>;
   const next = say.next && ways[say.next]();
   const idle = !going && !skipping;
   const linked = !!v.trouble?.endsWith(LINKED);
   /** The refills are what this page is about right now. */
-  const refills = idle && !came && !open && !linked && reach >= REFILLS[0];
+  const refills = idle && !came && !late && !linked && reach >= REFILLS[0];
   const also: Act[] = choosing && refills && ![say.next, ...say.also].includes("small") ? ["small", ...say.also] : say.also;
   return (
     <>
@@ -113,17 +120,17 @@ export function Home({ keeper, v, play, size: chosen, setSize, onDays, onSee, on
           <p className={`total ${high ? "" : "fine"}`} aria-live="polite"><strong className="figure">{before(c.place)}</strong>{" "}
             <span>{high ? `could be taken for the sender today. You need at least ${FAR - 1}.` : "could be taken for the sender. That should be enough."}</span></p>
         ) : !v.unread && <p className="busy" role="status">Counting whom you can hide behind</p>)}
-        {idle && v.trouble ? <p className="error" role="alert">{v.trouble} <button className="link" onClick={() => void keeper.hush()}>Close</button></p> : say.text && <p role="status">{say.text}</p>}
+        {idle && v.trouble ? <p className="error" role="alert"><span>{v.trouble}</span>{tx} <button className="link" onClick={() => void keeper.hush()}>Close</button></p> : say.text && <p role="status"><span>{say.text}</span>{tx}</p>}
         {idle && !came && say.asides.map((a) => {
           const way = a.act && ways[a.act]();
-          return <p key={a.text} className="sum">{a.text}{a.sum !== undefined && <>: <b>{cents(a.sum)} USDT</b></>} {way && <button className="link" disabled={way.off} onClick={way.go}>{way.text}</button>}</p>;
+          return <p key={a.text} className="sum">{a.tx ? <TxLink hash={a.tx}>{a.text}</TxLink> : a.text}{a.sum !== undefined && <>: <b>{`${cents(a.sum)} USDT`}</b></>} {way && <button className="link" disabled={way.off} onClick={way.go}>{way.text}</button>}</p>;
         })}
         {refills && (choosing
           ? <Choices legend="Refill, in USDT" name="size" options={REFILLS.map((r) => ({ value: r, label: String(r) }))} value={size} onChange={setSize} disabled={busy} />
-          : <p className="sum">Refill: <b>{size} USDT</b> <button className="link" onClick={() => setChoosing(true)}>Change</button></p>)}
+          : <p className="sum">Refill: <b>{`${size} USDT`}</b> <button className="link" onClick={change}>Change</button></p>)}
         <dl className="places">
           <div><dt>{meanwhile ? "In the new small wallet" : "In your small wallet"}</dt><dd>{v.holds ? `${cents(v.holds.usdt)} USDT` : "…"}</dd></div>
-          <div><dt>In the pool</dt><dd>{cents(worth)} USDT</dd></div>
+          <div><dt>In the pool</dt><dd>{`${cents(worth)} USDT`}</dd></div>
         </dl>
         <nav className="ways" aria-label="Your wallet">
           {/* Each step is a button of its own, so that a press that began on one never ends on another when a new count comes in. */}

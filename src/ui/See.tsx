@@ -77,7 +77,7 @@ export function See({ onClose, onTry }: { onClose: () => void; onTry: () => void
         </div>
       </form>
       {status}
-      <p className="hint">We looked behind 9,500 payments. Behind about 1 in 50 it looks like somebody’s savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></p>
+      <p className="hint">We looked behind 7,000 payments. Behind about 1 in 50 it looks like somebody’s savings. <a href={doc("problem")} target="_blank" rel="noreferrer">How we counted</a></p>
     </Sheet>
   );
 }

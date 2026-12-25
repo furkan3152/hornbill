@@ -46,3 +46,12 @@ it("tells whoever runs the server what is missing there, and everybody else to t
   await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow("could not be read. Try again in a minute.");
   vi.unstubAllGlobals();
 });
+
+it("does not wait for ever for a server that takes the question and never answers", async () => {
+  const limit = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(new DOMException("too late", "TimeoutError")));
+  vi.stubGlobal("fetch", (_: string, i?: RequestInit) => new Promise((_, fail) => (i?.signal?.aborted ? fail(i.signal.reason) : setTimeout(() => fail(new Error("nobody ends this")), 50))));
+  await expect(oneStepBack(SMALL, chain() as never)).rejects.toThrow("too late");
+  expect(limit).toHaveBeenCalledWith(30_000);
+  limit.mockRestore();
+  vi.unstubAllGlobals();
+});

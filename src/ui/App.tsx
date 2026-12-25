@@ -2,6 +2,7 @@ import { Component, type ReactNode, useCallback, useEffect, useMemo, useState } 
 import { STORAGE_KEY, isOpen } from "../core/config.ts";
 import type { SceneName } from "../film/clips.ts";
 import { NAME } from "../name.ts";
+import { OLD, isOld } from "../parts.ts";
 import { newPractice, openKeeper, player } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
 import { Front, type Tale } from "./Front.tsx";
@@ -34,9 +35,14 @@ export function App() {
   const [going, setGoing] = useState<(Trip & { On: typeof Journey }) | null>(null);
   const [own, setOwn] = useState<Shown>(IDLE);
   const [people, setPeople] = useState<number | null>(null);
-  const { busy, failed, run, status } = useAction();
-  const count = () => void player().then((p) => p.people()).then(setPeople).catch(() => {});
-  useEffect(count, []);
+  const { doing, wrong, hush, run } = useAction();
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    /** Until somebody answers, with longer and longer breaks. */
+    const count = (pause: number) => void player().then((p) => p.people()).then(setPeople, () => (t = setTimeout(count, pause, pause * 2)));
+    count(5_000);
+    return () => clearTimeout(t);
+  }, []);
 
   const scene = useMemo<Shown>(() => {
     if (open === "guide") return { name: leaf, loop: true };
@@ -48,23 +54,25 @@ export function App() {
   /** What played once is over. */
   const ended = () => (going ? setOwn(IDLE) : setTale("covered"));
 
+  /** Puts the keyboard on a button that is there again. */
+  const focus = (id: string) => setTimeout(() => document.getElementById(id)?.focus());
   const start = () =>
     void run("Opening", async () => {
       const [On, keeper] = await Promise.all([loadJourney(), openKeeper()]);
       setGoing({ On, keeper, fresh: await keeper.make() });
-    });
+    }).then(() => focus("start"));
   const practise = () => {
     setOpen(null);
     void run("Reading who is in the pool", async () => {
       const [On, play] = await Promise.all([loadJourney(), newPractice()]);
-      if (people === null) count();
       setGoing({ On, keeper: play, play, fresh: await play.make() });
-    });
+    }).then(() => focus("start"));
   };
   const leave = () => {
     void going?.play?.stop();
     setGoing(null);
     setOwn(IDLE);
+    focus("start");
   };
   const toBreak = useCallback(() => setOpen("break"), []);
   const story = () => {
@@ -74,7 +82,7 @@ export function App() {
   /** Closes a page and puts the keyboard back on the button that opened it. */
   const close = (id: string) => () => {
     setOpen(null);
-    setTimeout(() => document.getElementById(id)?.focus());
+    focus(id);
   };
 
   const mine = keepsOne();
@@ -102,13 +110,14 @@ export function App() {
         {front && (
           <Front
             tale={tale}
-            onTale={(t) => { setTale(t); setPicked(true); }}
+            onTale={(t) => { setTale(t); hush(); }}
+            onTouch={() => setPicked(true)}
             people={people}
             note={note}
             way={ready ? mended : play}
             more={[...(ready ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }]}
-            busy={busy}
-            status={busy || failed ? status : null}
+            doing={doing}
+            wrong={wrong}
           />
         )}
       </Stage>
@@ -125,7 +134,8 @@ class Net extends Component<{ children: ReactNode }, { broken: boolean }> {
     if (!this.state.broken) return this.props.children;
     return (
       <div className="fallen" role="alert">
-        <p><strong>This screen broke. Your money did not move.</strong> It is on BNB Chain, in the pool and in your wallets, not in this page.</p>
+        {/* A payment goes on in its worker without the screen. */}
+        <p><strong>{isOld() ? OLD : "This screen broke."}</strong> Your money is on BNB Chain, in the pool and in your wallets, not in this page. A payment that was on its way may still arrive, so look before you pay again.</p>
         <button className="patch red" onClick={() => location.reload()}>Load the page again</button>
       </div>
     );

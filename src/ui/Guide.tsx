@@ -12,9 +12,9 @@ const leaves = (onBreak: () => void): Leaf[] => [
     scene: "usual",
     points: [
       "An exchange hides your savings from whoever you pay, and it is fast. But it knows your name and every refill. If that is fine with you, use it.",
-      `And the pool alone? It pays out even when anybody can tell that it was you. ${NAME} waits until they cannot tell at a glance.`,
+      `And the pool alone? It pays out even when anybody can tell that it was you. ${NAME} asks you to wait until they cannot tell at a glance.`,
       "Paying people straight from the pool works too, in 0xbow’s own app. But most apps want a wallet to pay with, and this fills the one you have.",
-      "A refill costs about 0.05 USDT, and so does paying in. The first one often takes two to four weeks, even with 500 USDT in. The next small wallet mostly gets ready while you pay from this one.",
+      "A refill costs about 0.05 USDT, and so does paying in. The first one often takes two to four weeks, even with 500 USDT in, and longer when few people come in. The next small wallet mostly gets ready while you pay from this one.",
     ],
   },
   { tab: "The way", title: "In through one door, out through another", scene: "covered", text: "Your savings make two ordinary payments to a refill wallet of your own. That one puts the USDT into Privacy Pools, a pool that many people share, and the company 0xbow checks every deposit. Later the pool pays your small wallet through a relayer, so the refill wallet does not appear.", see: "That your savings paid the refill wallet, what that put into the pool, and that the pool paid your small wallet: how much and when", not: "Whose money it was. While few people use the pool, time and amount give hints" },
@@ -74,8 +74,8 @@ export function Guide({ onScene, onBreak, onClose }: { onScene: (s: SceneName) =
     if (e.key === "ArrowLeft") go(n - 1);
   };
   return (
-    <Panel title={leaf.title} step={n} onClose={onClose}>
-      <div className="stack" onKeyDown={keys}>
+    <Panel title={leaf.title} step={n} onClose={onClose} onKey={keys}>
+      <div className="stack">
         <Tabs options={LEAVES.map((l, i) => [String(i), l.tab] as const)} value={String(n)} onChange={(v) => go(Number(v))} />
         {"points" in leaf ? (
           <ul className="points">{leaf.points.map((p, i) => <li key={i}>{p}</li>)}</ul>        ) : (

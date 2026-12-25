@@ -1,6 +1,8 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Address, type Hex, formatEther } from "viem";
 import type { Job, View } from "../core/keeper.ts";
+import { waits } from "../film/turn.ts";
+import { NEWER, PART, isOld, why } from "../parts.ts";
 import { useBack } from "./back.ts";
 import { Eyelet, type IconName } from "./icons.tsx";
 
@@ -41,8 +43,16 @@ export function when(at: number, now = Date.now() / 1000) {
   return new Intl.RelativeTimeFormat("en", { numeric: "always" }).format(d > 0 ? Math.ceil(n) : Math.round(n), unit);
 }
 
+/** A button that goes away takes the focus with it, and then no key does anything here. So the page that it was on gets the focus. */
+function useFocus(page: () => HTMLElement | null | undefined) {
+  useEffect(() => {
+    const t = setTimeout(() => document.activeElement === document.body && page()?.focus({ preventScroll: true }), 50);
+    return () => clearTimeout(t);
+  });
+}
+
 /** What all pages stand on: the tag of a cloakroom, on a string. It turns over when something else is asked. */
-export function Paper({ step, children }: { step?: unknown; children: ReactNode }) {
+export function Paper({ step, top, children }: { step?: unknown; /** Stands beside the string, above whatever scrolls. */ top?: ReactNode; children: ReactNode }) {
   const turned = useRef({ step, n: 0 });
   if (turned.current.step !== step) turned.current = { step, n: turned.current.n + 1 };
   return (
@@ -52,6 +62,7 @@ export function Paper({ step, children }: { step?: unknown; children: ReactNode 
       <div className={`tag turn${turned.current.n && 1 + (turned.current.n % 2)}`}>
         <i className="frame" aria-hidden="true" />
         <Eyelet />
+        {top}
         <div className="in">{children}</div>
       </div>
     </>
@@ -59,19 +70,21 @@ export function Paper({ step, children }: { step?: unknown; children: ReactNode 
 }
 
 /** One step on the way. The street beside it stays in sight. */
-export function Panel({ title, step, className = "", onClose, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; className?: string; onClose?: () => void; children: ReactNode }) {
+export function Panel({ title, step, className = "", onClose, onKey, children }: { title: string; /** Changes when something else is asked: reading starts at the top again. */ step?: unknown; className?: string; onClose?: () => void; onKey?: (e: KeyboardEvent) => void; children: ReactNode }) {
   const el = useRef<HTMLElement>(null);
   const id = useId();
   useBack(onClose);
+  useFocus(() => el.current);
   useEffect(() => {
     el.current?.focus({ preventScroll: true });
     el.current?.querySelector(".in")?.scrollTo(0, 0);
   }, [step]);
   return (
-    <section className={`hang ${className}`} ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
+    <section className={`hang ${className}`} ref={el} tabIndex={-1} aria-labelledby={id} onKeyDown={(e) => (e.key === "Escape" ? onClose?.() : onKey?.(e))}>
       <Paper step={step}>
         <div className="head">
-          <h2 id={id}>{title}</h2>
+          {/* A title that changes while the page stays is read out. A new page is read out because it gets the focus. */}
+          <h2 key={String(step)} id={id} aria-live="polite">{title}</h2>
           {onClose && <button className="close" aria-label="Close" onClick={onClose} />}
         </div>
         {children}
@@ -97,6 +110,7 @@ export function Sheet({ title, step, onClose, busy = false, className = "", chil
   const gone = useRef(false);
   const id = useId();
   useBack(busy ? undefined : onClose);
+  useFocus(() => el.current?.querySelector("h2"));
   useEffect(() => {
     const d = el.current!;
     const from = document.activeElement as HTMLElement | null;
@@ -141,7 +155,7 @@ export function TxLink({ hash, children }: { hash: Hex; children: ReactNode }) {
 }
 
 /** A whole address, wrapped, for when every character counts. */
-export const Whole = ({ address }: { address: Address }) => <span className="whole">{address.match(/.{1,6}/g)!.map((g, i) => <span key={i}>{g}</span>)}</span>;
+export const Whole = ({ address }: { address: Address }) => <span className="whole" translate="no">{address.match(/.{1,6}/g)!.map((g, i) => <span key={i}>{g}</span>)}</span>;
 
 /** A row of choices that look like buttons. */
 export function Choices<T extends string | number>({ legend, name, options, value, onChange, disabled }: { legend: string; name: string; options: readonly { value: T; label: string; note?: string }[]; value: T; onChange: (v: T) => void; disabled?: boolean }) {
@@ -205,21 +219,25 @@ export function useAction() {
   const run = async (first: string, f: (say: (s: string) => void) => Promise<void>) => {
     setBusy(first);
     setError(null);
+    const done = waits();
     try {
       await f(setBusy);
     } catch (e) {
       console.error(e);
       // What comes from a worker is a sentence already. The page itself only loads its own parts.
-      setError(e instanceof TypeError ? "A part of this page did not load. Check your connection and try again in a minute." : (e as Error).message);
+      const { name, message } = e as Error;
+      setError(name !== "Error" || message === PART || isOld() ? await why(e) : message);
     } finally {
+      done();
       setBusy(null);
     }
   };
+  const wrong = error && <p className="error">{error}{error === NEWER && <> <button type="button" className="link" onClick={() => location.reload()}>Load it</button></>}</p>;
   const status = (
     <div role="status" aria-live="polite" ref={at}>
       {busy && <p className="busy">{busy.replace(/\.$/, "")}</p>}
-      {error && <p className="error">{error}</p>}
+      {wrong}
     </div>
   );
-  return { busy: busy !== null, failed: error !== null, run, status };
+  return { busy: busy !== null, doing: busy, wrong, hush: () => setError(null), run, status };
 }

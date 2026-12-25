@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CLIPS, type SceneName } from "../film/clips.ts";
 import { Film } from "../film/player.ts";
+import { heed } from "../film/turn.ts";
 import { measure } from "./look.ts";
 
 export interface Shown {
@@ -20,14 +21,25 @@ export function Stage({ scene, next, onEnded, children }: { scene: Shown; /** Wi
   const [held, setHeld] = useState(false);
   const [moves, setMoves] = useState(false);
   useEffect(() => {
-    const f = (film.current = new Film(host.current!, CLIPS, (name) => heard.current(name as SceneName)));
-    const size = () => f.aside(measure());
+    // Without a film the page is as useful as with it.
+    try {
+      film.current = new Film(host.current!, CLIPS, (name) => heard.current(name as SceneName));
+    } catch (e) {
+      console.error(e);
+    }
+    const f = film.current;
+    const size = () => {
+      const side = measure();
+      f?.aside(side);
+    };
     size();
-    setMoves(!f.still);
+    setMoves(!!f && !f.still);
     addEventListener("resize", size);
+    const free = f && heed((back) => f.back(back));
     return () => {
       removeEventListener("resize", size);
-      f.end();
+      free?.();
+      f?.end();
       film.current = null;
     };
   }, []);
