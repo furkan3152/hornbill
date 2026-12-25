@@ -5,11 +5,12 @@
  *   npm run measure -- 2000    the full run, about ten minutes
  *
  * Takes random USDT payments of 5 to 500 USD from the last 24 hours on BNB Chain and
- * looks who filled each paying wallet last. Prints totals, never an address.
+ * looks up who filled each paying wallet last. Prints totals, never an address.
  *
  * BNB Chain's own public node is asked for blocks and balances. It does not search
  * past transfers. Those come from NodeReal, with the key it publishes for everybody
  * to share. It allows 40 such questions a minute, and that is where the time goes.
+ * When that key is used up for the month, set NODEREAL_URL to an address with your own.
  *
  * Exchanges and payment companies give every customer a deposit address and empty
  * all of them into one collecting wallet. That is no person paying. So a payment is
@@ -18,7 +19,7 @@
  * lists of exchange wallets, read from GitHub on every run, and wallets that have
  * sent 10,000 transactions or more. docs/problem.md says how well that works.
  */
-import { type Address, type ContractFunctionParameters, createPublicClient, erc20Abi, http, multicall3Abi, pad, parseAbi, toEventHash, toHex } from "viem";
+import { type Address, BaseError, type ContractFunctionParameters, HttpRequestError, createPublicClient, erc20Abi, http, multicall3Abi, pad, parseAbi, toEventHash, toHex } from "viem";
 import { bsc } from "viem/chains";
 
 const WANTED = Number(process.argv[2]) || 500;
@@ -47,11 +48,16 @@ const EXCHANGE_LISTS = [
 
 const chain = createPublicClient({ chain: bsc, transport: http("https://bsc-dataseed.bnbchain.org", { batch: { batchSize: 20 }, retryCount: 7, retryDelay: 500, timeout: 30_000 }) });
 /** The shared key stands in https://docs.nodereal.io/reference/getting-started-with-your-api. When it says no, this waits longer each time. */
-const past = createPublicClient({ chain: bsc, transport: http("https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3", { retryCount: 6, retryDelay: 2_000, timeout: 60_000 }) });
+const NODEREAL = process.env.NODEREAL_URL || "https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3";
+const past = createPublicClient({ chain: bsc, transport: http(NODEREAL, { retryCount: 6, retryDelay: 2_000, timeout: 60_000 }) });
 
-// A failed request repeats the wallets it was about, so only the short form of an error may reach the screen.
+// A failed request repeats the wallets it was about, so only the short form of an error or the node's own words may reach the screen.
 process.on("uncaughtException", (e: Error & { shortMessage?: string }) => {
-  console.error(`${e.shortMessage ?? e.message} The free nodes may be busy. Please try again in a few minutes.`);
+  const limit = e instanceof BaseError && e.walk((x) => x instanceof HttpRequestError && x.status === 429 && x.url === NODEREAL);
+  if (limit instanceof HttpRequestError) {
+    console.error(`NodeReal says no: ${/"message":"([^"]*)"/.exec(limit.details)?.[1] ?? limit.details}`);
+    console.error(process.env.NODEREAL_URL ? "The key in NODEREAL_URL is at its limit." : "Everybody shares this key. A free one of your own from https://nodereal.io should do:\nNODEREAL_URL=https://bsc-mainnet.nodereal.io/v1/YOUR_KEY npm run measure");
+  } else console.error(`${e.shortMessage ?? e.message} The free nodes may be busy. Please try again in a few minutes.`);
   process.exit(1);
 });
 

@@ -52,7 +52,9 @@ What is left is to guess the 12 words, or to break the hashes. The words hold 12
 **With the real contracts.** [This test](../test/fork-seal.test.ts) runs on a local copy of BNB Chain. A usual wallet and a sealed one register, deposit and refill with real proofs. Then [the same attacker](../src/core/codebreaker.ts) gets all private keys. The usual refill opens in three ways, the sealed one in none that we tried. The test also searches everything that the browser told anybody for the words and the keys that have to stay on the device, and finds none.
 
 ```sh
-npm run quantum   # about a minute, needs no key, asks live services
+npm ci
+npm run circuits   # the pool's proof files, 118 MB
+npm run quantum    # one to two minutes, needs no key, asks live services
 ```
 
 It shows that these keys do not open the link. It cannot show that nothing else ever will.

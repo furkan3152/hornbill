@@ -37,5 +37,7 @@ export default defineConfig({
   plugins: [react(), shims(), api()],
   // The wallet, its proofs and every long sum run in workers, which are built on their own.
   worker: { format: "es", plugins: () => [shims()] },
+  // The shims are put into the code only when a file is asked for. Found that late, they would reload the page a few seconds after the first start.
+  optimizeDeps: { include: ["buffer", "process"].map((s) => `vite-plugin-node-polyfills/shims/${s}`) },
   build: { assetsInlineLimit: 0, target: "es2022", chunkSizeWarningLimit: 6000 },
 });

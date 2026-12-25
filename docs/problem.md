@@ -123,4 +123,8 @@ npm run measure            # 500 wallets, about five minutes
 npm run measure -- 2000    # the full run, about ten minutes
 ```
 
-It needs no key of your own.
+The script asks NodeReal about past transfers, with the key that NodeReal publishes for everybody to share. That key has a limit for each month. On 25 December 2026 it was used up, and then the script says so and stops. A free key of your own from [NodeReal](https://nodereal.io) should do, but we have not tried one:
+
+```sh
+NODEREAL_URL=https://bsc-mainnet.nodereal.io/v1/YOUR_KEY npm run measure
+```

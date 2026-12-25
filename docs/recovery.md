@@ -52,7 +52,7 @@ npm run recover
 | **3. Send what is in the refill wallet** to an address you type | Overcoat, 0xbow | Both addresses, how much and when, as in part 1 |
 | **4. Show the account key** for 0xbow's app | Overcoat | Nothing |
 
-Take the first one while it works. The second one cannot be undone: after a refill it ties your small wallet to your big one for good.
+Take the first one while it works. The second one cannot be undone: after a refill it ties your small wallet to your savings wallet for good.
 
 It asks again before money leaves the pool or the wallet. Taking out one deposit in public took less than 0.00005 BNB on our copy (24 December 2026). If BNB is missing, send it from your savings wallet, never from a small one.
 

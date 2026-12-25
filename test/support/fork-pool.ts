@@ -24,10 +24,14 @@ const POSTMAN: Address = "0x00000000000000000000000000000000000a5b01";
 /** Blocks that the index has not read yet. */
 const BEHIND = 2n;
 
+const circuit = (path: string) =>
+  readFile(`public/circuits/${path}`).then((b) => new Uint8Array(b), (cause) => {
+    throw new Error("The files for the proof are missing. Get them first: npm run circuits", { cause });
+  });
 export const localCircuits = {
-  getWasm: async (n: string) => new Uint8Array(await readFile(`public/circuits/${n}/wasm`)),
-  getProvingKey: async (n: string) => new Uint8Array(await readFile(`public/circuits/${n}/zkey`)),
-  getVerificationKey: async (n: string) => new Uint8Array(await readFile(`public/circuits/${n}/vkey.json`)),
+  getWasm: (n: string) => circuit(`${n}/wasm`),
+  getProvingKey: (n: string) => circuit(`${n}/zkey`),
+  getVerificationKey: (n: string) => circuit(`${n}/vkey.json`),
 };
 
 const read = async (req: IncomingMessage) => {

@@ -56,7 +56,7 @@ The first four belong to our design and correct nothing. In the two cases the SD
 - **Fixed addresses.** All contracts stand in [config.ts](../src/core/config.ts). If the relayer names others, the account does not open. What the SDK builds is decoded and checked before the refill wallet signs it.
 - **Terms before the proof.** Overcoat checks receiver, amount, fee and BNB in the relayer's signed terms. It refuses a fee above 0.1 USDT, or 0.5% if that is more. The proof then fixes receiver, amount and fee.
 - **Written down first.** A payment is saved in the browser before its proof leaves. A second try uses the same note. The pool takes each note once, so at most one of the two goes through.
-- **"Open" means open.** A payment is done when the chain shows that its proof spent the note and the USDT arrived. Until then no other private payment starts.
+- **"Open" means open.** A payment is done when the chain shows that its proof spent the note and the USDT arrived. Until then another one can only take its place: it spends the same note, so at most one of the two goes through.
 - **A limit.** Overcoat puts in at most 1,000 USDT, counting what is already there. A lower limit would hide less, because whoever knows it leaves out everybody who put in more.
 - **A rest stays.** A new payment leaves at least one share, a little more than 1 USDT. In 47 cases up to 23 December 2026, payments emptied a deposit exactly, which gives the owner away.
 
@@ -84,7 +84,7 @@ A practice run counts thousands of possible histories, and a proof takes a proce
 New here:
 
 - a deposit without a connected wallet and without prompts
-- a stop before money moves, if the small wallet's history shows a payment with a big one ([pocket.ts](../src/core/pocket.ts))
+- a stop before money moves, if the small wallet's history shows a payment with your savings wallet ([pocket.ts](../src/core/pocket.ts))
 - an attack on yourself before every refill, over all refills of a small wallet, with the waiting in it
 - what others see, before and after
 - who hears what, split and tested
@@ -92,7 +92,7 @@ New here:
 
 ## What was tested
 
-On 24 December 2026 all unit tests passed, and so did four fork tests, which run the real code on a local copy of BNB Chain:
+On 25 December 2026 all unit tests passed, and so did four fork tests, which run the real code on a local copy of BNB Chain:
 
 - [the whole way](../test/fork-keeper.test.ts) with refills, and a search through everything that each side was asked
 - [a relayer](../test/fork-spend.test.ts) that lies, stays silent or loses its answer, a list of approved deposits that changes in the middle, and two devices at once
@@ -117,4 +117,4 @@ npm run test:fork  # asks live services
 npm run test:browser
 ```
 
-Node 22.18 or newer. The check of a small wallet's history needs an Alchemy endpoint in `BSC_RPC_URL`. The practice run and the tests do not.
+Node 22.18 or newer. The practice run and the tests need no key. For the rest, set `BSC_RPC_URL` to an Alchemy endpoint of your own. Without it the server asks a public node about the small wallet too, and cannot check its history at all.

@@ -28,7 +28,7 @@ In every pair of numbers, the first says how often the first suspect was the rig
 
 ## What came out
 
-**20 USDT out of 500 USDT.** The last column says how often the app would have let it through.
+**20 USDT out of 500 USDT.** The last column says how often the app would have let it through, that is, said go. Against the others it advises, and the person decides.
 
 | Waited about | By the clock | By the amount | By both | The app says go |
 | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ So the limit went up from 250 to 1,000 USDT, and refills of 5 USDT came in. How 
 | Our first version: up to 250 USDT, "wait until 5 came in" | 665 | 0% / 1% | 34% / 84% | 14% / 57% |
 | Now: up to 1,000 USDT, at least 3 others suspected first | 1,227 | 0% / 4% | 0% / 7% | 0% / 11% |
 
-The 0% in the "Now" row is what the app is built for: it says stop whenever this same attacker would guess right. So the honest test is the next table.
+The 0% in the "Now" row is what the app is built for: it advises against every refill where this same attacker would guess right. So the honest test is the next table.
 
 **Somebody who has read this page** knows our limits, and that the app lets nobody through at once. They go by both, and leave out everybody who does not fit. These are the same 1,227 refills:
 
@@ -131,7 +131,7 @@ The script is a little strict here. It does not count our own person among those
 
 **When will the app say go?** On the first day it had a forecast in 40% of these cases. By the forecast day it said go in 81% of them, by twice the time in 96%. Where it had none, it still said go within 30 days in 45%. The day on your screen is picked from halfway to that forecast on, because the go often came much sooner. So it is often still too early then, and you get another day.
 
-**Taking out everything at once** shows everyone who it was, in every case. The app always leaves about 1 USDT behind.
+**Taking out everything at once** shows everyone who it was, in every case. So in private the app always leaves a rest: about 1 to 2 USDT of each deposit, even when you take out all you can.
 
 One small pool, one month: one standard error is up to 18 points in the first two tables, 11 in the one with 1,227 cases and 25 for somebody who knows our rules. 0% means that no case was found or that it rounds to nothing, not that it cannot happen.
 
@@ -155,7 +155,7 @@ Put in many times what you take at once, and refill on the day the app has picke
 
 ## Why round sums in USDT
 
-Refills are 5, 10, 20, 50 or 100 USDT. The pool counts in shares, and 0xbow's documents say that [a small menu of share amounts](https://docs.privacypools.com/concepts/yield-shares) hides better. We looked at what people do: none of the 106 USDT deposits and 5 of 133 payments out have a whole number of shares, while about a third of the payments are close to a round sum in USDT. So that is where the company is today. We look again when that changes.
+Refills are 5, 10, 20, 50 or 100 USDT. The pool counts in shares, and 0xbow's documents say that [a small menu of share amounts](https://docs.privacypools.com/concepts/yield-shares) hides better. We looked at what people do: none of the 106 USDT deposits and 5 of the 130 payments out have a whole number of shares, while about a third of the payments are close to a round sum in USDT. So that is where the company is today. We look again when that changes.
 
 ## What this attack leaves out
 
@@ -169,4 +169,4 @@ npm run attack -- test/fixtures/record.json   # the other numbers on this page
 npm run attack:days                           # on which day to refill
 ```
 
-The first two take about six minutes on four cores, the last one about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts) and [scripts/attack-days.ts](../scripts/attack-days.ts). The code for the pauses and the extra transactions is not in this repo.
+The first two take about five minutes each on four cores, the last one about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts) and [scripts/attack-days.ts](../scripts/attack-days.ts). The code for the pauses and the extra transactions is not in this repo.
