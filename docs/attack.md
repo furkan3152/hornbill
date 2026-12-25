@@ -171,6 +171,8 @@ We made up more people who use the app like ours in the month before, and attack
 
 Everybody who puts in a small sum hides the others who did.
 
+Somebody who looks at the small wallets of all these people at once, and not at one alone, does somewhat better than the third column says. `npm run attack:more` works that out.
+
 ## What it means for you
 
 Put in many times what you take at once, but no round sum, and refill on the day the app has picked, or on any later one on which it still says go. Take a new small wallet when the app says so, mostly after one refill. When money goes home, leave a good part in the pool. Do not rely on Overcoat where a good guess would already hurt you.
@@ -193,6 +195,6 @@ npm run attack:more -- test/fixtures/record.json   # round sums, sums that the a
 npm run attack:forward -- test/fixtures/record.json   # from the savings wallet to the small one
 ```
 
-The first two take about five minutes each on four cores, the last two about ten. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts), [scripts/attack-days.ts](../scripts/attack-days.ts), [scripts/attack-more.ts](../scripts/attack-more.ts) and [scripts/attack-forward.ts](../scripts/attack-forward.ts).
+The first two take about five minutes each on four cores, `attack:days` and `attack:forward` about ten, and `attack:more` an hour or longer. The same record gives the same numbers. The code is [scripts/attack.ts](../scripts/attack.ts), [scripts/attack-days.ts](../scripts/attack-days.ts), [scripts/attack-more.ts](../scripts/attack-more.ts) and [scripts/attack-forward.ts](../scripts/attack-forward.ts).
 
 Some numbers on this page cannot be repeated from this repo. The pool's record of 24 December 2026 and the numbers of transactions on that day are not in it, because they hold real wallets, so the first command gives those of today. The code for the pauses, the extra transactions, the second set of people and the one longer run is not in it either. We measured these four before the app left out wallets that have no single deposit large enough. That changed the other numbers little, except for refills of 100 USDT out of 1,000.
