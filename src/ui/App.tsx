@@ -56,10 +56,12 @@ export function App() {
 
   /** Puts the keyboard on a button that is there again, a moment later: the page may still have to draw it. */
   const focus = (id: string) => setTimeout(() => document.getElementById(id)?.focus(), 60);
-  const start = () =>
+  const start = (old?: boolean) =>
     void run("Opening", async () => {
+      // Without it there is no proof, so nobody may pay in and find out then. Whoever has paid in already still gets to the 12 words.
+      if (typeof WebAssembly === "undefined" && !mine) throw new Error("This browser has WebAssembly switched off, as some private or locked modes do. Without it no money can go into the pool or come out again. Nothing has moved. Switch it on, or open this page in another browser.");
       const [On, keeper] = await Promise.all([loadJourney(), openKeeper()]);
-      setGoing({ On, keeper, fresh: await keeper.make() });
+      setGoing({ On, keeper, fresh: await keeper.make(), old });
     }).then(() => focus("start"));
   const practise = () => {
     setOpen(null);
@@ -90,7 +92,9 @@ export function App() {
   const see: Way = { text: "Look up a wallet", icon: "prints", id: "see", go: () => setOpen("see") };
   const how: Way = { text: "How it works", icon: "book", id: "story", go: story };
   const play: Way = { text: "Try it with play money", icon: "hat", go: practise };
-  const mended: Way = { text: mine ? "My refill wallet" : "Refill a wallet", icon: "pocket", go: start };
+  const mended: Way = { text: mine ? "My refill wallet" : "Refill a wallet", icon: "pocket", go: () => start() };
+  /** The way out is open to whoever has the words of a refill wallet, on any device. */
+  const back: Way = { text: "I have 12 words", icon: "pocket", go: () => start(true) };
   const front = !going && open !== "story" && open !== "break" && open !== "guide";
   const note = !isTest() ? undefined : ready ? "A test with real money" : "No real money yet";
   return (
@@ -115,7 +119,7 @@ export function App() {
             people={people}
             note={note}
             way={ready ? mended : play}
-            more={[...(ready ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }]}
+            more={[...(ready ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back])]}
             doing={doing}
             wrong={wrong}
           />

@@ -93,6 +93,25 @@ describe("a program's own words never reach a person", () => {
   ])("%s", (_, e, text) => expect(readable(e)).toBe(text));
 });
 
+describe("a browser that has WebAssembly switched off", () => {
+  const off = "This browser has WebAssembly switched off, so it can neither read nor move what is in the pool. Your money has not moved. Open this page in another browser with your 12 words, or switch it on.";
+  const missing = [
+    new ReferenceError("WebAssembly is not defined"),
+    new ReferenceError("Can't find variable: WebAssembly"),
+    Object.assign(new Error("Failed to initialize Poseidon hash service: WebAssembly is not defined"), { name: "FailedToInitializePoseidon" }),
+    new Error("The tree is not ready.", { cause: new ReferenceError("WebAssembly is not defined") }),
+  ];
+  it("is named as the reason, and the money is where it was", () => {
+    vi.stubGlobal("WebAssembly", undefined);
+    for (const e of missing) expect(readable(e)).toBe(off);
+    expect(readable(new Error(off))).toBe(off);
+    // It is not the reason for everything there.
+    expect(readable(new TypeError("Failed to fetch"))).toBe(SERVICE);
+    expect(readable(new Error("Invalid witness length"))).toBe(UNKNOWN);
+  });
+  it("is not blamed where it runs and only had too little room", () => expect(readable(new RangeError("WebAssembly.Memory(): could not allocate memory"))).toBe(UNKNOWN));
+});
+
 it("our own sentences pass as they are, also one that has come from another thread", () => {
   const own = new Unconfirmed("0x1").message;
   for (const text of [own, "“abc” is not one of the words that wallets use. Check its spelling.", DOWN, PART, SERVICE, UNKNOWN, REFUSED]) expect(readable(new Error(text))).toBe(text);

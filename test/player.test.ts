@@ -6,6 +6,8 @@ import { heed, waits } from "../src/film/turn.ts";
 
 /** What was last drawn on the canvas, how much of it was the new clip, and for which window. */
 let drawn = { src: "", grown: 0, cols: 0 };
+/** Without it no picture comes and no clip. */
+let line = true;
 vi.mock("../src/film/ink.ts", () => ({
   inkOn: async () => ({ gone: false, keep: () => {}, end: () => {}, draw: (v: Video, f: { cols: number }, grown = 1) => void (drawn = { src: v.src, grown, cols: f.cols }) }),
 }));
@@ -31,7 +33,14 @@ class Thing {
   querySelectorAll() {
     return this.kids.filter((k) => k instanceof Video);
   }
-  decode = async () => {};
+  /** Only the canvas is told: its context is lost. */
+  lost = () => {};
+  addEventListener(_: string, f: () => void) {
+    this.lost = f;
+  }
+  decode = async () => {
+    if (!line) throw new DOMException("The source image cannot be decoded.", "EncodingError");
+  };
 }
 class Video extends Thing {
   paused = true;
@@ -104,7 +113,7 @@ async function show(...args: Parameters<Film["show"]>) {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [over, asked, fails, calm, drawn, moves] = [[], [], {}, false, { src: "", grown: 0, cols: 0 }, []];
+  [over, asked, fails, calm, drawn, moves, line] = [[], [], {}, false, { src: "", grown: 0, cols: 0 }, [], true];
   host = Object.assign(new Thing(), { clientWidth: 1440, clientHeight: 790 });
   doc = { hidden: false };
   listeners.clear();
@@ -118,7 +127,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", (url: string, { signal }: { signal?: AbortSignal } = {}) => {
     asked.push(url);
     const how = fails[url.split(/[ .]/)[0]!];
-    if (how === "the line breaks") return Promise.reject(new TypeError("Failed to fetch"));
+    if (how === "the line breaks" || !line) return Promise.reject(new TypeError("Failed to fetch"));
     if (how === "nothing") return new Promise((_, no) => signal?.addEventListener("abort", () => no(signal.reason)));
     return Promise.resolve({ ok: !how, status: how ?? 200, blob: async () => url });
   });
@@ -272,6 +281,80 @@ describe("a clip that does not come", () => {
     await wait(60);
     expect(over).toEqual(["usual", "covered", "later"]);
   });
+});
+
+describe("while the line is broken", () => {
+  const back = async () => {
+    line = true;
+    listeners.get("online")!();
+    await settle();
+    videos().at(-1)?.at(0);
+  };
+  it("the picture that was there stays, and the scene that is wanted comes as soon as the line is back", async () => {
+    await show("days", true);
+    line = false;
+    await show("later", true);
+    expect([seen(), drawn.src]).toEqual(["days.mp4", "days.mp4"]);
+    // Nothing moves then, and no button offers to stop it.
+    expect([videos().every((v) => v.paused), moves.at(-1)]).toEqual([true, false]);
+    await show("covered", false);
+    expect(seen()).toBe("days.mp4");
+    await back();
+    expect([seen(), moves.at(-1)]).toEqual(["covered.mp4", true]);
+    await wait(1);
+    videos().at(-1)!.at(1);
+    expect(videos().map((v) => v.src)).toEqual(["covered.mp4"]);
+  });
+  it("so does one that stands still, for whoever wants nothing to move", async () => {
+    film.end();
+    [calm, host.kids] = [true, []];
+    open();
+    await show("usual", true);
+    line = false;
+    await show("later", true);
+    expect(seen()).toBe("usual, still");
+    await back();
+    expect(seen()).toBe("later, still");
+  });
+  it("it is drawn anew when the window changes, or it would be stretched", async () => {
+    await show("days", true);
+    line = false;
+    await show("later", true);
+    host.clientWidth = 1000;
+    [drawn.src, drawn.cols] = ["", 0];
+    resized();
+    expect([drawn.src, drawn.cols]).toEqual(["days.mp4", 500]);
+  });
+  it("nothing starts anew when it comes back and the clip is here", async () => {
+    await show("days", true);
+    const [v] = videos();
+    v!.at(3);
+    await back();
+    expect([videos(), asked]).toEqual([[v], ["days.mp4"]]);
+  });
+});
+
+it("shows the clip as it is as soon as the graphics are lost, also while the film is held: that canvas can turn white", async () => {
+  await show("usual", true);
+  film.hold(true);
+  const canvas = host.kids[0]!.kids.at(-1)!;
+  canvas.lost();
+  expect([canvas.hidden, host.kids[0]!.className]).toEqual([true, "reel plain"]);
+  resized();
+  await show("covered", true);
+  expect([canvas.hidden, videos().at(-1)!.src]).toEqual([true, "covered.mp4"]);
+  // And nothing moves for whoever wants that.
+  canvas.hidden = false;
+  calm = true;
+  line = false;
+  turned({ matches: true });
+  canvas.lost();
+  expect([canvas.hidden, film.still]).toEqual([true, true]);
+});
+
+it("is no stop for the keyboard: a film without buttons is one in Firefox", async () => {
+  await show("usual", true);
+  expect((videos()[0] as unknown as { tabIndex: number }).tabIndex).toBe(-1);
 });
 
 describe("a clip that comes", () => {

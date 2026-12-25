@@ -31,11 +31,20 @@ export const unanswered = (cause: unknown): Error => {
   return new Error(later ? `${later} Your money has not moved.` : "BNB Chain did not answer. Your money has not moved. Try again in a minute.", { cause });
 };
 
+/** Every proof needs it, also the one for the way out in public, and so does reading the notes. Some private or locked modes switch it off. The library puts an error of its own around the browser's. */
+const NO_PROOFS = "This browser has WebAssembly switched off, so it can neither read nor move what is in the pool. Your money has not moved. Open this page in another browser with your 12 words, or switch it on.";
+function needsProofs(e: unknown): boolean {
+  if (typeof WebAssembly !== "undefined") return false;
+  for (let x = e as { cause?: unknown; message?: string } | undefined; x; x = x.cause as typeof x) if (/WebAssembly/.test(x.message ?? "")) return true;
+  return false;
+}
+
 /** What to tell the person. Only our own sentences pass as they are; a library's words say nothing useful to somebody with money at stake. */
 export function readable(e: unknown): string {
   const x = (e ?? {}) as { code?: number; name?: string; message?: string };
   const text = x.message ?? "";
   if (isNoFee(e)) return new NoFee().message;
+  if (needsProofs(e)) return NO_PROOFS;
   if (e instanceof BaseError) {
     const ours = e.walk((c) => c instanceof WouldLink || c instanceof NotYet);
     if (ours) return ours.message;

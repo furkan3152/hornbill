@@ -52,6 +52,8 @@ export class Film {
   private want: Wish | null = null;
   /** What plays. It can still be the clip before the one that the page wants. */
   private on: HTMLVideoElement | null = null;
+  /** What the canvas shows. It stays there without playing when nothing can take its place. */
+  private last: HTMLVideoElement | null = null;
   private files = new Map<string, Promise<string>>();
   /** Ends the loading of clips while the person waits for something else. */
   private calls = new AbortController();
@@ -98,6 +100,16 @@ export class Film {
     sizes.observe(host);
     signal.addEventListener("abort", () => sizes.disconnect());
     document.addEventListener("visibilitychange", () => this.wake(), { signal });
+    // The scene that the page wants comes as soon as the line is back.
+    addEventListener("online", () => {
+      this.missed = -REST;
+      if (this.want && this.place && !this.on) void this.start();
+    }, { signal });
+    // A canvas without its context can turn white, and one that is held draws no more.
+    this.canvas.addEventListener("webglcontextlost", () => {
+      this.canvas.hidden = true;
+      if (this.way !== "still") this.turnTo("plain");
+    }, { signal });
     // A phone that saves its battery plays nothing before the first touch.
     for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => this.wake(), { signal, passive: true });
   }
@@ -209,9 +221,10 @@ export class Film {
     this.stands = false;
     this.wait();
     if (this.way === "still") return this.stand();
-    if (!before) this.img.src = this.edge.src = this.cut(name).first;
+    if (!before) void this.put(this.cut(name).first);
     const video = document.createElement("video");
-    Object.assign(video, { muted: true, playsInline: true, preload: "auto", disableRemotePlayback: true });
+    // In Firefox the keyboard would stop at it.
+    Object.assign(video, { tabIndex: -1, muted: true, playsInline: true, preload: "auto", disableRemotePlayback: true });
     let rounds = 0;
     const over = () => {
       if (turn !== this.turn) return;
@@ -259,7 +272,7 @@ export class Film {
         const grown = before && !video.paused ? Math.min(1, (now - first + 1000 / RATE) / DISSOLVE) : 1;
         if (this.way !== "plain" && (!ink || ink.gone)) this.turnTo("plain");
         if (this.way === "ink" || (this.way === "half" && n++ % 2 === 0)) {
-          ink!.draw(video, this.place!, grown);
+          ink!.draw((this.last = video), this.place!, grown);
           this.canvas.hidden = false;
         }
         if (grown === 1) before?.remove();
@@ -300,21 +313,29 @@ export class Film {
     this.stand();
   }
 
-  /** The picture that tells the most, in place of a clip that does not come or does not run. What was there before it goes once it has loaded. */
+  /** The picture that tells the most, in place of a clip that does not come or does not run. */
   private stand() {
     this.turn += 1;
     this.on = null;
-    const old = this.box.querySelectorAll("video");
-    old.forEach((v) => v.pause());
-    this.img.src = this.edge.src = this.cut(this.want!.name).still;
-    const clear = () => {
-      old.forEach((v) => v.remove());
-      if (!this.on) this.canvas.hidden = true;
-    };
-    void this.img.decode().then(clear, clear);
+    this.box.querySelectorAll("video").forEach((v) => v.pause());
+    void this.put(this.cut(this.want!.name).still);
     this.stands = !calm();
     this.moving(false);
     this.wait();
+  }
+
+  /** Shows a picture in place of whatever is there, once it has loaded. On a broken line it does not, and what was there stays. */
+  private async put(url: string) {
+    const { turn } = this;
+    const old = this.box.querySelectorAll("video");
+    const next = new Image();
+    next.src = url;
+    // The first of all has nothing to take the place of.
+    if (!this.img.src) this.img.src = this.edge.src = url;
+    if (!(await next.decode().then(() => true, () => false)) || turn !== this.turn) return;
+    this.img.src = this.edge.src = url;
+    old.forEach((v) => v.remove());
+    if (!this.on) this.canvas.hidden = true;
   }
 
   /** The page hears when a clip that did not come would have been over. */
@@ -348,7 +369,7 @@ export class Film {
     Object.assign(this.canvas.style, px({ width: f.cols, height: f.rows, left: f.x, top: f.y }));
     if (old === f.frame) {
       // A film that is held draws nothing by itself, and what it drew last would be stretched.
-      if (this.on?.paused && !this.canvas.hidden && this.pen && !this.pen.gone) this.pen.draw(this.on, f, 1);
+      if (this.last?.paused && !this.canvas.hidden && this.pen && !this.pen.gone) this.pen.draw(this.last, f, 1);
       return;
     }
     // The other file of the same scene, or the first one of all.

@@ -45,14 +45,16 @@ button:disabled { cursor: default; }
 .reel { position: absolute; overflow: hidden; }
 .reel > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .reel > * { image-rendering: pixelated; }
+/* The picture for a phone is the left part of the wide one, so the one can stand in for the other. */
+.reel > img { object-fit: cover; object-position: 0 0; }
 .reel > .edge { transform: scaleX(-1); }
 /* Firefox shows the still picture there. */
 .reel.plain > video { -webkit-box-reflect: right; }
-.hold { position: absolute; left: calc(var(--p) * 5); bottom: calc(var(--p) * 5); width: 44px; height: 44px; opacity: 0.75; display: grid; place-items: center; }
+/* It can lie on bright snow or on the dark sky, so it has an edge of its own. */
+.hold { position: absolute; left: calc(var(--p) * 5); bottom: calc(var(--p) * 5); width: 44px; height: 44px; display: grid; place-items: center; filter: drop-shadow(var(--p) 0 var(--night)) drop-shadow(calc(var(--p) * -1) 0 var(--night)) drop-shadow(0 var(--p) var(--night)) drop-shadow(0 calc(var(--p) * -1) var(--night)); }
 .hold::before { content: ""; width: calc(var(--p) * 7); height: calc(var(--p) * 8); background: linear-gradient(90deg, var(--cream) calc(var(--p) * 2), #0000 0 calc(var(--p) * 5), var(--cream) 0); }
 .hold.on::before { background: var(--cream); clip-path: polygon(0 0, 28% 0, 28% 13%, 57% 13%, 57% 25%, 86% 25%, 86% 38%, 100% 38%, 100% 62%, 86% 62%, 86% 75%, 57% 75%, 57% 88%, 28% 88%, 28% 100%, 0 100%); }
-.hold:hover, .hold:focus-visible { opacity: 1; }
-.hold:focus-visible { outline-color: var(--gold); }
+.hold:focus-visible { background: var(--night); outline-color: var(--gold); outline-offset: calc(var(--p) * -1); }
 .sky { display: none; position: absolute; inset: 0 0 auto; padding: calc(var(--p) * 6) calc(var(--p) * 7) calc(var(--p) * 18); pointer-events: none; text-align: right; line-height: 1.25; font-size: 0.85rem; color: var(--cream); background: linear-gradient(rgb(11 16 32 / 0.85), rgb(11 16 32 / 0.55) 50%, rgb(11 16 32 / 0)); }
 .sky > * { display: block; }
 .sky b { font-size: 1rem; }
@@ -146,8 +148,8 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
   .in, .front .in { gap: calc(var(--p) * 3); }
   .ways .foot .link { min-height: 32px; }
   .twelve { row-gap: var(--p); }
-  .roomy { display: none; }
 }
+@media (max-height: 610px) and (min-width: 541px) { .roomy { display: none; } }
 /* A phone on its side. */
 @media (max-height: 600px) and (min-width: 541px) {
   .top { display: none; }
@@ -181,7 +183,8 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 .choices span { display: grid; place-items: center; min-height: calc(var(--p) * 18); font-weight: 700; background: var(--pale); box-shadow: inset 0 0 0 var(--p) var(--line); }
 .choices input:checked + span { color: var(--cream); background: #8f2422 url("./look/scarf.png") 0 0 / calc(var(--p) * 64); image-rendering: pixelated; box-shadow: none; }
 .choices input:disabled + span { opacity: 0.6; }
-.choices input:focus-visible + span { outline: var(--p) solid var(--ink); outline-offset: var(--p); }
+/* Safari takes the arrows for no keyboard here, so the ring stays with every focus. */
+.choices input:focus + span { outline: var(--p) solid var(--ink); outline-offset: var(--p); }
 .tabs { display: flex; flex-wrap: wrap; gap: calc(var(--p) * 2); }
 .tabs button { flex: 1 0 auto; max-width: 100%; padding: calc(var(--p) * 2) 0 calc(var(--p) * 3); font-weight: 600; color: var(--soft); text-align: center; box-shadow: inset 0 calc(var(--p) * -1) 0 var(--line); }
 .tabs [aria-current] { color: var(--ink); font-weight: 700; box-shadow: inset 0 calc(var(--p) * -2) 0 var(--red); }
@@ -254,6 +257,8 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 @media (max-width: 540px), (max-aspect-ratio: 1/1) {
   .film { inset: 0 0 auto; height: 54svh; }
   .hang, dialog.hang { inset: auto 0 0; width: 100%; max-height: 90svh; min-height: 50svh; }
+  /* It reaches up to the street, also where little is written. */
+  section.hang { min-height: max(50svh, min(calc(var(--p) * 240), calc(100svh - var(--p) * 6))); }
   .string, .shade, .eyelet, .tag::before, .tag::after { display: none; }
   .tag { margin: 0; --c: var(--p); }
   .frame { inset: calc(var(--p) * 4) calc(var(--p) * 4) 0; border-bottom: 0; }
@@ -267,7 +272,8 @@ legend { padding: 0; margin-bottom: calc(var(--p) * 3); }
 @media (max-width: 760px) { :root { font-size: 93.75%; } }
 @media (max-width: 380px) { .foot { gap: 0 0.7rem; font-size: 0.86rem; } }
 
-/* High contrast: the paper keeps its color there, so what is drawn on it keeps its own as well. */
+/* High contrast: the paper keeps its color there, so what is drawn on it keeps its own as well, and so does the ring around what the keyboard is on. */
 @media (forced-colors: active) {
+  :is(a, button, input, textarea):focus-visible, .choices input:focus + span { forced-color-adjust: none; }
   .close::before, .hold::before, .arrive li::before, .steps li::before, .dots i, .path li, .tabs [aria-current] { forced-color-adjust: none; }
 }
