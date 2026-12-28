@@ -1,6 +1,7 @@
 /**
  * The production server: the built page, the proof files and the endpoints
- * under /api. No framework, nothing stored, no request logged by this code.
+ * under /api. No framework, nothing stored, no request logged by this code
+ * except what somebody writes to us on purpose: see feedback.ts.
  * `npm run build && npm start`, and at Render `node server/index.ts`: see render.yaml
  */
 import { createHash } from "node:crypto";
@@ -13,6 +14,7 @@ import { extname, join, relative, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
+import * as feedback from "./feedback.ts";
 import { Limiter, visitor } from "./limit.ts";
 import * as links from "./links.ts";
 import * as payouts from "./payouts.ts";
@@ -25,6 +27,7 @@ import { type Share, answers, sent, shareOf, tooOften, usedUp } from "./traffic.
 type Run = (r: Request) => Promise<Response>;
 const API = new Map<string, Record<string, Run>>([
   ["/api/rpc", { POST: rpc.POST }],
+  ["/api/feedback", { POST: feedback.POST }],
   ["/api/links", { POST: links.POST }],
   ["/api/payouts", { POST: payouts.POST }],
   ...PATHS,

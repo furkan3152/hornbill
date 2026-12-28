@@ -6,6 +6,7 @@ import { waits } from "../film/turn.ts";
 import { NAME } from "../name.ts";
 import type { FarKeeper } from "../threads/wire.ts";
 import { IDLE } from "./App.tsx";
+import { Feedback } from "./Feedback.tsx";
 import { Home } from "./Home.tsx";
 import { type Exit, Out } from "./Out.tsx";
 import { SeeMine } from "./See.tsx";
@@ -32,6 +33,7 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
   const v = useSyncExternalStore(keeper.watch, keeper.view, keeper.view);
   const [chosen, setSize] = useState<Refill | null>(null);
   const [open, setOpen] = useState<{ sheet: "see" } | { sheet: "out"; way?: Exit } | null>(null);
+  const [telling, setTelling] = useState(false);
   const out = (way?: Exit) => setOpen({ sheet: "out", way });
   /** A step somebody went back to. */
   const [again, setAgain] = useState<"small" | "fill" | null>(null);
@@ -95,7 +97,8 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
   return (
     <>
       {step()}
-      {play && <p className="ribbon">Practice with play money</p>}
+      {play && <p className="ribbon">Practice with play money <button className="link" onClick={() => setTelling(true)}>Give feedback</button></p>}
+      {telling && <Feedback play onClose={() => setTelling(false)} />}
       {open?.sheet === "see" && <SeeMine {...place} onFinish={onClose} onClose={() => setOpen(null)} />}
       {open?.sheet === "out" && v.loose && <Out {...place} first={open.way} onBack={setWent} onTaken={() => setTaken(true)} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>

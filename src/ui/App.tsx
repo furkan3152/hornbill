@@ -5,6 +5,7 @@ import { NAME } from "../name.ts";
 import { OLD, isOld } from "../parts.ts";
 import { newPractice, openKeeper, player } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
+import { Feedback } from "./Feedback.tsx";
 import { Front, type Tale } from "./Front.tsx";
 import { Guide } from "./Guide.tsx";
 import type { Journey, Trip } from "./Journey.tsx";
@@ -26,7 +27,7 @@ const keepsOne = () => {
 export const IDLE: Shown = { name: "idle", loop: true };
 
 export function App() {
-  const [open, setOpen] = useState<"see" | "story" | "break" | "guide" | null>(null);
+  const [open, setOpen] = useState<"see" | "story" | "break" | "guide" | "feedback" | null>(null);
   const [page, setPage] = useState(0);
   const [leaf, setLeaf] = useState<SceneName>("idle");
   /** The front page shows how it goes the usual way, and then how it goes here. The rest is for whoever asks. */
@@ -119,12 +120,13 @@ export function App() {
             people={people}
             note={note}
             way={ready ? mended : play}
-            more={[...(ready ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back])]}
+            more={[...(ready ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back]), { text: "Give feedback", icon: "book", id: "feedback", go: () => setOpen("feedback") }]}
             doing={doing}
             wrong={wrong}
           />
         )}
       </Stage>
+      {open === "feedback" && <Feedback onClose={() => setOpen(null)} />}
       {open === "see" && <See onClose={() => setOpen(null)} onTry={practise} />}
     </Net>
   );

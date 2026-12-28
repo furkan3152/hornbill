@@ -139,7 +139,7 @@ The tests need no key. The fork tests, `quantum`, `test:browser` and `recover` n
 | [`src/core`](src/core) | The refill wallet, the pool, the seal, the list of suspects, the guards. No interface code |
 | [`src/threads`](src/threads) | Everything that takes time runs in workers, so the page never waits for it |
 | [`src/ui`](src/ui), [`src/film`](src/film) | The screens and the street in the snow |
-| [`server`](server) | Serves the page, answers questions about the small wallet, and asks the pool's index and relayer for it. It keeps nothing |
+| [`server`](server) | Serves the page, answers questions about the small wallet, and asks the pool's index and relayer for it. It keeps nothing but the answers people send as feedback |
 | [`scripts`](scripts) | Attack, measurement, recovery |
 | [`test`](test), [`docs`](docs) | Tests and explanations |
 
