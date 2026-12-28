@@ -23,6 +23,7 @@ beforeEach(async () => {
 afterEach(() => {
   open.splice(0).forEach((p) => p.close());
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it("asks our own server for the number of people, and leaves the long record alone", async () => {
@@ -47,6 +48,8 @@ it("reads the record once for everybody who practises, asks again when that went
 });
 
 it("hands over a refill wallet with play money, each time a new one", async () => {
+  // On the day of the record: later on nobody in it is new any more.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 24, 12) });
   const [one, two] = [await far.practise(), await far.practise()];
   open.push(one, two);
   const play = await reachKeeper<Practice>(one);
