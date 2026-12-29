@@ -17,7 +17,7 @@ BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_
 3. **Look up a wallet** takes any wallet on BNB Chain and shows who filled it, as anybody can.
 4. With Node.js: `npm ci && npm run circuits && npm run quantum` gets the pool's proof files (118 MB), makes a real deposit and a real refill on a copy of BNB Chain, and then attacks [the seal](docs/seal.md). The last step takes one to two minutes and needs no key.
 
-**Status, 25 December 2026:** the whole path runs in a real browser on a copy of BNB Chain mainnet, with the pool's real contracts, real proofs and the relayer's signed terms. For real money the app is still closed, because nobody from outside has audited it. Its real screens are behind [`#test`](https://hornbill.onrender.com/#test).
+**Status, 29 December 2026:** the whole path has run with our own money on BNB Chain mainnet: [15 USDT into the pool](https://bscscan.com/tx/0x66921f023405bb48119e45e33be31836d88427743c314e9af1ed46cfa659da56), and after 0xbow's approval [a refill of 5 USDT](https://bscscan.com/tx/0x9d509c7543b599c494522cbcc6193e744cab49eb033a6f2a6beef7f717d0578f). [What that run shows, and what not](docs/testing.md#with-real-money). For everybody else's money the app is still closed, because nobody from outside has audited it. Its real screens are behind [`#test`](https://hornbill.onrender.com/#test).
 
 ## The problem: one step back
 

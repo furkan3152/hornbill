@@ -17,6 +17,18 @@ Overcoat moves people's money, so we tried hard to break it. This page says what
 
 On the copy, the money is played, and so are 0xbow's approval of the new deposit and the relayer's own transaction. Everything else is the real thing.
 
+## With real money
+
+On 25 December 2026 we walked the way once on BNB Chain mainnet, in the released app, with 15 USDT of our own:
+
+| Time (UTC) | What | Transaction |
+| --- | --- | --- |
+| 04:56:24 | [The seal](seal.md) is set for the account | [0xdf5b…3475](https://bscscan.com/tx/0xdf5b6e5103f4b3975e8d374f799540f3061409adb61b71070222660f79503475) |
+| 04:56:59 | 15 USDT go into the pool | [0x6692…da56](https://bscscan.com/tx/0x66921f023405bb48119e45e33be31836d88427743c314e9af1ed46cfa659da56) |
+| 05:52:29 | 0xbow has approved the deposit, and its relayer pays 5 USDT to the small wallet, for a fee of 0.048 USDT | [0x9d50…578f](https://bscscan.com/tx/0x9d509c7543b599c494522cbcc6193e744cab49eb033a6f2a6beef7f717d0578f) |
+
+It shows that the way works, not that it hid us. The refill came 55 minutes after the deposit, against the app's advice, and [so soon the first guess is nearly always right](attack.md). Later that day we also sent money from the pool and from the small wallet to one and the same address, which ties the two together for good. Don't copy that part.
+
 ## Six rounds of attack
 
 On 25 December 2026 we took the released version six times and tried to break it: a server of ours that lies, silent nodes, a line that breaks at every step, two devices at once, clocks that are days off, other browser engines, screens from 280 to 3,840 pixels, the keyboard alone, and every sentence against the code. What a round found was repaired and released before the next one began.
