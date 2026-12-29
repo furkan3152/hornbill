@@ -10,7 +10,7 @@ import { inMemory } from "../../src/shelf.ts";
 import { storeOn } from "../../src/store.ts";
 import { mined, startAnvil } from "./anvil.ts";
 import { ForkServices, localCircuits } from "./fork-pool.ts";
-import { upstream } from "./upstream.ts";
+import { upstream } from "../../server/copy/upstream.ts";
 
 /** One of the largest USDT holders on BNB Chain. */
 const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";

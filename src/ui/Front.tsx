@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { onTestNet } from "../core/config.ts";
 import type { SceneName } from "../film/clips.ts";
 import { NAME, doc } from "../name.ts";
 import { Links, Paper, Tabs, type Way } from "./bits.tsx";
@@ -29,7 +30,7 @@ export function Front({ tale, onTale, onTouch, people, note, way, more, doing, w
     <section className="hang front" aria-label={NAME} onFocus={onTouch} onPointerDown={onTouch}>
       <Paper top={<p className="top"><b>{NAME}</b>{note && <span>{note}</span>}</p>}>
         <h1>They see your pocket. Not your savings.</h1>
-        <p className="lead">{NAME} refills the small wallet you pay with, out of a shared pool: Privacy Pools on BNB Chain.</p>
+        <p className="lead">{onTestNet() ? "A copy of BNB Chain with the real Privacy Pools contracts. Only the money is not real." : `${NAME} refills the small wallet you pay with, out of a shared pool: Privacy Pools on BNB Chain.`}</p>
         <hr />
         <Tabs options={TABS} value={tale} onChange={onTale} />
         {/* They share one cell, also with what went wrong, so the tag keeps its height and the button its place. */}

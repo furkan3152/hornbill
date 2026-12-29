@@ -63,7 +63,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 const TOO_MANY = "This wallet has had more payments than we can read, so we cannot tell whether it is tied to your other wallets. Take a new one.";
 /** What a small wallet gives away. `ask` names that address only, never the wallets it is compared with. */
-export async function readPocket(client: Pick<PublicClient, "getBalance" | "getCode">, at: Address, own: readonly Address[], ask: (of: Address) => Promise<Partners> = partners): Promise<Pocket> {
+export async function readPocket(client: Pick<PublicClient, "getBalance" | "getCode">, at: Address, own: readonly Address[], ask: (of: Address) => Promise<Partners> = (of) => partners(of)): Promise<Pocket> {
   const [bnb, found] = await Promise.all([client.getBalance({ address: at }), ask(at).catch((e: unknown) => (e instanceof Never ? e : null)), assertPersonal(client, at)]);
   const needsGas = bnb < ENOUGH_BNB;
   const known = found instanceof Never ? null : found;
@@ -73,8 +73,8 @@ export async function readPocket(client: Pick<PublicClient, "getBalance" | "getC
   return { link: known.with.length ? "apart" : "new", needsGas };
 }
 
-async function partners(of: Address): Promise<Partners> {
-  const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }), signal: AbortSignal.timeout(30_000) });
+export async function partners(of: Address, at = "/api/links"): Promise<Partners> {
+  const res = await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }), signal: AbortSignal.timeout(30_000) });
   const said = (await res.json()) as Partial<Partners> & { error?: string };
   // Our own words: nobody has given this server a key, or it answers no more today.
   if ((res.status === 501 || res.status === 429) && said.error) throw new Never(said.error);

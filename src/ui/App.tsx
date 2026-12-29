@@ -1,9 +1,10 @@
 import { Component, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { STORAGE_KEY, isOpen } from "../core/config.ts";
+import { STORAGE_KEY, isOpen, onTestNet } from "../core/config.ts";
 import type { SceneName } from "../film/clips.ts";
 import { NAME } from "../name.ts";
 import { OLD, isOld } from "../parts.ts";
-import { newPractice, openKeeper, player } from "../threads/desk.ts";
+import { testKeys } from "../shelf.ts";
+import { newPractice, openKeeper, player, testCopy } from "../threads/desk.ts";
 import { Break } from "./Break.tsx";
 import { Feedback } from "./Feedback.tsx";
 import { Front, type Tale } from "./Front.tsx";
@@ -19,7 +20,7 @@ const loadJourney = () => import("./Journey.tsx").then((m) => m.Journey);
 /** Whoever has money in a refill wallet gets to it, also while nobody else may start. */
 const keepsOne = () => {
   try {
-    return localStorage.getItem(STORAGE_KEY) !== null;
+    return onTestNet() ? testKeys().length > 0 : localStorage.getItem(STORAGE_KEY) !== null;
   } catch {
     return false;
   }
@@ -45,6 +46,18 @@ export function App() {
     return () => clearTimeout(t);
   }, []);
 
+  // A new copy knows nothing of what was done on the one before it, so the page begins anew as well.
+  useEffect(() => {
+    if (!onTestNet()) return;
+    const t = setInterval(() => void (async () => {
+      const { id } = (await (await fetch("/api/test")).json()) as { id?: string };
+      const mine = await testCopy();
+      if (id && mine && id !== mine) location.reload();
+    })().catch(() => {}), 60_000);
+    void testCopy().catch(() => {});
+    return () => clearInterval(t);
+  }, []);
+
   const scene = useMemo<Shown>(() => {
     if (open === "guide") return { name: leaf, loop: true };
     if (open === "story") return { name: PAGES[page]!.scene, loop: true };
@@ -58,7 +71,7 @@ export function App() {
   /** Puts the keyboard on a button that is there again, a moment later: the page may still have to draw it. */
   const focus = (id: string) => setTimeout(() => document.getElementById(id)?.focus(), 60);
   const start = (old?: boolean) =>
-    void run("Opening", async () => {
+    void run(onTestNet() ? "Starting the testnet" : "Opening", async () => {
       // Without it there is no proof, so nobody may pay in and find out then. Whoever has paid in already still gets to the 12 words.
       if (typeof WebAssembly === "undefined" && !mine) throw new Error("This browser has WebAssembly switched off, as some private or locked modes do. Without it no money can go into the pool or come out again. Nothing has moved. Switch it on, or open this page in another browser.");
       const [On, keeper] = await Promise.all([loadJourney(), openKeeper()]);
@@ -97,7 +110,7 @@ export function App() {
   /** The way out is open to whoever has the words of a refill wallet, on any device. */
   const back: Way = { text: "I have 12 words", icon: "pocket", go: () => start(true) };
   const front = !going && open !== "story" && open !== "break" && open !== "guide";
-  const note = !isTest() ? undefined : ready ? "A test with real money" : "No real money yet";
+  const note = onTestNet() ? "Test money only" : !isTest() ? undefined : ready ? "A test with real money" : "No real money yet";
   return (
     <Net>
       <Stage scene={scene} next="covered" onEnded={ended}>
@@ -112,6 +125,13 @@ export function App() {
         ) : null}
         {/* On a phone there is no room for it on the tag. */}
         {front && <p className="sky"><b>{NAME}</b>{note && <span>{note}</span>}</p>}
+        {/* Plain links: the page is loaded anew, so nothing of one side is left on the other. */}
+        {front && (
+          <nav className="nets" aria-label="Network">
+            <a href="/" aria-current={onTestNet() ? undefined : "page"}>Mainnet</a>
+            <a href="/?testnet" aria-current={onTestNet() ? "page" : undefined}>Testnet</a>
+          </nav>
+        )}
         {front && (
           <Front
             tale={tale}
@@ -120,7 +140,7 @@ export function App() {
             people={people}
             note={note}
             way={ready ? mended : play}
-            more={[...(ready ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back]), { text: "Give feedback", icon: "book", id: "feedback", go: () => setOpen("feedback") }]}
+            more={[...(ready && !onTestNet() ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back]), { text: "Give feedback", icon: "book", id: onTestNet() ? "tell" : "feedback", go: () => setOpen("feedback") }]}
             doing={doing}
             wrong={wrong}
           />

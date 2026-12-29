@@ -86,10 +86,24 @@ export const STORAGE_KEY = "refill-wallet";
 const env = (import.meta as { env?: Record<string, string | undefined> }).env;
 export const PUBLIC_NODES: readonly string[] = env?.VITE_PUBLIC_NODES?.split(",") ?? ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org", "https://bsc-dataseed1.defibit.io"];
 
+/**
+ * Whether the page is on the test network, a copy of BNB Chain with test money. It
+ * stands in the page's address, so a link leads there and no page ever changes sides
+ * while it is open.
+ */
+export const onTestNet = (): boolean => /[?&]testnet(&|=|$)/.test(globalThis.location?.search ?? "");
+/** Everything that is asked of the test network goes to our own server. `id`: which copy it is. */
+export const copyAt = (origin: string, id: string) => {
+  const at = `${origin}/api/test/${id}`;
+  return { ours: `${at}/rpc`, nodes: [`${at}/node`], services: { asp: `${at}/asp`, relayer: `${at}/relayer`, home: `${at}/relayer` }, links: `${at}/links`, payouts: `${at}/payouts`, gift: `${at}/gift`, approve: `${at}/approve` };
+};
+/** Where the browser keeps the refill wallet of the test network, one for each copy. */
+export const TEST_KEY = "test-wallet:";
+
 /** Whether everyone may put money in. False until the whole way has been walked with our own. */
 const OPEN = false;
 /** We walk it first, on the page with #test at the end of its address. The way out never asks this. */
-export const isOpen = (): boolean => OPEN || !!env?.VITE_PUBLIC_NODES || globalThis.location?.hash === "#test";
+export const isOpen = (): boolean => OPEN || onTestNet() || !!env?.VITE_PUBLIC_NODES || globalThis.location?.hash === "#test";
 /**
  * Where the page asks the pool's index and relayer: through the server it came from,
  * so that 0xbow does not see this device's IP address. Only money that goes home is

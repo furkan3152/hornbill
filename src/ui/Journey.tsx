@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type Refill, isOpen } from "../core/config.ts";
+import { type Refill, isOpen, onTestNet } from "../core/config.ts";
 import type { View } from "../core/keeper.ts";
 import type { Practice } from "../core/practice.ts";
 import { waits } from "../film/turn.ts";
@@ -97,8 +97,8 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
   return (
     <>
       {step()}
-      {play && <p className="ribbon">Practice with play money <button className="link" onClick={() => setTelling(true)}>Give feedback</button></p>}
-      {telling && <Feedback play onClose={() => setTelling(false)} />}
+      {(play || onTestNet()) && <p className="ribbon">{play ? "Practice with play money" : "Testnet, no real money"} <button className="link" onClick={() => setTelling(true)}>Give feedback</button></p>}
+      {telling && <Feedback play={!!play} onClose={() => setTelling(false)} />}
       {open?.sheet === "see" && <SeeMine {...place} onFinish={onClose} onClose={() => setOpen(null)} />}
       {open?.sheet === "out" && v.loose && <Out {...place} first={open.way} onBack={setWent} onTaken={() => setTaken(true)} onClose={() => setOpen(null)} onForgot={onClose} />}
     </>

@@ -4,7 +4,7 @@
  */
 import { type Address, type Hex, type PublicClient, createPublicClient, erc20Abi, http, isAddress } from "viem";
 import { bsc } from "viem/chains";
-import { POOL, PP_USDT_ROUTER, USDC, USDT } from "./core/config.ts";
+import { POOL, PP_USDT_ROUTER, USDC, USDT, copyAt } from "./core/config.ts";
 import { COMPANY, isPersonal } from "./core/pocket.ts";
 
 export interface Filled {
@@ -29,9 +29,9 @@ const COINS: unknown[] = ["USDT", "USDC", "BNB"];
 const MOST = 5;
 const unread = () => new Error("The history of this address could not be read. Try again in a minute.");
 
-const ours = (): Reader => createPublicClient({ chain: bsc, transport: http(`${location.origin}/api/rpc`), batch: { multicall: true } });
-async function askLinks(of: Address): Promise<{ last?: unknown; complete?: unknown }> {
-  const res = await fetch("/api/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }), signal: AbortSignal.timeout(30_000) });
+const nodeAt = (url: string): Reader => createPublicClient({ chain: bsc, transport: http(url), batch: { multicall: true } });
+async function askLinks(of: Address, at: string): Promise<{ last?: unknown; complete?: unknown }> {
+  const res = await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ of }), signal: AbortSignal.timeout(30_000) });
   // Trying again in a minute does not help when the server lacks the key for this, or has given too much today. It says so itself.
   const said = [429, 501, 503].includes(res.status) && ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
   if (said) throw new Error(said);
@@ -40,7 +40,7 @@ async function askLinks(of: Address): Promise<{ last?: unknown; complete?: unkno
 }
 
 /** The newest first, each wallet once. `complete`: nothing older was left out. */
-export async function oneStepBack(of: Address, chain: Reader = ours(), ask = askLinks): Promise<{ filled: Filled[]; complete: boolean }> {
+export async function oneStepBack(of: Address, chain: Reader = nodeAt(`${location.origin}/api/rpc`), ask = (of: Address) => askLinks(of, "/api/links")): Promise<{ filled: Filled[]; complete: boolean }> {
   const { last, complete } = await ask(of);
   if (!Array.isArray(last)) throw unread();
   const filled = await Promise.all(
@@ -57,3 +57,9 @@ export async function oneStepBack(of: Address, chain: Reader = ours(), ask = ask
   );
   return { filled, complete: complete === true };
 }
+
+/** The same on the test network, where only what has happened on this copy is known. */
+export const oneStepBackOn = (copy: string, of: Address) => {
+  const { ours, links } = copyAt(location.origin, copy);
+  return oneStepBack(of, nodeAt(ours), (of) => askLinks(of, links));
+};

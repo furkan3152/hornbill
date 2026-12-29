@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
-import { FAR, LEAST_IN, LINKED, REFILLS, type Refill, UNREAD } from "../core/config.ts";
+import { FAR, LEAST_IN, LINKED, REFILLS, type Refill, UNREAD, onTestNet } from "../core/config.ts";
 import type { Attempt } from "../core/spend.ts";
 import { NAME } from "../name.ts";
 import { remind } from "../remind.ts";
@@ -27,7 +27,7 @@ export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, 
   /** This page only ever tries it again as it was. */
   const late = awaited(v);
   const size = late && !late.home ? (Number(BigInt(late.usdt) / ONE) as Refill) : chosen;
-  const moment = { size, now: Date.now() / 1000, play: !!play, came, skipping, paying, taken };
+  const moment = { size, now: Date.now() / 1000, play: !!play, test: onTestNet(), came, skipping, paying, taken };
   const { c, reach, high, early, spent, meanwhile, going, busy, draw, from, days, worth, payable } = read(v, moment);
   const say = sayNow(v, moment);
   const [tries, setTries] = useState(0);
@@ -144,9 +144,10 @@ export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, 
       {asking && (
         <Sheet title={asking.why === "high" ? "You would be easy to pick out" : asking.why === "early" ? "Too early" : "Its history could not be read"} onClose={() => setAsking(null)}>
           <p>{asking.why === "early" ? `Whoever knows ${NAME} looks for refills on the first day it says go. In our test they named the right wallet in 95% of those, and in about half to two thirds on a random day. A refill stays on the chain for good.` : asking.why === "high" ? `${asking.place === 1 ? "Nobody else" : `Only ${before(asking.place)}`} would be suspected before you, so whoever looks closely gets to you ${asking.place === 1 ? "at once" : "soon"}. And a refill stays on the chain for good. ${spent ? "Waiting does not change that here. Better take a new small wallet." : from === null ? "Waiting alone may not change that." : `Better wait until there are at least ${FAR - 1}.`}` : UNREAD}</p>
+          {onTestNet() && <p className="hint">This is test money, so go on and see how it works.</p>}
           <div className="row">
-            <Pays className="plain" sleeps go={() => void refill(asking.why === "unread")}>Refill anyway</Pays>
-            <button className="go" onClick={() => setAsking(null)}>{asking.why === "high" && (spent || from === null) ? "Not now" : "Wait"}</button>
+            <Pays className={onTestNet() ? "go" : "plain"} sleeps go={() => void refill(asking.why === "unread")}>Refill anyway</Pays>
+            <button className={onTestNet() ? "plain" : "go"} onClick={() => setAsking(null)}>{asking.why === "high" && (spent || from === null) ? "Not now" : "Wait"}</button>
           </div>
         </Sheet>
       )}

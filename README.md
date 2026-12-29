@@ -12,9 +12,10 @@ BNB Privacy Hackathon, track _Privacy Pools: Private Payments, Swaps, and Yield_
 
 ## Try it, without a wallet
 
-1. [Open the app](https://hornbill.onrender.com) and press **Try it with play money**. You walk the whole way, among the people who are really in the pool. The free server sleeps when nobody visits, so the first load can take half a minute.
-2. **Look up a wallet** takes any wallet on BNB Chain and shows who filled it, as anybody can.
-3. With Node.js: `npm ci && npm run circuits && npm run quantum` gets the pool's proof files (118 MB), makes a real deposit and a real refill on a copy of BNB Chain, and then attacks [the seal](docs/seal.md). The last step takes one to two minutes and needs no key.
+1. [Open the app](https://hornbill.onrender.com) and press **Try it with play money**. You walk the whole way, among the people who are really in the pool.
+2. Switch to **[Testnet](https://hornbill.onrender.com/?testnet)**, at the top of the page. It is our own copy of BNB Chain with the pool's real contracts, since Privacy Pools v2 has no official testnet on BNB Chain. Twelve words, a deposit, a refill and the way out are real transactions with real proofs there; only the money is not real. The page hands out test USDT and BNB. We approve each deposit within a minute in 0xbow's place, and we send refills in the relayer's place, on terms the live relayer has signed. A copy lasts until the server restarts, then everybody begins anew.
+3. **Look up a wallet** takes any wallet on BNB Chain and shows who filled it, as anybody can.
+4. With Node.js: `npm ci && npm run circuits && npm run quantum` gets the pool's proof files (118 MB), makes a real deposit and a real refill on a copy of BNB Chain, and then attacks [the seal](docs/seal.md). The last step takes one to two minutes and needs no key.
 
 **Status, 25 December 2026:** the whole path runs in a real browser on a copy of BNB Chain mainnet, with the pool's real contracts, real proofs and the relayer's signed terms. For real money the app is still closed, because nobody from outside has audited it. Its real screens are behind [`#test`](https://hornbill.onrender.com/#test).
 

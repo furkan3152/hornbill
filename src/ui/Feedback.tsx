@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { onTestNet } from "../core/config.ts";
 import { Choices, Sheet, useAction } from "./bits.tsx";
 
 const CLEAR = [["yes", "Yes"], ["partly", "Partly"], ["no", "No"]] as const;
@@ -16,7 +17,7 @@ export function Feedback({ play, onClose }: { /** Asked during the practice run.
     void run("Sending", async () => {
       // It must not leave this device, not even to be refused.
       if ((await import("../secret.ts")).secret(text)) throw new Error("This looks like the words of a wallet. Never send them to anybody. Take them out.");
-      const res = await fetch("/api/feedback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clear, use, text, play: !!play }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      const res = await fetch("/api/feedback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clear, use, text, play: !!play, test: onTestNet() }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
       if (!res?.ok) throw new Error((await res?.json().catch(() => null))?.error ?? "That did not arrive. Try again in a minute.");
       setSent(true);
     });

@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { NAME, doc } from "../name.ts";
 import type { Filled } from "../see.ts";
-import { player } from "../threads/desk.ts";
+import { player, testCopy } from "../threads/desk.ts";
 import type { Play } from "../threads/play.ts";
 import type { Place } from "./Journey.tsx";
 import { Sheet, TxLink, amount, cents, current, same, short, useAction, when } from "./bits.tsx";
@@ -40,7 +40,7 @@ function behind(f: Filled): Card {
   return { who: short(f.from), kind: "open", lines: [got, holds, `${f.made.toLocaleString("en-US")} ${f.made === 1 ? "transaction" : "transactions"}, all there to read`] };
 }
 type Back = Awaited<ReturnType<Play["behind"]>>;
-const look = async (typed: string): Promise<Back> => (await player()).behind(typed);
+const look = async (typed: string): Promise<Back> => (await player()).behind(typed, await testCopy());
 const Found = ({ found: { of, ...found }, who }: { who?: string; found: Back }) =>
   found.filled[0] ? (
     <>

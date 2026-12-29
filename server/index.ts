@@ -22,6 +22,7 @@ import { NAME } from "../src/name.ts";
 import { PATHS } from "./pool.ts";
 import * as rpc from "./rpc.ts";
 import { HEADERS } from "./headers.ts";
+import { testNet } from "./test-net.ts";
 import { type Share, answers, sent, shareOf, tooOften, usedUp } from "./traffic.ts";
 
 type Run = (r: Request) => Promise<Response>;
@@ -32,6 +33,10 @@ const API = new Map<string, Record<string, Run>>([
   ["/api/payouts", { POST: payouts.POST }],
   ...PATHS,
 ]);
+/** A copy of BNB Chain to try everything on. It has the same addresses once more, behind /api/test/ and its number. */
+const test = testNet();
+API.set("/api/test", { GET: test.which });
+const TEST = { GET: test.pass, POST: test.pass };
 /** These have limits of their own for what they send. */
 const LIMITED = new Set(PATHS.map(([path]) => path));
 const MAX_BODY = 200_000;
@@ -116,15 +121,16 @@ function say(res: ServerResponse, status: number, error: string, more: Record<st
 
 /** Answers whatever is asked under /api/. */
 export async function api(path: string, req: IncomingMessage, res: ServerResponse) {
-  const methods = API.get(path);
+  const onCopy = path.startsWith("/api/test/");
+  const methods = onCopy ? TEST : API.get(path);
   if (!methods) return say(res, 404, "There is nothing at this address.");
-  const run = methods[req.method ?? ""];
+  const run = (methods as Record<string, Run>)[req.method ?? ""];
   if (!run) return say(res, 405, "This address does not take that method.", { allow: Object.keys(methods).join(", ") });
   if (!fromOurPage(req)) return say(res, 403, OURS, { connection: "close" });
   const who = whois(req);
   if (!requests.take(who)) return say(res, 429, "Too many requests. Wait a minute.", { "retry-after": requests.wait, connection: "close" });
   if ([...coming.values()].filter((w) => w === who).length >= MAX_COMING_EACH) return say(res, 429, "Too many requests at once.", { "retry-after": 1, connection: "close" });
-  const from = LIMITED.has(path) ? null : answers;
+  const from = onCopy || LIMITED.has(path) ? null : answers;
   // With room for an ordinary answer, so nobody gets half of one again and again.
   const no = from && usedUp(from, who, 100_000);
   // Without a time to come back at: viem would wait that long, and everything else on the page with it.
@@ -226,6 +232,7 @@ if (process.argv[1] === import.meta.filename) {
   // Whoever is being answered, maybe about a payment, still gets the answer. Nobody new comes in, and the program ends with the last one.
   const stop = () => {
     server.close();
+    test.stop();
     setInterval(() => server.closeIdleConnections(), 200).unref();
     setTimeout(() => server.closeAllConnections(), 20_000).unref();
   };

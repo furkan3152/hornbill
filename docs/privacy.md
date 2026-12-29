@@ -48,6 +48,8 @@ If a public node compares notes with our server, the split is gone. After a priv
 - **Home in private.** The relayer has to know whom it pays, and our server must not hear that. So your browser asks the relayer itself, and 0xbow sees the address that gets the money next to your IP address. A new address keeps your savings wallet out of it.
 - **"What do they see?"** Our server hears the wallet you type and the wallets that filled it.
 
+**On the testnet** nothing is private. All questions, and the test transactions too, go to our own server, where the copy of BNB Chain runs. 0xbow's relayer hears the address of the test wallet when it is asked for its fee. The test wallet is kept apart from a real one in your browser. Never send real money to it.
+
 ## What can still give you away
 
 The numbers are from 23 and 24 December 2026.

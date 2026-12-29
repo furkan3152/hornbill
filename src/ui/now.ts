@@ -39,6 +39,8 @@ export interface Moment {
   size: Refill;
   now: number;
   play?: boolean;
+  /** On the test network. */
+  test?: boolean;
   /** The payment that has just come in. `home`: it was no refill. */
   came?: { usdt: number; home?: boolean; /** Its place on the list of suspects, when it was paid against the warning. */ easy?: number } | null;
   skipping?: boolean;
@@ -172,10 +174,10 @@ export function sayNow(v: View, m: Moment): Now {
   const checked = waiting.filter((n) => !n.asks);
   /** 0xbow promises an answer within 7 days. */
   const late = !play && !v.doubt && checked.some((n) => now - n.time > 7 * DAY);
-  const checks = say("0xbow checks your money", late ? `It promises an answer within 7 days, and that has passed. Write to ${WRITE}, or take the money out in public.` : play ? "A few seconds here. In real life often under an hour, at most 7 days." : "Often under an hour, at most 7 days. You can close this page meanwhile.", late ? "refused" : undefined, smaller ? ["instead"] : [], late);
+  const checks = say(m.test ? "Waiting for the yes" : "0xbow checks your money", late ? `It promises an answer within 7 days, and that has passed. Write to ${WRITE}, or take the money out in public.` : play ? "A few seconds here. In real life often under an hour, at most 7 days." : m.test ? "Here every deposit is approved within a minute. With real money 0xbow checks it first: often under an hour, at most 7 days." : "Often under an hour, at most 7 days. You can close this page meanwhile.", late ? "refused" : undefined, smaller ? ["instead"] : [], late);
   /** The money that is ready is too little for this refill, and more of it is waiting. */
   const soon = checked.length > 0 && size > reach;
-  if (checked.length && !(soon && reach >= REFILLS[0])) part({ text: `0xbow still checks${late ? ", longer than it promises" : ""}`, sum: usdtOf(checked, rate) }, () => checks);
+  if (checked.length && !(soon && reach >= REFILLS[0])) part({ text: `${m.test ? "Waiting for the yes" : "0xbow still checks"}${late ? ", longer than it promises" : ""}`, sum: usdtOf(checked, rate) }, () => checks);
   if (asked.length) part({ text: `0xbow wants to know more, so write to ${WRITE}`, sum: usdtOf(asked, rate) }, () => say("0xbow wants to know more", `It has not approved your money, and asks where it comes from. Write to ${WRITE}, or take the money out in public.`, "refused"));
   /** For more money, next to what is in already. */
   const room = BigInt(MOST_IN - LEAST_IN) * ONE >= usdtOf(inside(v), rate);
@@ -215,7 +217,7 @@ export function sayNow(v: View, m: Moment): Now {
     if (!c || draw) return say("Your next refill", v.unread ? `Your earlier payments could not be read, so nobody can count. ${NAME} tries again by itself.` : undefined, "pay");
     if (spent) return say("Time for a new small wallet", "All refills of one small wallet belong together. So let a new one get ready while you still pay from this one.", "small", [...anyway, ...pass]);
     if (high && smaller) return say("Too easy to pick out", `A refill of ${smaller} USDT hides better.`, "instead", [...anyway, ...pass]);
-    if (named || (early && !high)) return say(wait, `${high ? "By then more people may have paid in." : meanwhile ? "Pay from your old small wallet meanwhile." : "Enough people are here."} The day is picked at random, so it is harder to guess.${play ? " Here you can skip the wait." : ""}`, play ? "pass" : "remind", anyway);
+    if (named || (early && !high)) return say(wait, `${high ? "By then more people may have paid in." : meanwhile ? "Pay from your old small wallet meanwhile." : "Enough people are here."} The day is picked at random, so it is harder to guess.${play ? " Here you can skip the wait." : m.test ? " With test money you need not wait." : ""}`, play ? "pass" : m.test ? "anyway" : "remind", anyway);
     /** It leads to the address. Money that lies there already has a line of its own. */
     const more: Act[] = from === null && room && v.sealed !== false && !play ? ["fill"] : [];
     if (high) return say(from === null ? "Too easy to pick out" : "Too early", from === null ? `Waiting alone may not change that: few people come in and stay.${more.length ? " More money in the pool helps." : ""}` : `As people come in at the moment, it may be time ${when(c.enough!)}.`, play ? "pass" : "anyway", parts.some((p) => p.aside.act === "fill") ? [] : more, !play);

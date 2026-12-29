@@ -154,6 +154,7 @@ hr { width: 100%; margin: 0; border: 0; height: var(--p); background: repeating-
 @media (max-height: 600px) and (min-width: 541px) {
   .top { display: none; }
   .sky { display: block; text-align: left; }
+  .nets { top: auto; bottom: calc(var(--p) * 5); left: calc(44px + var(--p) * 9); }
 }
 /* One big button, the next step, and small below it whatever else can be done here. */
 .ways { display: grid; gap: calc(var(--p) * 4); margin-top: auto; position: sticky; bottom: 0; z-index: 1; padding: calc(var(--p) * 3) 0 var(--under); background: var(--paper) url("./look/paper.png") 0 0 / calc(var(--p) * 128); }
@@ -233,6 +234,9 @@ legend { float: left; width: 100%; padding: 0; margin-bottom: calc(var(--p) * 3)
 .path li { padding-top: calc(var(--p) * 5); background: linear-gradient(var(--line), var(--line)) 0 0 / 100% calc(var(--p) * 2) no-repeat; }
 .path .done { background-image: linear-gradient(var(--good), var(--good)); }
 .path .new { background-image: linear-gradient(var(--red), var(--red)); color: var(--ink); font-weight: 700; }
+.nets { position: absolute; left: calc(var(--p) * 7); top: calc(var(--p) * 7); display: flex; padding: calc(var(--p) * 2); gap: calc(var(--p) * 2); background: var(--paper); font-weight: 700; font-size: 0.9rem; }
+.nets a { min-height: 40px; display: grid; place-items: center; padding: 0 calc(var(--p) * 6); text-decoration: none; }
+.nets [aria-current] { background: var(--ink); color: var(--cream); }
 .ribbon { position: absolute; left: calc(44px + var(--p) * 6); bottom: calc(var(--p) * 9); padding: calc(var(--p) * 2) calc(var(--p) * 5); background: var(--paper); font-weight: 700; font-size: 0.9rem; }
 .trail { display: grid; gap: calc(var(--p) * 3); }
 .trail ol { list-style: none; display: grid; gap: calc(var(--p) * 3); }
@@ -266,6 +270,8 @@ legend { float: left; width: 100%; padding: 0; margin-bottom: calc(var(--p) * 3)
   .in { --under: calc(var(--p) * 8 + env(safe-area-inset-bottom)); margin: calc(var(--p) * 5) calc(var(--p) * 4) 0; padding: calc(var(--p) * 5) calc(var(--p) * 7) var(--under); }
   .hold { bottom: auto; top: 0; left: 0; }
   .ribbon { bottom: auto; top: calc(var(--p) * 5); }
+  .nets { left: calc(44px + var(--p) * 3); top: calc(var(--p) * 3); }
+  .nets a { padding: 0 calc(var(--p) * 4); }
   .top { display: none; }
   .sky { display: block; }
   .foot .link { min-height: 44px; }

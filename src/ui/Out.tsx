@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { PLAY, mostHome } from "../core/config.ts";
+import { PLAY, mostHome, onTestNet } from "../core/config.ts";
 import type { Place } from "./Journey.tsx";
-import { CENT, Choices, DUST, FeeTo, SAYS, Sheet, Tabs, amount, cents, inside, outside, same, whole } from "./bits.tsx";
+import { CENT, Choices, DUST, FeeTo, SAYS, Sheet, Tabs, amount, cents, inside, outside, same, whole, anyAddress } from "./bits.tsx";
 import { firstSize, underWay } from "./now.ts";
 
 const ONE = 10n ** 18n;
@@ -31,7 +31,7 @@ export function Out({ keeper, v, play, first, onBack, onTaken, onClose, onForgot
   if (!busy) top.current = mostHome(ready, v.rate ?? 0n);
   const most = top.current;
   /** A payment home that has not shown up is filled in, to try it again as it was. Otherwise a small sum, for nearly all of a deposit is easy to match to it. */
-  const [to, setTo] = useState<string>(open?.home ? open.to : "");
+  const [to, setTo] = useState<string>(() => (open?.home ? open.to : onTestNet() ? anyAddress() : ""));
   const [sum, setSum] = useState(String(open?.home ? BigInt(open.usdt) / ONE : Math.min(most, firstSize(v, null))));
   /** What somebody has ticked. The tick belongs to that text, so another one asks for a new tick. */
   const [read, setRead] = useState<string | null>(null);

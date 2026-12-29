@@ -18,7 +18,7 @@ it("writes one line with the answers and nothing about who sent them", async () 
   expect((await send({ clear: "yes", use: "maybe", text: "Nice.\nWhat is a pool?", play: true, name: "me" })).status).toBe(200);
   expect(lines).toHaveLength(1);
   expect(lines[0]).not.toMatch(/\n|1\.2\.3\.4|name/);
-  expect(JSON.parse(lines[0]!.replace(/^feedback /, ""))).toEqual({ clear: "yes", use: "maybe", play: true, text: "Nice. What is a pool?" });
+  expect(JSON.parse(lines[0]!.replace(/^feedback /, ""))).toEqual({ clear: "yes", use: "maybe", play: true, test: false, text: "Nice. What is a pool?" });
 });
 
 it("leaves out addresses, transactions and mail addresses", async () => {

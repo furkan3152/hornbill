@@ -22,7 +22,7 @@ export interface Play {
   /** How many wallets have paid USDT into the pool. */
   people(): Promise<number>;
   /** Who filled this wallet, as anybody can look it up. */
-  behind(typed: string): Promise<{ of: Address } & Awaited<ReturnType<typeof oneStepBack>>>;
+  behind(typed: string, /** Which copy of BNB Chain, on the test network. */ copy?: string): Promise<{ of: Address } & Awaited<ReturnType<typeof oneStepBack>>>;
   /** A refill wallet with play money, at the other end of this door. */
   practise(): Promise<MessagePort>;
   /** Makes up the accounts to be broken, so that they are there when somebody presses the button. */
@@ -57,9 +57,10 @@ export function run(port: Port, { read = () => fetchPublicRecord(servicesAt(loca
 
   const play: Play = {
     people: count,
-    async behind(typed) {
+    async behind(typed, copy) {
       const of = readAddress(typed);
-      return { of, ...(await (await import("../see.ts")).oneStepBack(of)) };
+      const see = await import("../see.ts");
+      return { of, ...(await (copy ? see.oneStepBackOn(copy, of) : see.oneStepBack(of))) };
     },
     async practise() {
       const keeper = createPractice({ record: await record(), wait });

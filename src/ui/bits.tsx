@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Address, type Hex, formatEther } from "viem";
-import { isOpen } from "../core/config.ts";
+import { isOpen, onTestNet } from "../core/config.ts";
 import type { Job, View } from "../core/keeper.ts";
 import { waits } from "../film/turn.ts";
 import { NEWER, PART, isOld, why } from "../parts.ts";
@@ -23,7 +23,9 @@ export const current = (v: View) => v.small.at(-1)?.at;
 /** What lies in the refill wallet itself, in USDT. Shares of the pool are left there when somebody's way out was interrupted. */
 export const outside = (v: View) => (v.loose ? v.loose.usdt + (v.loose.shares * (v.rate ?? 0n)) / 10n ** 18n : 0n);
 /** Whether real money is only here to test the way. */
-export const isTest = () => !isOpen() || location.hash === "#test";
+export const isTest = () => !onTestNet() && (!isOpen() || location.hash === "#test");
+/** For whoever only tests and has no wallet app at hand. Nobody has the key. */
+export const anyAddress = (): Address => `0x${[...crypto.getRandomValues(new Uint8Array(20))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 /** What the refill wallet is doing right now. */
 export const SAYS: Record<Job["step"], string> = {
   open: "Opening the pool",
@@ -169,6 +171,8 @@ export function Sheet({ title, step, onClose, busy = false, className = "", chil
 }
 
 export function TxLink({ hash, children }: { hash: Hex; children: ReactNode }) {
+  // Nobody but this site knows the transactions of the test network.
+  if (onTestNet()) return <span>{children}</span>;
   return <a href={`https://bscscan.com/tx/${hash}`} target="_blank" rel="noreferrer">{children}</a>;
 }
 
