@@ -43,6 +43,8 @@ export function Out({ keeper, v, play, first, onBack, onTaken, onClose, onForgot
     if (was.current?.home && !open && !v.job) onClose();
     was.current = open;
   }, [open, v.job]);
+  /** The newest deposit is the easiest to match. */
+  const fresh = !play && ready.some((n) => Date.now() / 1000 - n.since < 7 * 86_400);
   const missing = !play && !to.trim();
   const paid = (v.payments ?? []).length > 0;
   /** What a payment has left of a deposit names that payment. */
@@ -84,6 +86,8 @@ export function Out({ keeper, v, play, first, onBack, onTaken, onClose, onForgot
           <input value={sum} inputMode="numeric" onChange={(e) => setSum(e.target.value)} disabled={busy} />
           <small>{`At most ${most} at once: 1 to 2 USDT of each deposit can only come out in public. Nearly all you put in, or any sum soon after, is easy to match to you. So is your refill then.`}</small>
         </label>
+        {!busy && fresh && <p className="notice">You paid in less than a week ago. If money comes out now, anyone can guess that it is yours.</p>}
+        {!busy && sum.trim() !== "" && !(n >= 1 && n <= most) && <p className="error" role="status">{n > most ? `That is more than the ${most} USDT that can come out at once.` : "Only whole USDT, from 1 on."}</p>}
         {state}
         <div className="row"><button className="go" disabled={busy || missing || (unsure && !sure) || !(n >= 1 && n <= most)}>{n > 0 ? `Take out ${n} USDT` : "Take out"}</button></div>
       </form>

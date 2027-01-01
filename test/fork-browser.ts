@@ -148,21 +148,27 @@ try {
   await press("Put 500 play USDT into the pool");
   // Mostly one press leads to the drawn day. When too few others are in by then, the page names another one.
   const ready = page.getByRole("heading", { name: "Good to go", exact: true });
-  for (let i = 0; i < 6 && !(await ready.isVisible()); i++) {
-    await page.getByRole("button", { name: /^Skip (a day|\d+ days)$/ }).click();
+  // It counts real people in the pool, so on some days it names a smaller sum that hides better.
+  let sum = 20;
+  const smaller = page.getByRole("button", { name: /^Take \d+ instead$/ });
+  for (let i = 0; i < 8 && !(await ready.isVisible()); i++) {
+    if (await smaller.isVisible()) {
+      sum = Number((await smaller.innerText()).match(/\d+/)![0]);
+      await smaller.click();
+    } else await page.getByRole("button", { name: /^Skip (a day|a week|\d+ days)$/ }).click();
     await page.waitForTimeout(500);
-    await page.getByRole("heading", { name: /^(Good to go|Come back (tomorrow|in \d+ days))$/ }).waitFor({ timeout: 30_000 });
+    await page.getByRole("heading", { name: /^(Good to go|Too (early|easy to pick out)|Come back (tomorrow|in \d+ days))$/ }).waitFor({ timeout: 30_000 });
   }
   await ready.waitFor({ timeout: 30_000 });
-  await press("Refill 20 USDT");
-  await title("20 USDT arrived", 30_000);
-  await page.locator(".places", { hasText: "In your small wallet20.00 USDT" }).waitFor({ timeout: 30_000 });
+  await press(`Refill ${sum} USDT`);
+  await title(`${sum} USDT arrived`, 30_000);
+  await page.locator(".places", { hasText: `In your small wallet${sum}.00 USDT` }).waitFor({ timeout: 30_000 });
   await press("What do they see?");
   await sees("Refilled by Overcoat");
   await shot("practice-end");
   // The back button of a phone closes one thing after the other and stays on the page.
   await page.goBack();
-  await title("20 USDT arrived");
+  await title(`${sum} USDT arrived`);
   await page.goBack();
   await title("They see your pocket. Not your savings.");
   check(page.url() === new URL(SITE).href, `the back button led to ${page.url()}`);
@@ -238,7 +244,7 @@ try {
   const deposit = twin.view().pool!.waiting[0]!;
   await fork.approve(deposit.label);
   await look(page);
-  await sees(/would be suspected before you today/, 60_000);
+  await sees(/You would stand out/, 60_000);
   await shot("too-early");
   await press("Refill now anyway");
   await title("You would be easy to pick out");

@@ -234,8 +234,8 @@ describe("a small wallet on another device", () => {
 it("says of the count what it counts: how many would be suspected before this person", () => {
   const counts = (place: number) => Object.fromEntries([5, 10, 20, 50, 100].map((r) => [r, { place, others: 20, enough: null, lasts: 1 }])) as unknown as View["counts"];
   const home = (place: number) => show(Home as FunctionComponent<any>, { v: view({ counts: counts(place), small: [{ at: SMALL, since: 1, day: 5 }] }), size: 20 } as never).text;
-  expect(home(1)).toContain("0 others would be suspected before you today. You need at least 3.");
-  expect(home(7)).toContain("6 others would be suspected before you. Enough at a glance");
+  expect(home(1)).toContain("0 others look more likely than you to have sent this refill. You would stand out. It takes at least 3.");
+  expect(home(7)).toContain("6 others look more likely than you to have sent this refill. You blend in at a glance");
 });
 
 describe("after 12 words that somebody typed", () => {

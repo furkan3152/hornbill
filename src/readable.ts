@@ -14,6 +14,9 @@ function silent(e: BaseError): boolean {
   return !/revert/i.test(said) && (BUSY.includes(last.code!) || /header not found|missing trie node|internal error|rate limit|timeout/i.test(said));
 }
 
+/** The SDK puts an error of its own around what a node said and hands on only its words. */
+const overheard = (e: unknown) => e instanceof Error && e.name !== "Error" && !/revert/i.test(e.message) && /request failed|took too long|failed to fetch|header not found|missing trie node|internal error|limit exceeded|rate limit|timeout|resource (not|un)\s?available/i.test(e.message);
+
 /** The chain has looked at a step and refused it. */
 export const REFUSED = "BNB Chain would not accept this step. Look at your balances, then try again.";
 export const NO_ANSWER = "BNB Chain did not answer. Try again in a minute.";
@@ -67,5 +70,6 @@ export function readable(e: unknown): string {
   if (e instanceof TypeError || e instanceof SyntaxError || x.name === "AbortError" || x.name === "TimeoutError") return SILENT;
   // Ours are plain errors, and whole sentences.
   if (e instanceof Error && x.name === "Error" && x.code === undefined && /[.?!]$/.test(text)) return text.split("\n")[0]!.slice(0, 400);
+  if (overheard(e)) return NO_ANSWER;
   return "Something went wrong. Look at your balances, then try again.";
 }

@@ -118,7 +118,7 @@ export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, 
         {v.payments?.length === 0 && v.small.length === 1 && !came && !taken && <Path at={v.sent && !refills ? 2 : 3} />}
         {refills && size <= reach && (c ? (
           <p className={`total ${high ? "" : "fine"}`} aria-live="polite"><strong className="figure">{before(c.place)}</strong>{" "}
-            <span>{high ? `would be suspected before you today. You need at least ${FAR - 1}.` : "would be suspected before you. Enough at a glance, not for somebody who studies the pool."}</span></p>
+            <span>{`${c.place === 2 ? "looks" : "look"} more likely than you to have sent this refill. ${high ? `You would stand out. It takes at least ${FAR - 1}.` : "You blend in at a glance, not for somebody who studies the pool."}`}</span></p>
         ) : !v.unread && <p className="busy" role="status">Counting whom you can hide behind</p>)}
         {idle && returned && <p className="notice" role="status">{returned}</p>}
         {idle && v.trouble ? <p className="error" role="alert"><span>{v.trouble}</span>{tx} <button className="link" onClick={() => void keeper.hush()}>Close</button></p> : say.text && <p role="status"><span>{say.text}</span>{tx}</p>}

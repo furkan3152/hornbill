@@ -118,3 +118,9 @@ it("our own sentences pass as they are, also one that has come from another thre
   expect(readable(new Unconfirmed("0x1"))).toBe(own);
   expect(readable(Object.assign(new Error("insufficient funds for gas * price + value"), { code: -32000 }))).toContain("too little BNB");
 });
+
+it("hears a node that did not answer through the SDK, which hands on only its words", () => {
+  const wrapped = (text: string) => Object.assign(new Error(text), { name: "RegistrationCheckFailed" });
+  for (const text of ["HTTP request failed.\n\nStatus: 502", "An internal error was received.", "The request took too long to respond.", "Missing or invalid parameters.\n\nDetails: missing trie node 0c1b"]) expect(readable(wrapped(text))).toBe(DOWN);
+  for (const text of ["execution reverted: internal error", "no such account"]) expect(readable(wrapped(text))).toBe(UNKNOWN);
+});

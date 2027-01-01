@@ -35,7 +35,7 @@ const port = await new Promise<number>((r) => {
     s.close(() => r(port));
   });
 });
-const { client, proc, stop } = await startAnvil(port, ["--host", "127.0.0.1", "--fork-url", up.url, "--no-rate-limit", "--no-storage-caching", "--prune-history", "200", "--mixed-mining", "--block-time", "60"]);
+const { client, proc, stop } = await startAnvil(port, ["--host", "127.0.0.1", "--fork-url", up.url, "--no-rate-limit", "--no-storage-caching", "--prune-history", "200"]);
 const copy = new StandIns(client, `http://127.0.0.1:${port}`, await client.getBlockNumber());
 await client.impersonateAccount({ address: WHALE });
 await client.setBalance({ address: WHALE, value: parseEther("1000000") });
@@ -127,6 +127,7 @@ async function own(what: string, body: string, who: string, res: ServerResponse)
 const front = createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
   try {
+    await wake();
     const what = path.slice("/api/".length);
     if (!["gift", "approve", "node"].includes(what)) return await api(path, req, res);
     if (req.method !== "POST") return reply(res, 405, { error: "This address does not take that method." });
@@ -143,7 +144,16 @@ const front = createServer(async (req, res) => {
   }
 });
 
-/** The index reads two blocks behind, and here none comes by itself for a minute. */
+/** Blocks are only made while somebody is here, for the chain keeps some of each one in memory. A page takes a chain without a new block for a node that has fallen behind. */
+const FRESH_S = 45;
+let asked = 0;
+let waking: Promise<unknown> | null = null;
+const wake = () => {
+  asked = Date.now();
+  return (waking ??= client.getBlock().then((b) => (asked / 1000 - Number(b.timestamp) > FRESH_S ? client.mine({ blocks: 1 }) : undefined)).finally(() => (waking = null)));
+};
+
+/** The index reads two blocks behind, and here none comes by itself. */
 let last = await client.getBlockNumber();
 let quiet = 0;
 async function goOn() {
@@ -153,10 +163,10 @@ async function goOn() {
   if (quiet < 3 && ++quiet) last = head + 1n, await client.mine({ blocks: 1 });
 }
 let going = false;
-setInterval(() => going || ((going = true), void goOn().catch(() => {}).finally(() => (going = false))), 3_000);
+setInterval(() => going || Date.now() - asked > 60_000 || ((going = true), void goOn().catch(() => {}).finally(() => (going = false))), 3_000);
 /** The host has 512 MB for everything. When the copy takes too much of it, a fresh one is better than a site that falls over. */
 const MOST_MB = 220;
-setInterval(() => void readFile(`/proc/${proc.pid}/status`, "utf8").then((s) => Number(/VmRSS:\s+(\d+)/.exec(s)?.[1]) / 1024 > MOST_MB && end(), () => {}), 30_000);
+setInterval(() => void readFile(`/proc/${proc.pid}/status`, "utf8").then((s) => Number(/VmRSS:\s+(\d+)/.exec(s)?.[1]) / 1024 > MOST_MB && (console.log("The test network begins anew: its chain took too much memory."), end()), () => {}), 30_000);
 const end = () => (stop(), process.exit(0));
 proc.on("exit", () => process.exit(1));
 process.on("exit", stop);

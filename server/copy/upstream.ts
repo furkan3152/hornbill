@@ -21,8 +21,10 @@ export async function upstream(port = 0, { paid = process.env.BSC_RPC_URL, most 
   const ask = async (body: string) => {
     let last = '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"no node answered"}}';
     const line = nodes();
-    for (let i = 0; i < line.length * 2; i++) {
+    for (let i = 0; i < line.length * 3; i++) {
       const node = line[i % line.length]!;
+      // A node that is only busy answers a moment later, and most free ones no longer know what it was asked.
+      if (i && i % line.length === 0) await new Promise((r) => setTimeout(r, 400 * (i / line.length)));
       if (node === paid) asked++;
       try {
         const r = await fetch(node, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(5000) });
