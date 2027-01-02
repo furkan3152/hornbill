@@ -84,6 +84,8 @@ async function open(o: Parameters<typeof browser.newContext>[0]) {
   };
   return { page, press, title, sees, shot };
 }
+/** The last place on the card, once it shows this sum. */
+const pocket = (page: Page, usdt: number) => page.locator(".deal > li:last-child .much", { hasText: new RegExp(`^${usdt}$`) });
 /** The open page looks again, as it does after a change in another tab. */
 const look = (page: Page) => page.evaluate(() => void dispatchEvent(new StorageEvent("storage")));
 /** Watches the screen while something heavy runs. Says afterwards how long it stood still at the most, in milliseconds. */
@@ -139,17 +141,12 @@ try {
   log("looked one step back from a wallet that was filled the usual way");
 
   await press("Try it with play money", page.getByRole("dialog"));
-  await title("Your refill wallet");
-  await press("Go on");
-  await press("The one I use now");
-  await title("That one is tied to you");
-  await press("Use a new one");
-  await press("Send both (play money)");
-  await press("Put 500 play USDT into the pool");
+  await title("Put money in");
+  await press("Put 500 USDT in");
   // Mostly one press leads to the drawn day. When too few others are in by then, the page names another one.
   const ready = page.getByRole("heading", { name: "Good to go", exact: true });
   // It counts real people in the pool, so on some days it names a smaller sum that hides better.
-  let sum = 20;
+  let sum = 0;
   const smaller = page.getByRole("button", { name: /^Take \d+ instead$/ });
   for (let i = 0; i < 8 && !(await ready.isVisible()); i++) {
     if (await smaller.isVisible()) {
@@ -160,9 +157,11 @@ try {
     await page.getByRole("heading", { name: /^(Good to go|Too (early|easy to pick out)|Come back (tomorrow|in \d+ days))$/ }).waitFor({ timeout: 30_000 });
   }
   await ready.waitFor({ timeout: 30_000 });
-  await press(`Refill ${sum} USDT`);
+  const refill = page.getByRole("button", { name: /^Refill \d+ USDT$/ });
+  sum = Number((await refill.innerText()).match(/\d+/)![0]);
+  await refill.click();
   await title(`${sum} USDT arrived`, 30_000);
-  await page.locator(".places", { hasText: `In your small wallet${sum}.00 USDT` }).waitFor({ timeout: 30_000 });
+  await pocket(page, sum).waitFor({ timeout: 30_000 });
   await press("What do they see?");
   await sees("Refilled by Overcoat");
   await shot("practice-end");
@@ -253,7 +252,7 @@ try {
   await press("Refill anyway");
   await page.waitForTimeout(6_000);
   await shot("refilling");
-  await page.locator(".places", { hasText: "In your small wallet20.00 USDT" }).waitFor({ timeout: 120_000 });
+  await pocket(page, 20).waitFor({ timeout: 120_000 });
   await page.waitForTimeout(2_000);
   await shot("refilled");
   const waited = await paying();
@@ -263,8 +262,7 @@ try {
 
   await page.reload();
   await press("My refill wallet");
-  await page.getByRole("button", { name: "Change", exact: true }).click({ timeout: 60_000 });
-  await page.getByRole("radio", { name: "10", exact: true }).check();
+  await page.getByRole("radio", { name: "10", exact: true }).check({ timeout: 60_000 });
   // Nobody has come in since, so this small wallet hides no better than before.
   await title("Time for a new small wallet", 60_000);
   await shot("new-pocket");
@@ -274,8 +272,7 @@ try {
   await sees("Working out the proof on your device", 60_000);
   await page.reload();
   await press("My refill wallet");
-  await page.getByRole("button", { name: "Change", exact: true }).click({ timeout: 60_000 });
-  await page.getByRole("radio", { name: "10", exact: true }).check();
+  await page.getByRole("radio", { name: "10", exact: true }).check({ timeout: 60_000 });
   // Then it is handed over, the relayer keeps silent, and the page is closed again. The same payment can be tried again, and pays once.
   fork.relays = "not at all";
   await press("Refill this one anyway");
@@ -288,7 +285,7 @@ try {
   await shot("still-on-its-way");
   await press("Try the same again");
   await press("Refill anyway");
-  await page.locator(".places", { hasText: "In your small wallet30.00 USDT" }).waitFor({ timeout: 120_000 });
+  await pocket(page, 30).waitFor({ timeout: 120_000 });
   await press("What do they see?");
   await title("Looked up just now, as anybody can");
   await page.locator(".trail .shut", { hasText: "Privacy Pools" }).waitFor({ timeout: 30_000 });
@@ -310,7 +307,7 @@ try {
   await phone.press("Check it");
   await phone.page.getByLabel(/^It has had payments before/).fill(big.address);
   await phone.press("Check it");
-  await phone.page.locator(".places", { hasText: "In your small wallet30.00 USDT" }).waitFor({ timeout: 60_000 });
+  await pocket(phone.page, 30).waitFor({ timeout: 60_000 });
   await phone.shot("phone-home");
   await phone.press("Take money out");
   await phone.page.getByLabel("To which address").fill(reserve);

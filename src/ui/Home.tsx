@@ -4,9 +4,10 @@ import { FAR, LEAST_IN, LINKED, REFILLS, type Refill, UNREAD, onTestNet } from "
 import type { Attempt } from "../core/spend.ts";
 import { NAME } from "../name.ts";
 import { remind } from "../remind.ts";
+import { Crowd, Deal } from "./Deal.tsx";
 import type { Place } from "./Journey.tsx";
 import type { Exit } from "./Out.tsx";
-import { CENT, Choices, FeeTo, Links, Panel, Path, Pays, Sheet, TxLink, type Way, cents, outside, same } from "./bits.tsx";
+import { CENT, Choices, FeeTo, Links, Panel, Pays, Sheet, TxLink, type Way, brief, cents, current, inside, outside, same, short } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
 import { type Act, type Moment, awaited, before, read, sayNow, underWay } from "./now.ts";
 
@@ -19,8 +20,6 @@ export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, 
   const [skipping, setSkipping] = useState(false);
   /** Until the page knows how a refill ended. */
   const [paying, setPaying] = useState(false);
-  /** Another amount is being chosen. */
-  const [choosing, setChoosing] = useState(false);
   /** The refill that has just come in. */
   const [came, setCame] = useState<Moment["came"]>(null);
   const open = underWay(v);
@@ -58,7 +57,6 @@ export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, 
     const easy = high ? c?.place : undefined;
     setAsking(null);
     setCame(null);
-    setChoosing(false);
     // What is left afterwards must not choose another one.
     setSize(size);
     setPaying(true);
@@ -101,24 +99,33 @@ export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, 
     back: () => ({ text: outside(v) - v.loose!.usdt > CENT ? "Finish it" : "Send it back", icon: "house", off: busy, go: () => onOut("back") }),
     refused: () => ({ text: "Take it out", icon: "house", off: busy, go: () => onOut("public") }),
   };
-  const change = () => {
-    setChoosing(true);
-    setTimeout(() => document.querySelector<HTMLElement>('input[name="size"]:checked')?.focus());
-  };
   const tx = say.tx && <> <TxLink hash={say.tx}>Look at it</TxLink></>;
   const next = say.next && ways[say.next]();
   const idle = !going && !skipping;
   const linked = !!v.trouble?.endsWith(LINKED);
   /** The refills are what this page is about right now. */
   const refills = idle && !came && !late && !linked && reach >= REFILLS[0];
-  const also: Act[] = choosing && refills && ![say.next, ...say.also].includes("small") ? ["small", ...say.also] : say.also;
+  /** How many would be suspected before this person. */
+  const shown = refills && size <= reach && !!c;
+  const also: Act[] = refills && ![say.next, ...say.also].includes("small") ? [...say.also, "small"] : say.also;
   return (
     <>
       <Panel title={say.title} onClose={onClose}>
-        {v.payments?.length === 0 && v.small.length === 1 && !came && !taken && <Path at={v.sent && !refills ? 2 : 3} />}
-        {refills && size <= reach && (c ? (
-          <p className={`total ${high ? "" : "fine"}`} aria-live="polite"><strong className="figure">{before(c.place)}</strong>{" "}
-            <span>{`${c.place === 2 ? "looks" : "look"} more likely than you to have sent this refill. ${high ? `You would stand out. It takes at least ${FAR - 1}.` : "You blend in at a glance, not for somebody who studies the pool."}`}</span></p>
+        <Deal
+          savings={shown || (came && !came.home) ? ((came ? came.easy : high) ? { eye: "open", more: "Easy to guess" } : { eye: "shut", sum: "•••" }) : { more: inside(v).length ? "Paid in" : undefined }}
+          pool={{
+            sum: v.unread && worth === 0n ? "?" : brief(worth),
+            more: shown ? <Crowd n={c!.place - 1} need={FAR - 1} /> : undefined,
+          }}
+          pocket={{ sum: v.holds ? brief(v.holds.usdt) : "…", more: `${meanwhile ? "New small wallet" : "Small wallet"} ${short(current(v)!)}`, lit: !!came && !came.home }}
+          first="done"
+          pays={came && !came.home ? String(came.usdt) : refills || going ? String(size) : undefined}
+          second={going ? "moves" : came && !came.home ? "done" : say.next === "pay" ? "next" : "wait"}
+        />
+        {refills && <Choices legend="Refill, in USDT" name="size" options={REFILLS.map((r) => ({ value: r, label: String(r) }))} value={size} onChange={setSize} disabled={busy} />}
+        {refills && size <= reach && (shown ? (
+          <p className={`total ${high ? "" : "fine"}`} aria-live="polite"><b>{before(c!.place)}</b>{" "}
+            <span>{`${c!.place === 2 ? "looks" : "look"} more likely than you to have sent this refill. ${high ? `You would stand out. It takes at least ${FAR - 1}.` : "You blend in at a glance, not for somebody who studies the pool."}`}</span></p>
         ) : !v.unread && <p className="busy" role="status">Counting whom you can hide behind</p>)}
         {idle && returned && <p className="notice" role="status">{returned}</p>}
         {idle && v.trouble ? <p className="error" role="alert"><span>{v.trouble}</span>{tx} <button className="link" onClick={() => void keeper.hush()}>Close</button></p> : say.text && <p role="status"><span>{say.text}</span>{tx}</p>}
@@ -128,16 +135,9 @@ export function Home({ keeper, v, play, taken, returned, size: chosen, setSize, 
           const way = a.act && ways[a.act]();
           return <p key={a.text} className="sum">{a.tx ? <TxLink hash={a.tx}>{a.text}</TxLink> : a.text}{a.sum !== undefined && <>: <b>{`${cents(a.sum)} USDT`}</b></>} {way && <button className="link" disabled={way.off} onClick={way.go}>{way.text}</button>}</p>;
         })}
-        {refills && (choosing
-          ? <Choices legend="Refill, in USDT" name="size" options={REFILLS.map((r) => ({ value: r, label: String(r) }))} value={size} onChange={setSize} disabled={busy} />
-          : <p className="sum">Refill: <b>{`${size} USDT`}</b> <button className="link" onClick={change}>Change</button></p>)}
-        <dl className="places">
-          <div><dt>{meanwhile ? "In the new small wallet" : "In your small wallet"}</dt><dd>{v.holds ? `${cents(v.holds.usdt)} USDT` : "…"}</dd></div>
-          <div><dt>In the pool</dt><dd>{v.unread && worth === 0n ? "not known" : `${cents(worth)} USDT`}</dd></div>
-        </dl>
         <nav className="ways" aria-label="Your wallet">
           {/* Each step is a button of its own, so that a press that began on one never ends on another when a new count comes in. */}
-          {next && <Pays key={next.text} className={`patch ${say.plain ? "" : "red"}`} sleeps={next.pays} off={next.off} go={next.go}><Icon name={next.icon} /><span>{next.text}</span></Pays>}
+          {next && <Pays key={next.text} className={`patch ${say.plain || say.next === "pass" || say.next === "anyway" ? "" : "red"}`} sleeps={next.pays} off={next.off} go={next.go}><Icon name={next.icon} /><span>{next.text}</span></Pays>}
           {idle && <Links of={also.map((a) => ways[a]())} />}
         </nav>
       </Panel>

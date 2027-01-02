@@ -1,5 +1,5 @@
 /** The steps on the way to the first refill. */
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { encode } from "uqr";
 import type { Address } from "viem";
 import { FAR, LEAST_IN, MOST_IN, PLAY, REFILLS, mostHome, onTestNet, playSmall } from "../core/config.ts";
@@ -8,8 +8,10 @@ import type { Pocket } from "../core/pocket.ts";
 import type { Question } from "../core/words.ts";
 import { NAME } from "../name.ts";
 import { gift } from "../threads/desk.ts";
+import { Deal } from "./Deal.tsx";
+import { Icon } from "./icons.tsx";
 import type { Place } from "./Journey.tsx";
-import { CENT, Copy, DUST, FeeTo, Panel, Path, Pays, SAYS, Whole, amount, anyAddress, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
+import { CENT, Copy, DUST, FeeTo, Links, Panel, Path, Pays, SAYS, Whole, amount, anyAddress, brief, cents, inside, isTest, outside, same, short, useAction } from "./bits.tsx";
 
 /** Two words that have changed places can open another wallet, one time in eighteen without any other sign. */
 const Empty = () => <p className="notice">Nothing here or in the pool. Expected money? Compare your 12 words with your paper.</p>;
@@ -177,36 +179,88 @@ function Code({ address }: { address: Address }) {
 /** Not round, for few in the pool have put in a round sum. From a wide range, for a narrow one that everybody can read here would be a mark of its own. */
 export const oddSum = () => `${400 + Math.floor(Math.random() * 590)}.${Math.floor(Math.random() * 10)}${1 + Math.floor(Math.random() * 9)}`;
 
-export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClose }: Place & { /** What has just come home. */ returned?: string | null; onDone: () => void; onOut: () => void; onWords: () => void; onClose: () => void }) {
-  const [agreed, setAgreed] = useState(!!play || onTestNet());
-  const test = onTestNet();
-  const { run, busy, status } = useAction();
+/** What the made-up savings hold, here and in server/copy/run.ts. */
+const STORE = "5,000";
+interface Filling extends Place {
+  /** What has just come home. */
+  returned?: string | null;
+  onDone: () => void;
+  onOut: () => void;
+  onWords: () => void;
+  /** Takes another small wallet. */
+  onSmall: () => void;
+  onClose: () => void;
+}
+/** What still fits next to the money that is in already. */
+const room = (v: View) => BigInt(MOST_IN) * 10n ** 18n - (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / 10n ** 18n;
+
+/** With play money and on the test network this page is the savings wallet as well, so one press does everything: the payment, and then the deposit. */
+function PutIn({ keeper, v, play, returned, onDone, onOut, onWords, onSmall, onClose }: Filling) {
   const { usdt, bnb } = v.loose!;
-  /** What still fits next to the money that is in already. */
-  const most = BigInt(MOST_IN) * 10n ** 18n - (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / 10n ** 18n;
+  const here = usdt >= BigInt(LEAST_IN) * 10n ** 18n && bnb > DUST;
+  const { run, busy, doing, wrong } = useAction();
+  /** It was pressed, and the money is on its way here. */
+  const [on, setOn] = useState(false);
+  const moves = busy || on;
+  const start = () => (onDone(), void keeper.start());
+  useEffect(() => {
+    if (on && here && !v.job) start();
+  }, [on, here, v.job]);
+  const go = () => {
+    if (here) return start();
+    void run("Your savings pay", async () => {
+      if (play) await play.give();
+      else await gift(v.address!);
+      setOn(true);
+      await keeper.look();
+    });
+  };
+  const at = v.small.at(-1)?.at;
+  const sum = usdt > CENT ? brief(usdt > room(v) ? room(v) : usdt) : play ? "500" : null;
+  return (
+    <Panel title="Put money in" step="fill" onClose={onClose}>
+      {returned && <p className="notice" role="status">{returned}</p>}
+      <Deal
+        savings={{ sum: STORE, more: play ? "Play money" : "Test money" }}
+        pool={{ sum: brief(usdtIn(v) - outside(v)) }}
+        pocket={{ sum: v.holds ? brief(v.holds.usdt) : "0", more: at && `Small wallet ${short(at)}` }}
+        first={moves ? "moves" : "next"}
+        goes={sum ?? "400+"}
+      />
+      <p>{play ? "Nothing here is real, except the people in the pool." : "This page plays your savings wallet. The pool’s contracts and the proofs are the real ones."} Put in much and take out little: that is harder to match. The rest stays yours.</p>
+      {wrong}
+      <Trouble v={v} />
+      <FeeTo v={v} />
+      <nav className="ways" aria-label="Put money in">
+        <button className="patch red" disabled={moves || !!v.job} onClick={go}><Icon name="crowd" /><span aria-live="polite">{moves ? `${doing ?? "Your savings pay"}…` : sum ? `Put ${sum} USDT in` : "Put test money in"}</span></button>
+        {!moves && <Links of={[...(usdt > CENT ? [{ text: "Send it back", icon: "house" as const, go: onOut }] : []), ...(play ? [] : [{ text: "Use my own pocket", icon: "pocket" as const, go: onSmall }, { text: "My 12 words", icon: "book" as const, go: onWords }])]} />}
+      </nav>
+    </Panel>
+  );
+}
+
+export const Fill = (p: Filling) => (p.play || onTestNet() ? <PutIn {...p} /> : <PayIn {...p} />);
+
+function PayIn({ keeper, v, returned, onDone, onOut, onWords, onClose }: Filling) {
+  const [agreed, setAgreed] = useState(false);
+  const { usdt, bnb } = v.loose!;
+  const most = room(v);
   const enough = usdt >= BigInt(LEAST_IN) * 10n ** 18n;
-  /** Play money comes all at once. */
-  const some = play ? enough : usdt > 0n || bnb > DUST;
+  const some = usdt > 0n || bnb > DUST;
   const here = enough && bnb > DUST;
-  /** Some of the BNB has paid fees, so this money has been in the pool. In the practice run that is the only way it comes back here. */
-  const been = bnb < 10n ** 15n;
   /** Sending more to what is here already. */
   const [more, setMore] = useState(false);
   const start = () => (onDone(), void keeper.start());
   const held = inside(v).length > 0;
   const { at, day } = v.small.at(-1) ?? {};
   /** The first refill of this small wallet could go today. The count begins anew with the newest deposit. */
-  const first = !play && held && !!day && day <= Date.now() / 1000 && !!v.payments && !v.payments.some((p) => p.to && same(p.to, at!)) && REFILLS.some((r) => r <= mostHome(v.pool!.ready, v.rate ?? 0n) && (v.counts?.[r]?.place ?? 0) >= FAR);
+  const first = held && !!day && day <= Date.now() / 1000 && !!v.payments && !v.payments.some((p) => p.to && same(p.to, at!)) && REFILLS.some((r) => r <= mostHome(v.pool!.ready, v.rate ?? 0n) && (v.counts?.[r]?.place ?? 0) >= FAR);
   const odd = useMemo(oddSum, []);
   return (
     <Panel title={here && !more ? "Now into the pool" : "Pay in from your savings"} step="fill" onClose={onClose}>
       <div className="stack">
           {returned ? <p className="notice" role="status">{returned}</p> : !v.payments?.length && <Path at={2} />}
-          {test && !(here && !more) ? (
-            <p>Here this page plays your savings wallet: it sends test USDT and BNB to your refill wallet, as two ordinary payments. With real money you do that in your wallet app.</p>
-          ) : here && !more ? <p>Anybody sees that this money came from your savings. In the pool it lies among the money of many people. It stays yours.</p> : play ? (
-            <p>Send both from your savings to your refill wallet, like any other payment. This page never touches your savings.</p>
-          ) : (
+          {here && !more ? <p>Anybody sees that this money came from your savings. In the pool it lies among the money of many people. It stays yours.</p> : (
             <>
               <p>{isTest() ? <><b>This is a test with real money.</b> Send only what you can afford to lose, as two payments on BNB Chain (BEP-20) to your refill wallet:</> : "Two ordinary payments from your wallet app, on BNB Chain (BEP-20), to your refill wallet:"}</p>
               <p className="address"><Whole address={v.address!} /></p>
@@ -221,15 +275,13 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
             </>
           )}
           <ul className="arrive" aria-live="polite">
-            <li className={enough ? "yes" : ""}><b>{play && !enough ? "500 USDT" : `${LEAST_IN} to ${held ? most / 10n ** 18n : MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
+            <li className={enough ? "yes" : ""}><b>{`${LEAST_IN} to ${held ? most / 10n ** 18n : MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > DUST ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > DUST ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          {test && !(here && !more) && <>{status}<div className="row"><button className="go" disabled={busy} onClick={() => void run("Two payments are on their way", async () => (await gift(v.address!), await keeper.look()))}>Get test money</button></div></>}
-          {test ? here && !more && <p className="hint"><button type="button" className="link" onClick={() => setMore(true)}>Get more</button></p> : play ? !some && <p className="hint">Why 500 for a refill of 20? A large sum in and a small one out are harder to match, best if it is not round. The rest stays yours.</p> : !more && (!held || here) && <p className="hint">{!held && `For refills of 20 send 400 to 1,000, like ${odd}: a round sum stands out. The rest stays yours. ${some || isTest() ? "" : "But put in only what you can afford to lose. "}`}{here && <button type="button" className="link" onClick={() => setMore(true)}>Send more</button>}</p>}
+          {!more && (!held || here) && <p className="hint">{!held && `For refills of 20 send 400 to 1,000, like ${odd}: a round sum stands out. The rest stays yours. ${some || isTest() ? "" : "But put in only what you can afford to lose. "}`}{here && <button type="button" className="link" onClick={() => setMore(true)}>Send more</button>}</p>}
           {first && <p className="notice">Take your refill first: when new money goes in, the next one has to wait some days again.</p>}
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
-          {play && !some && <div className="row"><button className="go" onClick={() => void play.give()}>Send both (play money)</button></div>}
-          {here && !play && !test && !more && (
+          {here && !more && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
               <span>I know that I could lose everything I put in: this is new software nobody has audited, and the Ethereum Foundation calls the curve under the pool’s proofs insecure.</span>
@@ -239,8 +291,8 @@ export function Fill({ keeper, v, play, returned, onDone, onOut, onWords, onClos
           {here && !more && <FeeTo v={v} />}
           {more ? <div className="row"><button className="go" onClick={() => setMore(false)}>Go on</button></div> : some && (
             <div className="row">
-              {(!play || been) && <button className="plain" onClick={onOut}>Send it back</button>}
-              {here && <button className="go" autoFocus={!!play} disabled={!agreed || !!v.job} onClick={start}>{`Put ${cents(usdt > most ? most : usdt).replace(/\.00$/, "")} ${play ? "play " : ""}USDT into the pool`}</button>}
+              <button className="plain" onClick={onOut}>Send it back</button>
+              {here && <button className="go" disabled={!agreed || !!v.job} onClick={start}>{`Put ${brief(usdt > most ? most : usdt)} USDT into the pool`}</button>}
             </div>
           )}
       </div>
@@ -254,7 +306,7 @@ export function Working({ v, play }: Place) {
   const n = v.job!.step === "look" ? STEPS.length : Math.max(0, STEPS.findIndex((s) => s === v.job!.step));
   return (
     <Panel title="Your money joins the crowd" step="working">
-      {!v.payments?.length && <Path at={2} />}
+      <Deal savings={{ more: "Paying in" }} goes={brief(v.loose?.usdt ?? 0n)} pool={{ sum: brief(usdtIn(v) - outside(v)) }} pocket={{ sum: v.holds ? brief(v.holds.usdt) : "0" }} first="moves" />
       {/* A list that is told to whoever cannot see it only says what is new in it, so a step that begins comes in anew. */}
       <ol className="steps" aria-live="polite">
         {STEPS.map((s, i) => <li key={`${s} ${i <= n}`} aria-current={i === n ? "step" : undefined} className={i < n ? "done" : i === n ? "now" : ""}>{SAYS[s]}</li>)}

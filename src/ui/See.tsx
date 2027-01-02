@@ -28,7 +28,7 @@ function Trail({ title, from, back }: { title?: string; from: Card; back: Card }
 }
 
 /** Made up. */
-const RICHER = "$8,000 and every payment it ever made";
+const RICHER = "$5,000 and every payment it ever made";
 const pool = (more: string) => ({ who: "Privacy Pools", kind: "shut" as const, lines: [more] });
 
 function behind(f: Filled): Card {

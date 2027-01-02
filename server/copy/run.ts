@@ -21,7 +21,7 @@ import { upstream } from "./upstream.ts";
 /** One of the largest holders of USDT. On the copy it pays for everybody. */
 const WHALE: Address = "0xF977814e90dA44bFA03b6295A0616a897441aceC";
 /** What a made-up savings wallet has, in USDT. */
-const SAVINGS = "8000";
+const SAVINGS = "5000";
 /** For whoever has this much already, no more test money comes. */
 const PLENTY = parseEther("1500");
 const HOUR = 3_600_000;
@@ -75,7 +75,7 @@ const base = `http://127.0.0.1:${(inner.address() as AddressInfo).port}`;
 Object.assign(process.env, { BSC_RPC_URL: `${base}/node`, ASP_URL: `${base}/asp`, RELAYER_URL: `${base}/relayer`, RENDER: "1", BSC_RPC_UNITS: String(10 ** 12) });
 const { api } = await import("../index.ts");
 
-const gifts = { each: new Limiter(12, HOUR), all: new Limiter(300, HOUR) };
+const gifts = { each: new Limiter(40, HOUR), all: new Limiter(300, HOUR) };
 const nods = { each: new Limiter(30, HOUR), all: new Limiter(600, HOUR) };
 const sends = { each: new Limiter(60, HOUR), all: new Limiter(3000, HOUR) };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -91,7 +91,8 @@ async function give(to: Address) {
   if (has >= PLENTY) throw new Error("There is enough test money in this wallet.");
   const savings = privateKeyToAccount(generatePrivateKey());
   await client.setBalance({ address: savings.address, value: parseEther("0.2") });
-  await ok(client.sendTransaction({ account: WHALE, ...usdt(savings.address, SAVINGS) } as never));
+  // One after the other: two at once would take the same number, and one of them would fail.
+  await ok(inLine(() => client.sendTransaction({ account: WHALE, ...usdt(savings.address, SAVINGS) } as never)));
   await ok(client.sendTransaction({ account: savings, ...usdt(to, `${400 + Math.floor(Math.random() * 90)}.${10 + Math.floor(Math.random() * 90)}`) } as never));
   await ok(client.sendTransaction({ account: savings, to, value: parseEther("0.002") } as never));
 }

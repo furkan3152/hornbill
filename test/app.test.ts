@@ -11,7 +11,7 @@ let opened: string[];
 let told: string | null;
 vi.mock("../src/ui/Front.tsx", () => ({ Front: (p: typeof front) => ((front = p), null) }));
 vi.mock("../src/threads/desk.ts", () => {
-  const keeper = (name: string) => async () => (opened.push(name), { make: async () => "" });
+  const keeper = (name: string) => async () => (opened.push(name), { make: async () => "", keep: async () => true, use: async () => true, view: () => ({ address: null }) });
   return { openKeeper: keeper("the wallet"), newPractice: keeper("the practice run"), player: async () => {} };
 });
 vi.mock("../src/ui/bits.tsx", async (real) => ({

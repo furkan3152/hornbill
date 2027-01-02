@@ -5,12 +5,14 @@ import type { Job, View } from "../core/keeper.ts";
 import { waits } from "../film/turn.ts";
 import { NEWER, PART, isOld, why } from "../parts.ts";
 import { useBack } from "./back.ts";
-import { Eyelet, type IconName } from "./icons.tsx";
+import { Eyelet, Icon, type IconName } from "./icons.tsx";
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const amount = (wei: bigint, digits = 2) => Number(formatEther(wei)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 /** What is safe to promise: rounded down to the cent. */
 export const cents = (wei: bigint) => amount((wei / 10n ** 16n) * 10n ** 16n);
+/** The same without an empty fraction, for the card. */
+export const brief = (wei: bigint) => cents(wei).replace(/\.00$/, "");
 /** A whole number as it was typed, and none when it is anything else: half a sum would become ten times as much without its point. */
 export const whole = (typed: string) => (/^\s*\d+\s*$/.test(typed) ? Number(typed) : NaN);
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -228,7 +230,7 @@ export function Pays({ className, sleeps = false, ms = 700, off = false, go, chi
   return <button className={`${className} ${asleep && !off ? "asleep" : ""}`} disabled={off || asleep} onClick={go}>{children}</button>;
 }
 /** The other ways, small under the one big button that is the next step. */
-export const Links = ({ of }: { of: Way[] }) => <p className="foot">{of.map((w) => <button key={w.text} id={w.id} className="link" disabled={w.off} onClick={w.go}>{w.text}</button>)}</p>;
+export const Links = ({ of }: { of: Way[] }) => <p className="foot">{of.map((w) => <button key={w.text} id={w.id} className="link" disabled={w.off} onClick={w.go}>{w.icon === "house" && <Icon name="house" />}{w.text}</button>)}</p>;
 
 /** Where somebody stands on the way to the first refill. */
 export const Path = ({ at }: { at: 0 | 1 | 2 | 3 }) => <ol className="path" aria-label={`Step ${at + 1} of 4`}>{["12 words", "Small wallet", "Pay in", "Refill"].map((w, i) => <li key={w} className={i < at ? "done" : i === at ? "new" : ""} aria-current={i === at ? "step" : undefined}>{w}</li>)}</ol>;

@@ -1,5 +1,5 @@
 import { Component, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { STORAGE_KEY, isOpen, onTestNet } from "../core/config.ts";
+import { STORAGE_KEY, isOpen, onTestNet, playSmall } from "../core/config.ts";
 import type { SceneName } from "../film/clips.ts";
 import { NAME } from "../name.ts";
 import { OLD, isOld } from "../parts.ts";
@@ -13,7 +13,7 @@ import type { Journey, Trip } from "./Journey.tsx";
 import { See } from "./See.tsx";
 import { type Shown, Stage } from "./Stage.tsx";
 import { PAGES, Story } from "./Story.tsx";
-import { type Way, isTest, useAction } from "./bits.tsx";
+import { type Way, anyAddress, isTest, useAction } from "./bits.tsx";
 
 const loadJourney = () => import("./Journey.tsx").then((m) => m.Journey);
 
@@ -75,13 +75,19 @@ export function App() {
       // Without it there is no proof, so nobody may pay in and find out then. Whoever has paid in already still gets to the 12 words.
       if (typeof WebAssembly === "undefined" && !mine) throw new Error("This browser has WebAssembly switched off, as some private or locked modes do. Without it no money can go into the pool or come out again. Nothing has moved. Switch it on, or open this page in another browser.");
       const [On, keeper] = await Promise.all([loadJourney(), openKeeper()]);
-      setGoing({ On, keeper, fresh: await keeper.make(), old });
+      const fresh = await keeper.make();
+      // Test money needs no words on paper. The wallet and its pocket are made here, and the first page is the one where money moves.
+      if (onTestNet() && !old && !keeper.view().address && (await keeper.keep(fresh))) await keeper.use(anyAddress());
+      setGoing({ On, keeper, fresh, old });
     }).then(() => focus("start"));
   const practise = () => {
     setOpen(null);
     void run("Reading who is in the pool", async () => {
       const [On, play] = await Promise.all([loadJourney(), newPractice()]);
-      setGoing({ On, keeper: play, play, fresh: await play.make() });
+      const fresh = await play.make();
+      await play.keep(fresh);
+      await play.use(playSmall(0));
+      setGoing({ On, keeper: play, play, fresh });
     }).then(() => focus("start"));
   };
   const leave = () => {
@@ -106,7 +112,7 @@ export function App() {
   const see: Way = { text: "Look up a wallet", icon: "prints", id: "see", go: () => setOpen("see") };
   const how: Way = { text: "How it works", icon: "book", id: "story", go: story };
   const play: Way = { text: "Try it with play money", icon: "hat", go: practise };
-  const mended: Way = { text: mine ? "My refill wallet" : "Refill a wallet", icon: "pocket", go: () => start() };
+  const mended: Way = { text: mine ? "My refill wallet" : onTestNet() ? "Start" : "Refill a wallet", icon: "pocket", go: () => start() };
   /** The way out is open to whoever has the words of a refill wallet, on any device. */
   const back: Way = { text: "I have 12 words", icon: "pocket", go: () => start(true) };
   const front = !going && open !== "story" && open !== "break" && open !== "guide";
@@ -137,10 +143,11 @@ export function App() {
             tale={tale}
             onTale={(t) => { setTale(t); hush(); }}
             onTouch={() => setPicked(true)}
+            onSee={see.go}
             people={people}
             note={note}
             way={ready ? mended : play}
-            more={[...(ready && !onTestNet() ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back]), { text: "Give feedback", icon: "book", id: onTestNet() ? "tell" : "feedback", go: () => setOpen("feedback") }]}
+            more={[...(ready && !onTestNet() ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back]), { text: "And quantum?", icon: "coat", go: toBreak }, { text: "Give feedback", icon: "book", id: onTestNet() ? "tell" : "feedback", go: () => setOpen("feedback") }]}
             doing={doing}
             wrong={wrong}
           />

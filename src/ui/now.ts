@@ -71,7 +71,9 @@ export const gaveElsewhere = (v: View, usdt: number, at: Address | null = curren
 export function firstSize(v: View, at?: Address | null): Refill {
   const [notes, rate] = [v.pool ? [...v.pool.ready, ...v.pool.waiting] : [], v.rate ?? ONE];
   const fresh = REFILLS.filter((r) => r <= mostHome(notes, rate) && !gaveElsewhere(v, r, at));
-  return fresh.filter((r) => r <= 20).at(-1) ?? fresh[0] ?? firstRefill(notes, rate);
+  const usual = fresh.filter((r) => r <= 20);
+  // One that hides already comes before a larger one that does not.
+  return usual.filter((r) => (v.counts?.[r]?.place ?? 0) >= FAR).at(-1) ?? usual.at(-1) ?? fresh[0] ?? firstRefill(notes, rate);
 }
 
 /** Everything the refill screen goes by. */
@@ -174,10 +176,10 @@ export function sayNow(v: View, m: Moment): Now {
   const checked = waiting.filter((n) => !n.asks);
   /** 0xbow promises an answer within 7 days. */
   const late = !play && !v.doubt && checked.some((n) => now - n.time > 7 * DAY);
-  const checks = say(m.test ? "Waiting for the yes" : "0xbow checks your money", late ? `It promises an answer within 7 days, and that has passed. Write to ${WRITE}, or take the money out in public.` : play ? "A few seconds here. In real life often under an hour, at most 7 days." : m.test ? "Here every deposit is approved within a minute. With real money 0xbow checks it first: often under an hour, at most 7 days." : "Often under an hour, at most 7 days. You can close this page meanwhile.", late ? "refused" : undefined, smaller ? ["instead"] : [], late);
+  const checks = say(m.test ? "Waiting for approval" : "0xbow checks your money", late ? `It promises an answer within 7 days, and that has passed. Write to ${WRITE}, or take the money out in public.` : play ? "A few seconds here. In real life often under an hour, at most 7 days." : m.test ? "Here every deposit is approved within a minute. With real money 0xbow checks it first: often under an hour, at most 7 days." : "Often under an hour, at most 7 days. You can close this page meanwhile.", late ? "refused" : undefined, smaller ? ["instead"] : [], late);
   /** The money that is ready is too little for this refill, and more of it is waiting. */
   const soon = checked.length > 0 && size > reach;
-  if (checked.length && !(soon && reach >= REFILLS[0])) part({ text: `${m.test ? "Waiting for the yes" : "0xbow still checks"}${late ? ", longer than it promises" : ""}`, sum: usdtOf(checked, rate) }, () => checks);
+  if (checked.length && !(soon && reach >= REFILLS[0])) part({ text: `${m.test ? "Waiting for approval" : "0xbow still checks"}${late ? ", longer than it promises" : ""}`, sum: usdtOf(checked, rate) }, () => checks);
   if (asked.length) part({ text: `0xbow wants to know more, so write to ${WRITE}`, sum: usdtOf(asked, rate) }, () => say("0xbow wants to know more", `It has not approved your money, and asks where it comes from. Write to ${WRITE}, or take the money out in public.`, "refused"));
   /** For more money, next to what is in already. */
   const room = BigInt(MOST_IN - LEAST_IN) * ONE >= usdtOf(inside(v), rate);

@@ -91,7 +91,7 @@ export function Journey({ keeper, play, fresh, old, onScene, onClose }: Trip & {
         </Panel>
       );
     }
-    if (v.sealed !== false && (again === "fill" || (toFill(v) && !taken))) return <Fill {...place} returned={returned} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onClose={back ?? onClose} />;
+    if (v.sealed !== false && (again === "fill" || (toFill(v) && !taken))) return <Fill {...place} returned={returned} onDone={() => setAgain(null)} onOut={() => out()} onWords={() => out("words")} onSmall={() => setAgain("small")} onClose={back ?? onClose} />;
     return <Home {...place} taken={taken} returned={returned} size={size} setSize={setSize} onDays={() => onScene({ name: "days", loop: false })} onSee={() => setOpen({ sheet: "see" })} onOut={out} onAgain={setAgain} onClose={onClose} />;
   };
   return (

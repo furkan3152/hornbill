@@ -101,7 +101,7 @@ describe("paying in", () => {
   it("tells whoever cannot see the page that the first of the two has arrived", () => expect(show(Fill, { v: at(50, 0) }).html).toMatch(/<ul class="arrive" aria-live="polite">/));
   it("tells them each step of the way in", () => {
     const step = (s: string) => show(Working, { v: view({ ...empty, job: { what: "start", step: s } as never }) }).html;
-    for (const s of ["register", "proof", "allow", "deposit"]) expect(step(s).match(/aria-current="step"/g)).toHaveLength(2);
+    for (const s of ["register", "proof", "allow", "deposit"]) expect(step(s).match(/aria-current="step"/g)).toHaveLength(1);
     expect(step("proof")).toMatch(/aria-current="step" class="now"/);
   });
   const empty = { pool: { ready: [], waiting: [], refused: [] } };
@@ -133,12 +133,6 @@ describe("paying in", () => {
     expect(text).toContain("Copy the address");
     expect(text).not.toContain("Put 500 USDT into the pool");
     expect(html.match(/class="yes"/g)).toHaveLength(1);
-  });
-  it("has a way back in the practice run too, once the money has been in the pool", () => {
-    const play = {} as never;
-    expect(show(Fill, { v: at(500, 0.001), play }).text).not.toContain("Send it back");
-    expect(show(Fill, { v: at(500, 0.00093), play }).text).toContain("Send it back");
-    expect(show(Fill, { v: at(500, 0.001) }).text).toContain("Send it back");
   });
   it("says what has just come home", () => {
     const returned = "500.00 USDT are back in your savings.";
@@ -235,6 +229,9 @@ it("says of the count what it counts: how many would be suspected before this pe
   const counts = (place: number) => Object.fromEntries([5, 10, 20, 50, 100].map((r) => [r, { place, others: 20, enough: null, lasts: 1 }])) as unknown as View["counts"];
   const home = (place: number) => show(Home as FunctionComponent<any>, { v: view({ counts: counts(place), small: [{ at: SMALL, since: 1, day: 5 }] }), size: 20 } as never).text;
   expect(home(1)).toContain("0 others look more likely than you to have sent this refill. You would stand out. It takes at least 3.");
+  // The same without a word: an eye that is open on the savings, or shut.
+  expect(home(1)).toContain("Savings Easy to guess");
+  expect(home(7)).toContain("Savings •••");
   expect(home(7)).toContain("6 others look more likely than you to have sent this refill. You blend in at a glance");
 });
 
@@ -259,10 +256,10 @@ describe("after 12 words that somebody typed", () => {
 it("names no sum in the pool when nobody could count it", () => {
   const pool = { ready: [], waiting: [], refused: [] };
   const home = (p: Partial<View>) => show(Home as FunctionComponent<any>, { v: view(p), size: 20 } as never).text;
-  expect(home({ pool, payments: null, unread: true })).toContain("In the pool not known");
-  expect(home({ pool, payments: [paid(SMALL)] })).toContain("In the pool 0.00 USDT");
+  expect(home({ pool, payments: null, unread: true })).toMatch(/Pool \?/);
+  expect(home({ pool, payments: [paid(SMALL)] })).toMatch(/Pool 0 /);
   // What the list does show is there.
-  expect(home({ payments: null, unread: true })).toContain("In the pool 500.00 USDT");
+  expect(home({ payments: null, unread: true })).toMatch(/Pool 500 /);
 });
 
 describe("taking money out", () => {
