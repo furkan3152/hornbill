@@ -16,7 +16,7 @@ import type { Ways } from "./nodes.ts";
 import { COMPANY, IsContract, type Partners, type Pocket, assertPersonal, isPersonal, readAddress, readPocket } from "./pocket.ts";
 import type { Payee } from "./payout.ts";
 import { type Pool, answered, assertSealed, readRegistration, registerKeystore } from "./pool.ts";
-import { type Attempt, type Payment, type SpendStage, assertReceiver, assertRuns, bearsOut, payOut, payments, settleAttempt } from "./spend.ts";
+import { type Attempt, type Payment, type SpendStage, assertKnown, assertReceiver, assertRuns, bearsOut, payOut, payments, settleAttempt } from "./spend.ts";
 import { type Send, Unconfirmed, isNoFee } from "./tx.ts";
 import { type Question, type RefillWallet, accountOf, fairPrice, makeWords, quiz, readWords } from "./words.ts";
 import { NAME } from "../name.ts";
@@ -30,6 +30,8 @@ export interface Tools {
   send(account: RefillWallet): Send;
   /** Between two transactions. */
   pause(): Promise<void>;
+  /** The most that may be in the pool, in USDT. Below `MOST_IN` it is a test, and money only goes into contracts that we know. */
+  most?: number;
   /** Whom a small wallet had payments with. Asks our own server when it is left out. */
   partners?(of: Address): Promise<Partners>;
   /** Who got each payment out of the pool, everybody's. Asks our own server when it is left out. */
@@ -80,6 +82,8 @@ export interface View {
   /** What a command ran into stays until it was read or the next command starts. What a look ran into goes with the next good look. */
   trouble: string | null;
   by: "command" | "look" | null;
+  /** The most that may be in the pool for one person, in USDT. */
+  most: number;
 }
 
 /** Every command reports in the view. The ones that answer with a boolean say whether it is done. */
@@ -123,7 +127,7 @@ export interface Keeper {
 const ONE = 10n ** 18n;
 const CENT = 10n ** 16n;
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
-export const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, doubt: false, sealed: null, payments: null, unread: false, counts: null, rate: null, sent: null, step: null, open: null, job: null, trouble: null, by: null };
+export const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, doubt: false, sealed: null, payments: null, unread: false, counts: null, rate: null, sent: null, step: null, open: null, job: null, trouble: null, by: null, most: MOST_IN };
 
 /** Something was handed over, and nobody can say yet what became of it. */
 class Pending extends Error {
@@ -155,8 +159,9 @@ const isSmall = (k: Kept, a: Address) => k.small.some((s) => same(s.at, a));
 const big = (k: Kept) => unique([...k.payers, ...k.small.flatMap((s) => (s.big ? [s.big] : [])), ...(k.homes ?? [])]).filter((a) => !isSmall(k, a));
 const isBig = (k: Kept, a: Address) => big(k).some((b) => same(a, b));
 
-export function createKeeper({ client, ways, store, open, send, pause, partners, receivers }: Tools): Keeper {
-  let view = EMPTY;
+export function createKeeper({ client, ways, store, open, send, pause, partners, receivers, most = MOST_IN }: Tools): Keeper {
+  const NOTHING: View = { ...EMPTY, most };
+  let view = NOTHING;
   const watchers = new Set<() => void>();
   const patch = (p: Partial<View>) => {
     view = { ...view, ...p };
@@ -508,19 +513,19 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
     // Another wallet has been opened or this one forgotten meanwhile.
     if (before !== life) return lookNow();
     if ("e" in now) {
-      patch({ ...EMPTY, damaged: now.e instanceof Damaged });
+      patch({ ...NOTHING, damaged: now.e instanceof Damaged });
       throw now.e;
     }
     const { k } = now;
     const { trouble, by } = view;
-    if (!k) return patch({ ...EMPTY, trouble, by });
+    if (!k) return patch({ ...NOTHING, trouble, by });
     if (mine && mine.words !== k.words) reset();
     const my = life;
     const gone = () => my !== life;
     const me = account(k.words);
     const { address } = me;
     mark(k);
-    if (view.address !== address) patch({ ...EMPTY, address, trouble, by });
+    if (view.address !== address) patch({ ...NOTHING, address, trouble, by });
     // A page that was asleep still shows what it read before.
     patch({ damaged: false, ...stands(k), ...(view.pool && ago(seen, seconds()) > LOST_AFTER && { doubt: true }) });
 
@@ -748,7 +753,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         // Only the words bring a damaged entry back, and here they are.
         await store.change((old) => (old?.words === words ? old : { words, small: [], payers: [] }), { broken: view.damaged });
         reset();
-        patch({ ...EMPTY, address: account(words).address });
+        patch({ ...NOTHING, address: account(words).address });
         ways.home(view.address!);
       }),
     async words() {
@@ -769,7 +774,7 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         await store.withLock("wallet", () => store.change((k) => (assertSame(k), free(!k || (!k.deposit && !k.step && !openIn(k)?.outputs)), null)));
         clearTimeout(timer);
         reset();
-        patch(EMPTY);
+        patch(NOTHING);
       }),
     async check(typed, filledBy) {
       const k = await need();
@@ -813,14 +818,15 @@ export function createKeeper({ client, ways, store, open, send, pause, partners,
         if (has.usdt < parseEther(String(LEAST_IN))) throw new Error(`The refill wallet needs at least ${LEAST_IN} USDT to start. Send a little more to it from your savings wallet.`);
         const missing = fairPrice(price) * GAS_TO_START - has.bnb;
         if (missing > 0n) throw new Error(`The refill wallet has too little BNB for the network fees. Send ${Number((missing + 10n ** 15n - 1n) / 10n ** 15n) / 1000} BNB to it from your savings wallet, never from a small one. Then try again.`);
+        if (most < MOST_IN) await ways.atHome(() => assertKnown(client, "Nothing was sent. Your money is still in your refill wallet."));
         const pool = await relayed(me, "relayer");
         await assertSealed(pool);
         await assertRuns(client, "Nothing was sent. Your money is still in your refill wallet.");
         // Another tab or device may have put something in since the last look.
         if (registered) await answered(pool.session.discoverNotes());
         const inside = registered ? (total(await notesOf(pool)) * rate) / ONE : 0n;
-        const room = parseEther(String(MOST_IN)) - inside;
-        if (room < parseEther(String(LEAST_IN))) throw new Error(`${NAME} puts at most ${MOST_IN} USDT into the pool for you while it is this young. What is above that can go back to your savings wallet.`);
+        const room = parseEther(String(most)) - inside;
+        if (room < parseEther(String(LEAST_IN))) throw new Error(`${NAME} puts at most ${most} USDT into the pool for you while it is this young. What is above that can go back to your savings wallet.`);
         await ways.atHome(async () => {
           step("register");
           await written(k, registerKeystore(pool, pause));

@@ -7,9 +7,9 @@
 import { AddressSchema, type EvmPoolSession, FeeCommitmentExpired, HTTPClient, PAYOUT_ROUTING_ABI, type RelayerInfo, RelayerInteractor, type Hex as SdkHex } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, type Log, type PublicClient, decodeAbiParameters, isAddressEqual, numberToHex, parseAbi, parseEventLogs, zeroAddress } from "viem";
 import { poolAbi } from "./abi.ts";
-import { LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./config.ts";
+import { KNOWN_CODE, LEFT_IN, POOL, PP_USDT, PP_USDT_ROUTER, PP_USDT_ZAP, USDT } from "./config.ts";
 import { type Payee, payee, payees, transfers } from "./payout.ts";
-import { insides } from "./pool.ts";
+import { answered, insides } from "./pool.ts";
 import type { PublicSpend } from "./record.ts";
 import { NAME } from "../name.ts";
 import { tooOften, whyUnloaded } from "../readable.ts";
@@ -101,6 +101,14 @@ const pausedAbi = parseAbi(["function paused() view returns (bool)"]);
 export async function assertRuns(client: Pick<PoolReader, "readContract">, rest: string) {
   const paused = await client.readContract({ address: POOL.poolVault, abi: pausedAbi, functionName: "paused" }).catch(() => false);
   if (paused) throw new Error(`The pool is paused: until those who run it open it again, it takes no money and makes no payment. Only the way out in public still works. ${rest}`);
+}
+
+/** Where a contract that can be given new code keeps the address of the code it runs (ERC-1967). */
+const CODE_AT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+/** New code in the pool may be a repair or a theft, and nobody here has tested it. Only the way in asks this. */
+export async function assertKnown(client: Pick<PublicClient, "getStorageAt">, rest: string) {
+  const codes = await answered(Promise.all(KNOWN_CODE.map(([address]) => client.getStorageAt({ address, slot: CODE_AT }))));
+  if (codes.some((c, i) => c?.slice(-40).toLowerCase() !== KNOWN_CODE[i]![1].slice(2).toLowerCase())) throw new Error(`The pool's code has changed since we tested it, so no money goes in until we have looked at it. ${rest}`);
 }
 
 /** The relayer's terms live by the clock, and so does the SDK: with a wrong one they look dead at birth, or alive when they are not. */

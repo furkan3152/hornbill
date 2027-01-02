@@ -44,7 +44,7 @@ const leaves = (onBreak: () => void): Leaf[] => [
     title: "Before you put money in",
     scene: "idle",
     points: [
-      "This is new software that nobody has audited. You can lose everything you put in, so it takes 1,000 USDT at most. Put in less if that would hurt.",
+      "This is new software that nobody has audited. You can lose everything you put in, so it takes 1,000 USDT at most, and 20 while we test it. Put in less if that would hurt.",
       <>The pool’s proofs use a curve that the Ethereum Foundation <a href="https://blog.ethereum.org/2026/12/06/bn254-security-warning" target="_blank" rel="noreferrer">called insecure</a> on 6 December 2026. A break could let somebody take pooled money. 0xbow <a href="https://0xbow.io/blog/pqai-update-privacy-pools-v1-deposits-frozen-v2-migration-live" target="_blank" rel="noreferrer">builds a second check</a>, and it is not live yet.</>,
       "0xbow can change the pool’s contracts. Aave, where the USDT lies, can fail. And whoever has your 12 words has your money.",
     ],

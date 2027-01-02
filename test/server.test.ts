@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,6 +17,11 @@ import { POOL, PP_USDT, PP_USDT_ROUTER, PUBLIC_NODES, RELAYER_ADDRESS, RELAYER_U
 const at = (s: Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
 const listen = (s: Server) => new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Everything that these tests and their servers write for a while lies in one folder, which goes when they are done. */
+const scratch = await mkdtemp(join(tmpdir(), "server-test-"));
+process.env.TMPDIR = scratch;
+afterAll(() => rm(scratch, { recursive: true, force: true, maxRetries: 5 }));
 
 let node: Server;
 let seen: any[] = [];

@@ -20,9 +20,10 @@ export interface Places {
   pause: Tools["pause"];
   partners?: Tools["partners"];
   receivers?: Tools["receivers"];
+  most?: number;
 }
 
-export function connect({ ours, nodes, services, circuits, store, pause, partners, receivers }: Places): Tools {
+export function connect({ ours, nodes, services, circuits, store, pause, partners, receivers, most }: Places): Tools {
   const sides = ways(ours, nodes);
   const client = createPublicClient({ chain: bsc, transport: sides.transport });
   let last: { address: Address; send: Send } | null = null;
@@ -35,6 +36,7 @@ export function connect({ ours, nodes, services, circuits, store, pause, partner
     pause,
     partners,
     receivers,
+    most,
     send,
     open: async (account, o) => openPool({ account, client: o?.exitOnly ? await readHistory(client) : client, ways: sides, send: send(account), circuits, services, ...o }),
   };

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { AUTH_TYPE_DIRECT_KEY, EvmAddressFieldConverter, MerkleService, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
 import { type Address, type Hex, numberToHex, toFunctionSelector, toHex } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { POOL, PUBLIC_NODES, RELAYER_URL, firstRefill, servicesAt } from "../src/core/config.ts";
+import { MOST_IN, POOL, PUBLIC_NODES, RELAYER_URL, firstRefill, servicesAt } from "../src/core/config.ts";
 import { assertEveryNote, deriveKeys } from "../src/core/pool.ts";
 import { LIVE, lookAtIndex, parsePublicRecord } from "../src/core/record.ts";
 import { accountOf } from "../src/core/words.ts";
@@ -197,7 +197,7 @@ describe("the page and everybody it asks", () => {
     const [work, desk] = [new MessageChannel(), new MessageChannel()];
     run(work.port1);
     serve(desk.port1, shelf);
-    const k = await reachKeeper(await reach<Real>(work.port2).open(desk.port2));
+    const k = await reachKeeper(await reach<Real>(work.port2).open(desk.port2, MOST_IN));
     await k.keep(WORDS);
     return { k, heard, asked, net };
   }

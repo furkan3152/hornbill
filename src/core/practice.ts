@@ -5,7 +5,7 @@
  * in as many days ago as were skipped here.
  */
 import { type Address, parseEther } from "viem";
-import { FEE_SHARES, LEFT_IN, PLAY, PP_USDT } from "./config.ts";
+import { FEE_SHARES, LEFT_IN, MOST_IN, PLAY, PP_USDT } from "./config.ts";
 import { deal } from "./crowd.ts";
 import { filled, withDay } from "./day.ts";
 import type { PoolNote, PoolNotes } from "./flows.ts";
@@ -30,7 +30,7 @@ const GIVEN = { usdt: e(500), bnb: e(0.001) };
 const RATE = e(1.007);
 const BNB_ALONG = e(0.00003);
 const NONE: PoolNotes = { ready: [], waiting: [], refused: [] };
-const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, doubt: false, sealed: true, payments: null, unread: false, counts: null, rate: RATE, sent: null, step: null, open: null, job: null, trouble: null, by: null };
+const EMPTY: View = { address: null, damaged: false, small: [], holds: null, loose: null, pool: null, doubt: false, sealed: true, payments: null, unread: false, counts: null, rate: RATE, sent: null, step: null, open: null, job: null, trouble: null, by: null, most: MOST_IN };
 
 const DAY = 86_400;
 const STEP_MS = 1_000;

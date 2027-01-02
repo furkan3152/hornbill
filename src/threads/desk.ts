@@ -1,6 +1,6 @@
 /** The page's side of its workers. Each starts when it is first needed. */
 import type { Practice } from "../core/practice.ts";
-import { copyAt, onTestNet } from "../core/config.ts";
+import { copyAt, mostIn, onTestNet } from "../core/config.ts";
 import { shelf, testShelf } from "../shelf.ts";
 import type { Play } from "./play.ts";
 import type { Real } from "./real.ts";
@@ -37,7 +37,7 @@ export const openKeeper = once(async (): Promise<FarKeeper> => {
   const copy = await testCopy();
   const { port1, port2 } = new MessageChannel();
   serve(port1, copy ? testShelf(copy) : shelf);
-  const keeper = await reachKeeper(await real.open(port2, copy));
+  const keeper = await reachKeeper(await real.open(port2, mostIn(), copy));
   // Another tab may have changed what this browser keeps, or somebody comes back after hours.
   addEventListener("storage", () => void keeper.look());
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void keeper.look());

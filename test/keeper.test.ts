@@ -1,8 +1,8 @@
 /** The refill wallet's keeper: what it does by itself, what it refuses, and what it never does twice. The pool and the chain are played here. */
 import { PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
-import { type Address, type Hex, TransactionReceiptNotFoundError, decodeFunctionData, erc20Abi, getAddress, parseEther, toHex } from "viem";
+import { type Address, type Hex, TransactionReceiptNotFoundError, decodeFunctionData, erc20Abi, getAddress, pad, parseEther, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { POOL, USDT } from "../src/core/config.ts";
+import { KNOWN_CODE, POOL, TEST_IN, USDT } from "../src/core/config.ts";
 import { DRAWN_FROM } from "../src/core/day.ts";
 import * as flows from "../src/core/flows.ts";
 import { type Keeper, type Tools, createKeeper as made } from "../src/core/keeper.ts";
@@ -84,6 +84,8 @@ let differs: Error | null | undefined;
 let comparing: (() => Promise<void>) | null;
 /** Those who run the pool have stopped it. */
 let paused: boolean;
+/** The code behind the pool's contracts, where it is another one than we know. */
+let changed: Address | null;
 let marks: { home: Mark[]; away: Mark[]; open: boolean };
 /** Questions without a name go to the public nodes right now. */
 let near: number;
@@ -109,11 +111,12 @@ let listed: number;
 /** Whose transactions were counted. */
 let asked: Address[];
 
-function tools(): Tools {
+function tools(more: Partial<Tools> = {}): Tools {
   const w = ways("http://ours", ["http://node"]);
   const client = {
     getBalance: async ({ address }: { address: Address }) => (address === D ? bnb : 0n),
     getGasPrice: async () => price,
+    getStorageAt: async ({ address }: { address: Address }) => (silentNode ? Promise.reject(new Error("no answer")) : pad(address === changed ? OTHER : KNOWN_CODE.find(([at]) => at === address)![1])),
     getBlockNumber: async () => 100_000n,
     getTransactionCount: async ({ address }: { address: Address }) => (asked.push(address), address === D ? nonce : address === OTHER ? 1_000_000 : 12),
     getCode: async ({ address }: { address: Address }) => (mute ? Promise.reject(new Error("no answer")) : address === ROUTER ? "0x6080" : address === BIG ? `0xef0100${"11".repeat(20)}` : undefined),
@@ -152,13 +155,14 @@ function tools(): Tools {
     pause: async () => {},
     partners: async (of) => (looked.push(of), partners[of] ?? { with: [], complete: true }),
     receivers: async () => [],
+    ...more,
   };
 }
-const start = async (o: Partial<Kept> | null = {}) => {
+const start = async (o: Partial<Kept> | null = {}, more: Partial<Tools> = {}) => {
   // One that goes on looking would be counted as well.
   k?.stop();
   kept = o && { words: WORDS, small: [], payers: [], ...o };
-  k = createKeeper(tools());
+  k = createKeeper(tools(more));
   await k.look();
 };
 beforeEach(() => {
@@ -166,6 +170,7 @@ beforeEach(() => {
   [notes, sent, opened, incoming, asked, price] = [[], [], [], [], [], 50_000_000n];
   [partners, receipts, marks] = [{}, {}, { home: [], away: [], open: false }];
   [differs, comparing, paused, compared, silentNode] = [null, null, false, 0, false];
+  changed = null;
   [near, looked, mute, counting, lists, sealed, meanwhile, listed, straight, onlyOut] = [0, [], false, null, null, true, null, 0, 0, false];
   record = { toBlock: 1n, stateLeaves: {} as never, keystoreLeaves: {} as never, deposits: [], ragequits: [], spends: [] };
   vi.clearAllMocks();
@@ -308,6 +313,42 @@ it("puts in at most 1000 USDT, and nothing without BNB for the fees", async () =
   bnb = e(0.001);
   expect(await k.start()).toBe(true);
   expect(vi.mocked(flows.shield).mock.calls[0]![1]).toBe(e(1000));
+});
+
+describe("while only invited people test it with real money", () => {
+  const test = { most: TEST_IN };
+  it("puts in at most 20 USDT, and the rest stays in the refill wallet", async () => {
+    [usdt, bnb] = [e(300), e(0.001)];
+    await start({}, test);
+    expect(k.view().most).toBe(20);
+    expect(await k.start()).toBe(true);
+    expect(vi.mocked(flows.shield).mock.calls[0]![1]).toBe(e(20));
+    [notes, registered] = [[note(e(15))], true];
+    expect(await k.start()).toBe(false);
+    expect(k.view().trouble).toContain("at most 20 USDT");
+    expect(flows.shield).toHaveBeenCalledOnce();
+  });
+  it("puts nothing in when any of the pool's contracts has other code than we have tested, or when nobody says which", async () => {
+    [usdt, bnb] = [e(15), e(0.001)];
+    await start({}, test);
+    for (const [at] of KNOWN_CODE) {
+      changed = at;
+      expect(await k.start()).toBe(false);
+      expect(k.view().trouble).toContain("has changed since we tested it");
+    }
+    [changed, silentNode] = [null, true];
+    expect(await k.start()).toBe(false);
+    expect(flows.shield).not.toHaveBeenCalled();
+    expect(pools.registerKeystore).not.toHaveBeenCalled();
+    silentNode = false;
+    expect(await k.start()).toBe(true);
+  });
+  it("lets the money out whatever has changed", async () => {
+    [notes, registered, changed] = [[note(e(15))], true, POOL.poolVault];
+    await start({}, test);
+    await k.exit("all");
+    expect(k.view().trouble ?? "").not.toContain("has changed");
+  });
 });
 
 it("asks for no more BNB than the fees can cost, whatever price a server names", async () => {

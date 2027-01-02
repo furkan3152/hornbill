@@ -12,7 +12,7 @@ import { type Far, type Port, reach, serve, serveKeeper } from "./wire.ts";
 
 export interface Real {
   /** Opens what the page keeps. The page lends its storage at one door and gets the wallet at the other. */
-  open(shelf: MessagePort, /** Which copy of BNB Chain, on the test network. */ copy?: string): Promise<MessagePort>;
+  open(shelf: MessagePort, /** The most that may be in the pool, in USDT. */ most: number, /** Which copy of BNB Chain, on the test network. */ copy?: string): Promise<MessagePort>;
 }
 
 const circuits = circuitsAt("/circuits");
@@ -20,7 +20,7 @@ const circuits = circuitsAt("/circuits");
 const pause = () => new Promise<void>((r) => setTimeout(r, 4_000 + Math.random() * 11_000));
 
 /** Where everything is asked. On the test network no question and no payment goes anywhere else. */
-export const places = (origin: string, copy?: string): Omit<Places, "circuits" | "store" | "pause"> => {
+export const places = (origin: string, copy?: string): Omit<Places, "circuits" | "store" | "pause" | "most"> => {
   if (!copy) return { ours: `${origin}/api/rpc`, nodes: PUBLIC_NODES, services: servicesAt(origin) };
   const { ours, nodes, services, links, payouts } = copyAt(origin, copy);
   return { ours, nodes, services, partners: (of) => partners(of, links), receivers: (hashes) => payees(hashes, payouts) };
@@ -42,8 +42,8 @@ function approveAll(keeper: Keeper, at: string) {
   });
 }
 
-async function keeperOn(shelf: Far<Shelf>, copy?: string): Promise<Keeper> {
-  const keeper = createKeeper(connect({ ...places(location.origin, copy), circuits, store: storeOn(shelf), pause: copy ? async () => {} : pause }));
+async function keeperOn(shelf: Far<Shelf>, most: number, copy?: string): Promise<Keeper> {
+  const keeper = createKeeper(connect({ ...places(location.origin, copy), circuits, most, store: storeOn(shelf), pause: copy ? async () => {} : pause }));
   if (copy) approveAll(keeper, copyAt(location.origin, copy).approve);
   loadAhead(circuits, keeper);
   // Nobody sees it before it knows whether this browser keeps a refill wallet.
@@ -60,9 +60,9 @@ async function keeperOn(shelf: Far<Shelf>, copy?: string): Promise<Keeper> {
 
 export function run(port: Port): void {
   const real: Real = {
-    async open(shelf, copy) {
+    async open(shelf, most, copy) {
       const { port1, port2 } = new MessageChannel();
-      serveKeeper(port1, await keeperOn(reach<Shelf>(shelf), copy), readable);
+      serveKeeper(port1, await keeperOn(reach<Shelf>(shelf), most, copy), readable);
       return port2;
     },
   };

@@ -48,7 +48,7 @@ export async function world(port: number) {
   }
 
   /** One browser. */
-  function browser({ ours = fork.ours, services = fork.services, pause = async () => {} }: { ours?: string; services?: Services; pause?: () => Promise<void> } = {}) {
+  function browser({ ours = fork.ours, services = fork.services, pause = async () => {}, most }: { ours?: string; services?: Services; pause?: () => Promise<void>; most?: number } = {}) {
     const k = createKeeper(
       connect({
         ours,
@@ -57,6 +57,7 @@ export async function world(port: number) {
         circuits: localCircuits,
         store: { ...storeOn(inMemory()), withLock: (_, work) => work() },
         pause,
+        most,
         partners: async (of) => (await fetch(`${fork.ours}/links`, { method: "POST", body: JSON.stringify({ of }) })).json(),
         receivers: (hashes) => payees(hashes, `${fork.ours}/payouts`),
       }),

@@ -1,5 +1,5 @@
 import type { Address, Hex } from "viem";
-import { FAR, LEAST_IN, LINKED, LOST_AFTER, MOST_IN, REFILLS, type Refill, ago, firstRefill, mostHome } from "../core/config.ts";
+import { FAR, LEAST_IN, LINKED, LOST_AFTER, REFILLS, type Refill, ago, firstRefill, mostHome } from "../core/config.ts";
 import { filled, startOf, stays } from "../core/day.ts";
 import type { View } from "../core/keeper.ts";
 import { NAME } from "../name.ts";
@@ -182,7 +182,7 @@ export function sayNow(v: View, m: Moment): Now {
   if (checked.length && !(soon && reach >= REFILLS[0])) part({ text: `${m.test ? "Waiting for approval" : "0xbow still checks"}${late ? ", longer than it promises" : ""}`, sum: usdtOf(checked, rate) }, () => checks);
   if (asked.length) part({ text: `0xbow wants to know more, so write to ${WRITE}`, sum: usdtOf(asked, rate) }, () => say("0xbow wants to know more", `It has not approved your money, and asks where it comes from. Write to ${WRITE}, or take the money out in public.`, "refused"));
   /** For more money, next to what is in already. */
-  const room = BigInt(MOST_IN - LEAST_IN) * ONE >= usdtOf(inside(v), rate);
+  const room = BigInt(v.most - LEAST_IN) * ONE >= usdtOf(inside(v), rate);
   const home = say("Out of the pool", `${cents(loose)} USDT lie in your refill wallet. One step is left: send them home.`, "back", loose >= BigInt(LEAST_IN) * ONE && v.sealed !== false ? ["fill"] : []);
   // As long as a deposit or another step is on its way, its money may still be seen where it was.
   if (loose >= BigInt(LEAST_IN) * ONE && !v.sent && !(v.step && ago(v.step.at, now) < LOST_AFTER)) {

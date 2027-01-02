@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { encode } from "uqr";
 import type { Address } from "viem";
-import { FAR, LEAST_IN, MOST_IN, PLAY, REFILLS, mostHome, onTestNet, playSmall } from "../core/config.ts";
+import { FAR, LEAST_IN, PLAY, REFILLS, mostHome, onTestNet, playSmall } from "../core/config.ts";
 import type { Job, View } from "../core/keeper.ts";
 import type { Pocket } from "../core/pocket.ts";
 import type { Question } from "../core/words.ts";
@@ -192,7 +192,7 @@ interface Filling extends Place {
   onClose: () => void;
 }
 /** What still fits next to the money that is in already. */
-const room = (v: View) => BigInt(MOST_IN) * 10n ** 18n - (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / 10n ** 18n;
+const room = (v: View) => BigInt(v.most) * 10n ** 18n - (inside(v).reduce((s, n) => s + n.shares, 0n) * (v.rate ?? 0n)) / 10n ** 18n;
 
 /** With play money and on the test network this page is the savings wallet as well, so one press does everything: the payment, and then the deposit. */
 function PutIn({ keeper, v, play, returned, onDone, onOut, onWords, onSmall, onClose }: Filling) {
@@ -275,16 +275,16 @@ function PayIn({ keeper, v, returned, onDone, onOut, onWords, onClose }: Filling
             </>
           )}
           <ul className="arrive" aria-live="polite">
-            <li className={enough ? "yes" : ""}><b>{`${LEAST_IN} to ${held ? most / 10n ** 18n : MOST_IN} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
+            <li className={enough ? "yes" : ""}><b>{`${LEAST_IN} to ${held ? most / 10n ** 18n : v.most} USDT`}</b><span>{usdt > 0n ? `${cents(usdt)} USDT arrived` : "not here yet"}</span></li>
             <li className={bnb > DUST ? "yes" : ""}><b>0.001 BNB for fees</b><span>{bnb > DUST ? `${amount(bnb, 4)} BNB arrived` : "not here yet"}</span></li>
           </ul>
-          {!more && (!held || here) && <p className="hint">{!held && `For refills of 20 send 400 to 1,000, like ${odd}: a round sum stands out. The rest stays yours. ${some || isTest() ? "" : "But put in only what you can afford to lose. "}`}{here && <button type="button" className="link" onClick={() => setMore(true)}>Send more</button>}</p>}
+          {!more && (!held || here) && <p className="hint">{!held && (v.most < 400 ? `Send 15. Take one refill of 5, and the rest home the same day. That shows that it works, and it does not hide you. ` : `For refills of 20 send 400 to 1,000, like ${odd}: a round sum stands out. The rest stays yours. ${some || isTest() ? "" : "But put in only what you can afford to lose. "}`)}{here && <button type="button" className="link" onClick={() => setMore(true)}>Send more</button>}</p>}
           {first && <p className="notice">Take your refill first: when new money goes in, the next one has to wait some days again.</p>}
           {outside(v) - usdt > CENT && <p className="notice">{cents(outside(v) - usdt)} USDT more are here in the pool’s own form. Send them back first: that turns them into USDT.</p>}
           {here && !more && (
             <label className="agree">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-              <span>I know that I could lose everything I put in: this is new software nobody has audited, and the Ethereum Foundation calls the curve under the pool’s proofs insecure.</span>
+              <span>I know that I could lose everything I put in: this is new software nobody has audited, and the Ethereum Foundation calls the curve under the pool’s proofs insecure. 0xbow’s second check of them is not live yet.</span>
             </label>
           )}
           <Trouble v={v} />

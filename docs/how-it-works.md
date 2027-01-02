@@ -57,7 +57,7 @@ The first four belong to our design and correct nothing. In the two cases the SD
 - **Terms before the proof.** Overcoat checks receiver, amount, fee and BNB in the relayer's signed terms. It refuses a fee above 0.1 USDT, or 0.5% if that is more. The proof then fixes receiver, amount and fee.
 - **Written down first.** A payment is saved in the browser before its proof leaves. A second try uses the same note. The pool takes each note once, so at most one of the two goes through.
 - **"Open" means open.** A payment is done when the chain shows that its proof spent the note and the USDT arrived. Until then another one can only take its place: it spends the same note, so at most one of the two goes through.
-- **A limit.** Overcoat puts in at most 1,000 USDT, counting what is already there. A lower limit would hide less, because whoever knows it leaves out everybody who put in more.
+- **A limit.** Overcoat puts in at most 1,000 USDT, counting what is already there, and 20 while only invited people test it. A lower limit would hide less, because whoever knows it leaves out everybody who put in more.
 - **A rest stays.** A new payment leaves at least one share, a little more than 1 USDT. In 47 cases up to 23 December 2026, payments emptied a deposit exactly, which gives the owner away.
 
 ## How the list of suspects works

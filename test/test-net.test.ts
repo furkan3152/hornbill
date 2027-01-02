@@ -53,7 +53,7 @@ it("keeps test wallets apart, drops those of an earlier copy and never touches t
   expect(box.getItem(STORAGE_KEY)).toBe("real");
 });
 
-const view = (more: object) => ({ address: "0x1", small: [{ at: "0x00000000000000000000000000000000000b0b02", since: 1 }], payments: [], rate: 10n ** 18n, loose: { usdt: 0n, bnb: 1n, shares: 0n }, pool: { ready: [], refused: [], waiting: [{ commitment: "0x1", label: "0x1", shares: 400n * 10n ** 18n, time: 1, since: Date.now() / 1000 }] }, ...more }) as never;
+const view = (more: object) => ({ most: 1000, address: "0x1", small: [{ at: "0x00000000000000000000000000000000000b0b02", since: 1 }], payments: [], rate: 10n ** 18n, loose: { usdt: 0n, bnb: 1n, shares: 0n }, pool: { ready: [], refused: [], waiting: [{ commitment: "0x1", label: "0x1", shares: 400n * 10n ** 18n, time: 1, since: Date.now() / 1000 }] }, ...more }) as never;
 it("does not say that 0xbow checks test money", () => {
   const m = { size: 20 as const, now: Date.now() / 1000 };
   expect(sayNow(view({}), { ...m, test: true })).toMatchObject({ title: "Waiting for approval" });

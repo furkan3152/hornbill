@@ -147,7 +147,7 @@ export function App() {
             people={people}
             note={note}
             way={ready ? mended : play}
-            more={[...(ready && !onTestNet() ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready ? [] : [back]), { text: "And quantum?", icon: "coat", go: toBreak }, { text: "Give feedback", icon: "book", id: onTestNet() ? "tell" : "feedback", go: () => setOpen("feedback") }]}
+            more={[...(ready && !onTestNet() ? [play] : []), how, see, { text: "Questions and risks", icon: "book", id: "guide", go: () => setOpen("guide") }, ...(ready && !onTestNet() ? [] : [...(ready ? [] : [back]), { text: "And quantum?", icon: "coat" as const, go: toBreak }]), { text: "Give feedback", icon: "book", id: onTestNet() ? "tell" : "feedback", go: () => setOpen("feedback") }]}
             doing={doing}
             wrong={wrong}
           />

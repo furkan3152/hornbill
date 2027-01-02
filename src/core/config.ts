@@ -17,6 +17,14 @@ export const POOL = {
   relay: "0x01a8Fa4dbb60187aD8d3c3d08E7Fb8C14198A461",
 } as const satisfies Record<string, Address>;
 
+/** The code behind those contracts that can be given new code, as of 2 January 2027. This is what we have tested. */
+export const KNOWN_CODE: readonly (readonly [Address, Address])[] = [
+  [POOL.poolVault, "0x5f89cd5c3610c2ad870b1b33126d209fecdb69c7"],
+  [POOL.entrypoint, "0xce641ed02c54b074be5d04ce345d1cedeaaf39ed"],
+  [POOL.keystore, "0x7b915008ffa267271e9e328430fe328ea02c5f04"],
+  [POOL.aspRegistry, "0x046991310b099e86af239d3a4f3ab3e196f24ec7"],
+];
+
 export const ASP_URL = "https://api-v2.0xbow.io";
 /** The account the relayer sends from. */
 export const RELAYER_ADDRESS: Address = "0x9e2f1B234953F46c6091636290E9035618EA3C07";
@@ -49,6 +57,8 @@ export type Refill = (typeof REFILLS)[number];
  */
 export const LEAST_IN = 12;
 export const MOST_IN = 1000;
+/** The most while only invited people test it with real money: a fault in the pool, or in here, then costs nobody more than this. */
+export const TEST_IN = 20;
 /** Pool shares that a payment always leaves behind, a little more than 1 USDT. One that takes a deposit whole would name whoever made it. */
 export const LEFT_IN = 10n ** 18n;
 /** The most pool shares that one payment can take, the fee included. Two notes are never spent together: that would show on the chain that they belong to one person. */
@@ -104,6 +114,8 @@ export const TEST_KEY = "test-wallet:";
 const OPEN = false;
 /** We walk it first, on the page with #test at the end of its address. The way out never asks this. */
 export const isOpen = (): boolean => OPEN || onTestNet() || !!env?.VITE_PUBLIC_NODES || globalThis.location?.hash === "#test";
+/** What may be in the pool for one person right now, in USDT. Only the page knows, for a worker does not see the page's address. */
+export const mostIn = (): number => (OPEN || onTestNet() || env?.VITE_PUBLIC_NODES ? MOST_IN : TEST_IN);
 /**
  * Where the page asks the pool's index and relayer: through the server it came from,
  * so that 0xbow does not see this device's IP address. Only money that goes home is
